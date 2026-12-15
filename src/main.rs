@@ -876,7 +876,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     use std::sync::mpsc;
     let (send, recv) = channel();
     let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
-    let (requests, incoming) = mpsc::sync_channel(32);
+    let (requests, incoming) = mpsc::sync_channel(256);
     dashboard.publish(&app, "", false);
     let _web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
         let (reply, response) = channel();
@@ -941,21 +941,25 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             }
         }
 
-        let request = if rt.deck.is_some() {
-            incoming.try_recv().ok()
-        } else {
+        // 쌓인 웹 요청을 한 바퀴에 모두 처리한다. 한 바퀴에 하나씩이면 기기 읽기(40ms)와
+        // 화면 그리기 사이에 요청이 밀려 브라우저가 503 을 받는다 (아이콘 14장 + 설정 + 덱 정보).
+        let mut requests_now = Vec::new();
+        if rt.deck.is_none() {
             match incoming.recv_timeout(Duration::from_millis(40)) {
-                Ok(request) => Some(request),
-                Err(mpsc::RecvTimeoutError::Timeout) => None,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    std::thread::sleep(Duration::from_millis(40));
-                    None
-                }
+                Ok(request) => requests_now.push(request),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(40)),
             }
-        };
-        let mut reply = None;
+        }
+        while requests_now.len() < 64 {
+            match incoming.try_recv() {
+                Ok(request) => requests_now.push(request),
+                Err(_) => break,
+            }
+        }
+        let mut replies = Vec::new();
         let mut device_error = None;
-        if request.is_some() || watch_config.elapsed() >= Duration::from_millis(400) {
+        if !requests_now.is_empty() || watch_config.elapsed() >= Duration::from_millis(400) {
             watch_config = Instant::now();
             let mut previous = app.cfg.clone();
             if rt.dashboard.refresh(&mut app.cfg) {
@@ -965,11 +969,11 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 previous = app.cfg.clone();
                 dirty = true;
             }
-            if let Some((request, sender)) = request {
+            for (request, sender) in requests_now {
                 let (result, bump) =
                     rt.dashboard
                         .api(request, &mut app, &product, rt.deck.is_some());
-                reply = Some((sender, result));
+                replies.push((sender, result));
                 dirty |= previous != app.cfg;
                 if bump {
                     device_error = rt.reload_config(&mut app, &previous).err().or(device_error);
@@ -1096,7 +1100,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             retry = Instant::now() + Duration::from_secs(2);
         }
         rt.dashboard.publish(&app, &product, rt.deck.is_some());
-        if let Some((sender, result)) = reply {
+        for (sender, result) in replies {
             let _ = sender.send(result);
         }
     }

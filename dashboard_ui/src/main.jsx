@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-router";
 import Profiles from "./Profiles.jsx";
 import { LiveProvider, useLive } from "./live.jsx";
-import { Icon, ModelHint, Skeleton, ToastProvider, useToast, PageHead } from "./ui.jsx";
+import { Icon, ModelHint, Skeleton, ToastProvider, useToast, PageHead, getJson } from "./ui.jsx";
 import { LangProvider, LangSwitch, useT } from "./i18n.jsx";
 import "./styles.css";
 
@@ -21,7 +21,7 @@ const queryClient = new QueryClient();
 function useStatus() {
   return useQuery({
     queryKey: ["status"],
-    queryFn: async () => (await fetch("api/status")).json(),
+    queryFn: () => getJson("api/status"),
     refetchInterval: 2000,
   });
 }
@@ -85,7 +85,8 @@ function ScreenPreview({ screen }) {
         const k = keys.find((x) => x.slot === `btn:${i}`);
         return (
           <span key={i} className={`preview-key${i === 13 ? " is-wide" : ""}`}>
-            {k?.icon && <img src={`api/deck/screen/icon/${i}.png?rev=${k.rev}`} alt="" draggable={false} />}
+            {k?.icon && <img src={`api/deck/screen/icon/${i}.png?rev=${k.rev}`} alt="" draggable={false}
+                             onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />}
           </span>
         );
       })}
@@ -97,14 +98,14 @@ function Home() {
   const { data, isError } = useStatus();
   const { live } = useLive();
   const t = useT();
-  const { data: deck } = useQuery({ queryKey: ["deck"], queryFn: async () => (await fetch("api/deck")).json() });
+  const { data: deck } = useQuery({ queryKey: ["deck"], queryFn: () => getJson("api/deck") });
   const { data: screen } = useQuery({
     queryKey: ["deck-screen"],
-    queryFn: async () => (await fetch("api/deck/screen")).json(),
+    queryFn: () => getJson("api/deck/screen"),
     refetchInterval: 3000,
   });
   const head = <PageHead title={t("status.title")} subtitle={t("status.subtitle")} />;
-  if (isError) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
+  if (isError && !data) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!data) return <>{head}<Skeleton /></>;
   const dash = <span className="muted">—</span>;
   const on = !!live?.connected;
@@ -269,7 +270,7 @@ function Settings() {
   const toast = useToast();
   const { data, isError } = useQuery({
     queryKey: ["settings"],
-    queryFn: async () => (await fetch("api/settings")).json(),
+    queryFn: () => getJson("api/settings"),
     refetchInterval: 1500, // 설정 파일·장치 쪽 변경을 화면에 반영
   });
   const [draft, setDraft] = React.useState({}); // 저장 전 편집: Save 를 누르기 전에는 적용되지 않는다
@@ -278,7 +279,7 @@ function Settings() {
   const [query, setQuery] = React.useState("");
   const t = useT();
   const head = <PageHead title={t("settings.title")} subtitle={t("settings.subtitle")} />;
-  if (isError) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
+  if (isError && !data) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!data) return <>{head}<Skeleton /></>;
   const view = (path) => (path in draft ? draft[path] : data.values[path]);
   const changes = Object.keys(draft).length;
@@ -374,7 +375,19 @@ function Settings() {
   );
 }
 
-const rootRoute = createRootRoute({ component: Layout });
+// 화면 코드에서 예외가 나도 빈 "Something went wrong!" 대신 다시 시도할 수 있게 한다
+function RouteError({ error, reset }) {
+  const t = useT();
+  return (
+    <div className="notice route-error">
+      <Icon name="alert" />
+      <span>{t("serverUnreachable")} <span className="mono muted">{String(error?.message || error)}</span></span>
+      <button type="button" className="btn btn-sm" onClick={() => { reset?.(); queryClient.invalidateQueries(); }}>{t("retry")}</button>
+    </div>
+  );
+}
+
+const rootRoute = createRootRoute({ component: Layout, errorComponent: RouteError });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: Settings });
 const profilesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/profiles", component: Profiles });

@@ -2,6 +2,14 @@ import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "./i18n.jsx";
 
+// 서버가 오류(503 등)를 주면 예외로 던진다. 그래야 react-query 가 다시 시도하고,
+// 그동안 마지막으로 받은 정상 데이터를 그대로 보여 준다 (오류 본문을 데이터로 쓰지 않는다).
+export async function getJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
+}
+
 // 모델 자동 감지가 실패했을 때 솔직하게 알리고, 설정(device_model)을 한 번에 바꾸게 한다. 추측은 하지 않는다.
 export function ModelHint({ model, source }) {
   const t = useT();

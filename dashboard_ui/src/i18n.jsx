@@ -17,6 +17,7 @@ const en = {
   "device.disconnectedLower": "disconnected",
   "device.none": "No device state",
   "loading": "Loading",
+  "retry": "Retry",
   "serverUnreachable": "Server unreachable",
 
   "status.title": "Status",
@@ -173,6 +174,7 @@ const ko = {
   "device.disconnectedLower": "연결 끊김",
   "device.none": "기기 상태 없음",
   "loading": "불러오는 중",
+  "retry": "다시 시도",
   "serverUnreachable": "서버에 연결할 수 없음",
 
   "status.title": "상태",

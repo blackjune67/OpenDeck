@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLive } from "./live.jsx";
-import { Icon, ModelHint, PageHead, Skeleton, useToast } from "./ui.jsx";
+import { Icon, ModelHint, PageHead, Skeleton, getJson, useToast } from "./ui.jsx";
 import { useT } from "./i18n.jsx";
 
 const api = async (method, path, body) => {
@@ -288,18 +288,18 @@ export default function Profiles() {
   const { live } = useLive();
   const { data: deck, isError } = useQuery({
     queryKey: ["deck"],
-    queryFn: async () => (await fetch("api/deck")).json(),
+    queryFn: () => getJson("api/deck"),
   });
   // 장치가 지금 보여 주는 페이지의 원래 버튼 글자 (읽기 전용). live.jsx 가 장치 상태가 바뀔 때마다 다시 읽게 한다
   const { data: screen } = useQuery({
     queryKey: ["deck-screen"],
-    queryFn: async () => (await fetch("api/deck/screen")).json(),
+    queryFn: () => getJson("api/deck/screen"),
     refetchInterval: 3000, // 페이지 이동 직후 그리기가 조금 늦게 끝나는 경우를 따라잡는다
   });
   // 홈 화면 바로 가기 배치 (config 의 home_layout). 홈 화면에서 키를 끌어 옮기면 함께 바뀐다
   const { data: settingsData } = useQuery({
     queryKey: ["settings"],
-    queryFn: async () => (await fetch("api/settings")).json(),
+    queryFn: () => getJson("api/settings"),
   });
   const serverHome = normHome(settingsData?.values?.home_layout);
   const [drag, setDrag] = React.useState(null); // { from, over }
@@ -337,7 +337,7 @@ export default function Profiles() {
   }, [dirty]);
 
   const head = <PageHead title={t("profiles.title")} subtitle={t("profiles.subtitle")} />;
-  if (isError) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
+  if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck || !serverProfile) return <>{head}<Skeleton /></>;
   const view = draft || { assignments: serverProfile.assignments, global: deck.global_assignments };
   const refresh = (state) => qc.setQueryData(["deck"], state);
