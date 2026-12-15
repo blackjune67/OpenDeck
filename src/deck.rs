@@ -408,10 +408,22 @@ impl Device {
             format!("2|0|0|{}|0", chrono::Local::now().format("%H:%M:%S")).as_bytes(),
         )
     }
-    pub fn event(&self) -> Result<Option<Event>> {
+    /// 기기가 보낸 보고를 쌓인 만큼 모두 읽는다 (첫 보고만 최대 40ms 기다린다).
+    /// 한 번에 하나씩만 읽으면 빠르게 누를 때 기기 쪽 송신 대기열이 차서 다음 화면을
+    /// 늦게 그리거나 빠뜨린다. 버튼이 아닌 보고(응답 등)도 읽어서 비운다.
+    pub fn events(&self) -> Result<Vec<Event>> {
         let mut buf = [0; 1024];
-        let n = self.0.read_timeout(&mut buf, 40)?;
-        Ok(parse(&buf[..n]))
+        let mut out = Vec::new();
+        let mut wait = 40;
+        for _ in 0..128 {
+            let n = self.0.read_timeout(&mut buf, wait)?;
+            if n == 0 {
+                break;
+            }
+            out.extend(parse(&buf[..n]));
+            wait = 0;
+        }
+        Ok(out)
     }
 }
 

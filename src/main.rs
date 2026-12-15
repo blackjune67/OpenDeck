@@ -913,6 +913,9 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let mut last_min = -1;
     let mut dirty = true;
     let mut last_screen = None;
+    // 빠르게 화면을 연달아 보냈으면 잠시 뒤 마지막 화면을 한 번 더 보낸다 (기기가 빠뜨린 칸 복구)
+    let mut last_send: Option<Instant> = None;
+    let mut repair_at: Option<Instant> = None;
     let start = Instant::now();
 
     loop {
@@ -986,31 +989,35 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         }
         if device_error.is_none() {
             if let Some(deck) = &rt.deck {
-                match deck.event() {
-                    Ok(Some(e)) => {
-                        let extra = controls::model(&product, &app.cfg);
-                        if (e.encoder || e.index >= 14)
-                            && (app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG")
-                        {
-                            let slot = controls::decode(e, extra, &app.cfg);
-                            eprintln!(
-                                "input t={}ms index={} action={} slot={}",
-                                start.elapsed().as_millis(),
-                                e.index,
-                                e.action,
-                                slot.as_ref().map_or("unmapped", |s| &s.key)
-                            );
-                        }
-                        for intent in app.handle(e, extra) {
-                            if let Err(err) = rt.apply(&mut app, intent) {
-                                device_error = Some(err);
+                match deck.events() {
+                    Ok(events) => {
+                        for e in events {
+                            if device_error.is_some() {
                                 break;
                             }
+                            let extra = controls::model(&product, &app.cfg);
+                            if (e.encoder || e.index >= 14)
+                                && (app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG")
+                            {
+                                let slot = controls::decode(e, extra, &app.cfg);
+                                eprintln!(
+                                    "input t={}ms index={} action={} slot={}",
+                                    start.elapsed().as_millis(),
+                                    e.index,
+                                    e.action,
+                                    slot.as_ref().map_or("unmapped", |s| &s.key)
+                                );
+                            }
+                            for intent in app.handle(e, extra) {
+                                if let Err(err) = rt.apply(&mut app, intent) {
+                                    device_error = Some(err);
+                                    break;
+                                }
+                            }
+                            rt.dashboard.publish(&app, &product, true);
+                            dirty |= e.action == 0 || e.action == 1;
                         }
-                        rt.dashboard.publish(&app, &product, true);
-                        dirty |= e.action == 0 || e.action == 1;
                     }
-                    Ok(None) => {}
                     Err(err) => device_error = Some(err),
                 }
             }
@@ -1061,6 +1068,13 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 app.toast = None;
                 dirty = true;
             }
+            let mut repairing = false;
+            if repair_at.is_some_and(|t| Instant::now() >= t) {
+                repair_at = None;
+                last_screen = None;
+                dirty = true;
+                repairing = true;
+            }
             if dirty && device_error.is_none() {
                 let (mut original, mut original_wide) = app.render_page(now, tick % 2 != 0);
                 let (mut sent, mut wide) = (original.clone(), original_wide.clone());
@@ -1070,17 +1084,33 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 let screen = (app.page, app.en, original, sent, wide);
                 if last_screen.as_ref() != Some(&screen) {
                     let icons = renderer.as_ref().unwrap().icons(&screen.3, &screen.4)?;
-                    match rt
-                        .deck
-                        .as_ref()
-                        .unwrap()
-                        .send(1, &deck::bundle_icons(&icons)?)
+                    let bundle = deck::bundle_icons(&icons)?;
+                    let write_start = Instant::now();
+                    let sent_result = rt.deck.as_ref().unwrap().send(1, &bundle);
+                    if app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG" {
+                        eprintln!(
+                            "screen t={}ms page={} keys={} bytes={} write={}ms repair={} ok={}",
+                            start.elapsed().as_millis(),
+                            screen.0,
+                            icons.len(),
+                            bundle.len(),
+                            write_start.elapsed().as_millis(),
+                            repairing,
+                            sent_result.is_ok()
+                        );
+                    }
+                    match sent_result
                     {
                         Ok(()) => {
                             rt.dashboard
                                 .screen
                                 .publish(screen.0, screen.1, &screen.2, icons);
                             last_screen = Some(screen);
+                            let sent_at = Instant::now();
+                            if last_send.is_some_and(|t| sent_at.duration_since(t) < Duration::from_millis(500)) {
+                                repair_at = Some(sent_at + Duration::from_millis(700));
+                            }
+                            last_send = Some(sent_at);
                         }
                         Err(err) => device_error = Some(err),
                     }
