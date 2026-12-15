@@ -59,7 +59,6 @@ deck as disconnected and the current screen is empty until a device connects.
 
 - OpenDeck saves `screensaver_min`, `screensaver_scene`, `aquarium_fish`,
   `sound.enabled`, `sound.volume`, `agent_source`, `studio.tower_main_tab`,
-  `presentation.mic`, `presentation.save_dir`, `presentation.demos`,
   `flow.enabled`, and `higgsfield.enabled` without runtime effect.
 - `log_level` controls input diagnostics through `DEBUG`. The other levels
   do not filter OpenDeck's console output. `parcels.enabled` affects the page

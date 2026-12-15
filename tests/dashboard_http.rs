@@ -209,7 +209,7 @@ fn settings_validate_persist_and_update_the_running_binary() {
         json!({"values":{
             "profiles.active":"B", "ui_lang":"fr","device.vid":65536,"device.pid":1.5,
             "debug_input":1,"hooks.hosts":[42],"machines":[{}],"market.portfolio":[false],
-            "screensaver_min":-1,"sound.volume":"1","studio.host":null,"presentation.mic":true,
+            "screensaver_min":-1,"sound.volume":"1","studio.host":null,"removed.setting":true,
             "device_model":"D300","device_brightness":false
         }}),
         422,

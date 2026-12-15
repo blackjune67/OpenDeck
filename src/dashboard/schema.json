@@ -241,34 +241,6 @@
     "group": "agents"
   },
   {
-    "path": "presentation.mic",
-    "type": "nullable_string",
-    "default": null,
-    "group": "presentation"
-  },
-  {
-    "path": "presentation.save_dir",
-    "type": "string",
-    "default": "~/Movies/agentdeck",
-    "group": "presentation"
-  },
-  {
-    "path": "presentation.demos",
-    "type": "object_list",
-    "group": "presentation",
-    "default": [],
-    "fields": [
-      {
-        "path": "name",
-        "type": "string"
-      },
-      {
-        "path": "open",
-        "type": "string"
-      }
-    ]
-  },
-  {
     "path": "market.enabled",
     "type": "bool",
     "default": false,

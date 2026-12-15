@@ -333,7 +333,6 @@ const GROUPS_KO = {
   agents: "에이전트",
   machines: "머신",
   studio: "스튜디오",
-  presentation: "발표",
   market: "증시",
   sound: "소리",
   extras: "기타",
@@ -379,9 +378,6 @@ const SETTINGS_KO = {
   "studio.worktree_globs": "워크트리 경로 패턴",
   "agy.enabled": "Agy",
   "agy.host": "Agy 호스트",
-  "presentation.mic": "발표 마이크",
-  "presentation.save_dir": "발표 저장 폴더",
-  "presentation.demos": "발표 데모",
   "market.enabled": "증시",
   "market.portfolio": "보유 종목",
   "market.sectors": "관심 업종",
@@ -399,8 +395,6 @@ const FIELDS_KO = {
   "machines.mole": "Mole",
   "external_drives.volume": "볼륨",
   "external_drives.machine": "머신",
-  "presentation.demos.name": "이름",
-  "presentation.demos.open": "열 대상",
 };
 const FIELDS_EN = { "machines.ssh": "SSH" };
 
