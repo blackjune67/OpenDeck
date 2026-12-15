@@ -15,7 +15,7 @@ pub const LEVELS: [u8; 4] = [20, 50, 80, 100];
 pub fn level_index(cfg: &Value) -> usize {
     LEVELS
         .iter()
-        .position(|l| cfg["device_brightness"] == *l)
+        .position(|l| cfg["device_brightness"].as_f64() == Some(f64::from(*l)))
         .unwrap_or(2)
 }
 
@@ -27,8 +27,21 @@ pub struct Slot {
     pub rotation: bool,
 }
 pub fn model(product: &str, cfg: &Value) -> bool {
+    model_info(product, cfg).0 == "D200X"
+}
+pub fn model_info(product: &str, cfg: &Value) -> (&'static str, &'static str) {
     let product = product.to_uppercase().replace(' ', "");
-    product.contains("D200X") || (!product.contains("D200") && cfg["device_model"] == "D200X")
+    if product.contains("D200X") {
+        ("D200X", "auto")
+    } else if product.contains("D200") {
+        ("D200", "auto")
+    } else {
+        match cfg["device_model"].as_str() {
+            Some("D200X") => ("D200X", "manual"),
+            Some("D200") => ("D200", "manual"),
+            _ => ("D200", "default"),
+        }
+    }
 }
 pub fn decode(ev: Event, extra: bool, cfg: &Value) -> Option<Slot> {
     let idx = i64::from(ev.index);
@@ -153,6 +166,37 @@ pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
     }
     Some(result)
 }
+pub type ActionSpec = (&'static str, &'static str, bool, bool);
+pub const ACTIONS: &[ActionSpec] = &[
+    ("none", "None", true, false),
+    ("page", "Go to page", false, true),
+    ("page_next", "Next page", false, false),
+    ("page_prev", "Previous page", false, false),
+    ("refresh", "Refresh now", false, false),
+    ("device_brightness_up", "Device brightness up", true, false),
+    (
+        "device_brightness_down",
+        "Device brightness down",
+        true,
+        false,
+    ),
+    ("profile", "Switch to profile", false, true),
+    ("volume_up", "Volume up", true, false),
+    ("volume_down", "Volume down", true, false),
+    ("brightness_up", "Screen brightness up", true, false),
+    ("brightness_down", "Screen brightness down", true, false),
+    ("media_play_pause", "Play / pause", false, false),
+    ("media_previous", "Previous track", true, false),
+    ("media_next", "Next track", true, false),
+];
+
+pub fn action_spec(action: &str) -> Option<&'static ActionSpec> {
+    let base = action.split(':').next().unwrap();
+    ACTIONS
+        .iter()
+        .find(|&&(id, _, _, prefix)| id == base && (prefix || id == action))
+}
+
 pub fn overlays(tiles: &mut Tiles, cfg: &Value) {
     for i in 0..14 {
         let Some(a) = assignment(cfg, &format!("btn:{i}")).filter(|s| *s != "none") else {
@@ -171,21 +215,7 @@ pub fn overlays(tiles: &mut Tiles, cfg: &Value) {
         .into_iter()
         .find(|(p, _)| base.starts_with(p))
         .map_or("ACTION", |(_, i)| i);
-        let label = match a {
-            "volume_up" => "Volume up",
-            "volume_down" => "Volume down",
-            "brightness_up" => "Screen brightness up",
-            "brightness_down" => "Screen brightness down",
-            "media_play_pause" => "Play / pause",
-            "media_previous" => "Previous track",
-            "media_next" => "Next track",
-            "page_next" => "Next page",
-            "page_prev" => "Previous page",
-            "refresh" => "Refresh now",
-            "device_brightness_up" => "Device brightness up",
-            "device_brightness_down" => "Device brightness down",
-            _ => a,
-        };
+        let label = action_spec(a).map_or(a, |spec| spec.1);
         let title = match base {
             "page" if !arg.is_empty() => format!("Go to page {arg}"),
             "profile" => profiles(cfg)

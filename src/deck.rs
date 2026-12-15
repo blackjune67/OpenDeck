@@ -250,27 +250,37 @@ impl Renderer {
         }
         png(img)
     }
-    pub fn bundle(&self, tiles: &Tiles, wide: &Wide) -> Result<Vec<u8>> {
-        let mut manifest = BTreeMap::new();
-        let mut icons = BTreeMap::new();
-        for (&idx, tile) in tiles.iter().filter(|(idx, _)| **idx < 13) {
-            let icon = self.icon(tile)?;
-            let name = icon_name(&icon);
-            manifest.insert(
-                format!("{}_{}", idx % 5, idx / 5),
-                json!({"State":0,"ViewParam":[{"Icon":name,"Text":""}]}),
-            );
-            icons.insert(name, icon);
-        }
-        let icon = self.wide(wide)?;
-        let name = icon_name(&icon);
-        manifest.insert(
-            "3_2".into(),
-            json!({"State":0,"SmallViewMode":2,"ViewParam":[{"Icon":name,"Text":""}]}),
-        );
-        icons.insert(name, icon);
-        bundle(&manifest, &icons)
+    pub fn icons(&self, tiles: &Tiles, wide: &Wide) -> Result<Icons> {
+        let mut icons = tiles
+            .iter()
+            .filter(|(idx, _)| **idx < 13)
+            .map(|(&idx, tile)| Ok((idx, self.icon(tile)?)))
+            .collect::<Result<Icons>>()?;
+        icons.insert(13, self.wide(wide)?);
+        Ok(icons)
     }
+
+    #[cfg(test)]
+    pub fn bundle(&self, tiles: &Tiles, wide: &Wide) -> Result<Vec<u8>> {
+        bundle_icons(&self.icons(tiles, wide)?)
+    }
+}
+
+pub type Icons = BTreeMap<u8, Vec<u8>>;
+
+pub fn bundle_icons(rendered: &Icons) -> Result<Vec<u8>> {
+    let mut manifest = BTreeMap::new();
+    let mut icons = BTreeMap::new();
+    for (&idx, icon) in rendered {
+        let name = icon_name(icon);
+        let mut entry = json!({"State":0,"ViewParam":[{"Icon":name,"Text":""}]});
+        if idx == 13 {
+            entry["SmallViewMode"] = json!(2);
+        }
+        manifest.insert(format!("{}_{}", idx % 5, idx / 5), entry);
+        icons.insert(name, icon.as_slice());
+    }
+    bundle(&manifest, &icons)
 }
 fn meter(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, ratio: f64, c: &str) {
     rect(img, x, y, w, h, "#3a3a4a");
@@ -290,10 +300,7 @@ fn icon_name(icon: &[u8]) -> String {
     let hash = format!("{:x}", Sha1::digest(icon));
     format!("Images/{}.png", &hash[..16])
 }
-fn bundle(
-    manifest: &BTreeMap<String, Value>,
-    icons: &BTreeMap<String, Vec<u8>>,
-) -> Result<Vec<u8>> {
+fn bundle(manifest: &BTreeMap<String, Value>, icons: &BTreeMap<String, &[u8]>) -> Result<Vec<u8>> {
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(1));

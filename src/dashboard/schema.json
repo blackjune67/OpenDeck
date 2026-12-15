@@ -1,0 +1,321 @@
+[
+  {
+    "path": "ui_lang",
+    "type": "enum",
+    "options": [
+      "auto",
+      "ko",
+      "en"
+    ],
+    "default": "auto",
+    "group": "general"
+  },
+  {
+    "path": "log_level",
+    "type": "enum",
+    "options": [
+      "DEBUG",
+      "INFO",
+      "WARNING",
+      "ERROR"
+    ],
+    "default": "INFO",
+    "group": "general"
+  },
+  {
+    "path": "screensaver_min",
+    "type": "number",
+    "min": 0,
+    "default": 10,
+    "group": "general"
+  },
+  {
+    "path": "screensaver_scene",
+    "type": "enum",
+    "options": [
+      "aqua",
+      "fire",
+      "rain",
+      "beach",
+      "alternate"
+    ],
+    "default": "aqua",
+    "group": "general"
+  },
+  {
+    "path": "aquarium_fish",
+    "type": "int",
+    "min": 0,
+    "max": 99,
+    "default": 14,
+    "group": "general"
+  },
+  {
+    "path": "device_brightness",
+    "type": "enum_int",
+    "options": [
+      20,
+      50,
+      80,
+      100
+    ],
+    "default": 80,
+    "group": "device"
+  },
+  {
+    "path": "device_model",
+    "type": "enum_null",
+    "options": [
+      "D200",
+      "D200X"
+    ],
+    "default": null,
+    "group": "device"
+  },
+  {
+    "path": "device.vid",
+    "type": "int",
+    "min": 0,
+    "max": 65535,
+    "default": 8711,
+    "group": "device"
+  },
+  {
+    "path": "device.pid",
+    "type": "int",
+    "min": 0,
+    "max": 65535,
+    "default": 25,
+    "group": "device"
+  },
+  {
+    "path": "device.interface",
+    "type": "int",
+    "min": 0,
+    "max": 255,
+    "default": 0,
+    "group": "device"
+  },
+  {
+    "path": "d200x_wire.phys_base",
+    "type": "int",
+    "min": 0,
+    "max": 255,
+    "default": 15,
+    "group": "device"
+  },
+  {
+    "path": "d200x_wire.knob_base",
+    "type": "int",
+    "min": 0,
+    "max": 255,
+    "default": 17,
+    "group": "device"
+  },
+  {
+    "path": "debug_input",
+    "type": "bool",
+    "default": false,
+    "group": "device"
+  },
+  {
+    "path": "dashboard_web.enabled",
+    "type": "bool",
+    "default": true,
+    "group": "server"
+  },
+  {
+    "path": "dashboard_web.port",
+    "type": "int",
+    "min": 1,
+    "max": 65535,
+    "default": 8765,
+    "group": "server"
+  },
+  {
+    "path": "agent_source",
+    "type": "enum",
+    "options": [
+      "herdr",
+      "hooks"
+    ],
+    "default": "hooks",
+    "group": "agents"
+  },
+  {
+    "path": "hooks.hosts",
+    "type": "host_list",
+    "default": [
+      null
+    ],
+    "group": "agents"
+  },
+  {
+    "path": "machines",
+    "type": "object_list",
+    "group": "machines",
+    "default": [
+      {
+        "name": "This Mac",
+        "ssh": null,
+        "mole": false
+      }
+    ],
+    "fields": [
+      {
+        "path": "name",
+        "type": "string"
+      },
+      {
+        "path": "ssh",
+        "type": "nullable_string"
+      },
+      {
+        "path": "mole",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "path": "external_drives",
+    "type": "object_list",
+    "group": "machines",
+    "default": [],
+    "fields": [
+      {
+        "path": "volume",
+        "type": "string"
+      },
+      {
+        "path": "machine",
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "path": "studio.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "studio"
+  },
+  {
+    "path": "studio.host",
+    "type": "string",
+    "default": "",
+    "group": "studio"
+  },
+  {
+    "path": "studio.tower_space",
+    "type": "string",
+    "default": "",
+    "group": "studio"
+  },
+  {
+    "path": "studio.tower_main_tab",
+    "type": "string",
+    "default": "",
+    "group": "studio"
+  },
+  {
+    "path": "studio.lead_pane",
+    "type": "string",
+    "default": "",
+    "group": "studio"
+  },
+  {
+    "path": "studio.worktree_globs",
+    "type": "string_list",
+    "default": [],
+    "group": "studio"
+  },
+  {
+    "path": "agy.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "agents"
+  },
+  {
+    "path": "agy.host",
+    "type": "string",
+    "default": "",
+    "group": "agents"
+  },
+  {
+    "path": "presentation.mic",
+    "type": "nullable_string",
+    "default": null,
+    "group": "presentation"
+  },
+  {
+    "path": "presentation.save_dir",
+    "type": "string",
+    "default": "~/Movies/agentdeck",
+    "group": "presentation"
+  },
+  {
+    "path": "presentation.demos",
+    "type": "object_list",
+    "group": "presentation",
+    "default": [],
+    "fields": [
+      {
+        "path": "name",
+        "type": "string"
+      },
+      {
+        "path": "open",
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "path": "market.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "market"
+  },
+  {
+    "path": "market.portfolio",
+    "type": "string_list",
+    "default": [],
+    "group": "market"
+  },
+  {
+    "path": "market.sectors",
+    "type": "string_list",
+    "default": [],
+    "group": "market"
+  },
+  {
+    "path": "sound.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "sound"
+  },
+  {
+    "path": "sound.volume",
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "default": 0.6,
+    "group": "sound"
+  },
+  {
+    "path": "parcels.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "extras"
+  },
+  {
+    "path": "flow.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "extras"
+  },
+  {
+    "path": "higgsfield.enabled",
+    "type": "bool",
+    "default": false,
+    "group": "extras"
+  }
+]

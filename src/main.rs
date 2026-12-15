@@ -1,5 +1,6 @@
 mod agents;
 mod controls;
+mod dashboard;
 mod deck;
 mod limits;
 mod locale;
@@ -32,7 +33,20 @@ enum Feed {
     Market(usize),
     Worktrees,
 }
+impl Feed {
+    fn config_changed(self, before: &Value, after: &Value) -> bool {
+        let keys: &[&str] = match self {
+            Self::Limits => &["agy"],
+            Self::Agents => &["hooks"],
+            Self::Machines(_) => &["machines", "external_drives"],
+            Self::Market(_) => &["market"],
+            Self::Worktrees => &["studio"],
+        };
+        keys.iter().any(|&key| before[key] != after[key])
+    }
+}
 enum Update {
+    Collected(Feed, Value, Box<Update>),
     Limits(Vec<limits::Llm>),
     Agents(Vec<agents::Group>),
     Machines(Option<usize>, Vec<machines::Machine>),
@@ -368,6 +382,13 @@ impl App {
         vec![]
     }
     fn render(&self, now: i64, blink: bool) -> (Tiles, Wide) {
+        let (mut tiles, mut wide) = self.render_page(now, blink);
+        controls::overlays(&mut tiles, &self.cfg);
+        locale::render(&mut tiles, &mut wide, self.en);
+        (tiles, wide)
+    }
+
+    fn render_page(&self, now: i64, blink: bool) -> (Tiles, Wide) {
         let acked = self.acked();
         let (mut tiles, mut wide) = match self.page {
             0 => {
@@ -478,8 +499,6 @@ impl App {
             t.bg = "#24283b".into();
             tiles.insert(i, t);
         }
-        controls::overlays(&mut tiles, &self.cfg);
-        locale::render(&mut tiles, &mut wide, self.en);
         (tiles, wide)
     }
 }
@@ -522,21 +541,6 @@ fn refreshes(app: &App) -> Vec<Intent> {
     }
     feeds.into_iter().map(Intent::Refresh).collect()
 }
-fn save_setting(path: &Path, key: &str, value: Value) -> Result<()> {
-    let mut disk = load_config(path)?;
-    if key == "active" {
-        disk["profiles"]["active"] = value;
-    } else {
-        disk[key] = value;
-    }
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&disk)?)?;
-    if let Err(err) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(tmp);
-        return Err(err.into());
-    }
-    Ok(())
-}
 fn load_config(path: &Path) -> Result<Value> {
     match std::fs::read(path) {
         Ok(d) => {
@@ -554,8 +558,8 @@ fn load_config(path: &Path) -> Result<Value> {
 
 struct Runtime {
     home: PathBuf,
-    config: PathBuf,
-    deck: Device,
+    dashboard: dashboard::Dashboard,
+    deck: Option<Device>,
     system: controls::System,
     send: Sender<Update>,
     recv: Receiver<Update>,
@@ -593,8 +597,24 @@ impl Runtime {
                 ),
                 Feed::Worktrees => Update::Worktrees(worktrees::collect(&cfg)),
             };
-            let _ = send.send(value);
+            let _ = send.send(Update::Collected(feed, cfg, Box::new(value)));
         });
+    }
+    fn reload_config(&mut self, app: &mut App, previous: &Value) -> Result<()> {
+        if Feed::Market(0).config_changed(previous, &app.cfg) {
+            self.market = Default::default();
+            app.data.market = Default::default();
+        }
+        if self.deck.is_some() {
+            for intent in refreshes(app) {
+                if let Intent::Refresh(feed) = intent {
+                    if feed.config_changed(previous, &app.cfg) {
+                        self.refresh(app, feed);
+                    }
+                }
+            }
+        }
+        apply_config(app, previous, self.deck.as_ref())
     }
     fn dry(&self, m: machines::Machine, force: bool) {
         let send = self.send.clone();
@@ -609,18 +629,26 @@ impl Runtime {
         match intent {
             Intent::Refresh(f) => self.refresh(app, f),
             Intent::Brightness(i) => {
-                self.deck.brightness(LEVELS[i])?;
+                if let Some(deck) = &self.deck {
+                    deck.brightness(LEVELS[i])?;
+                }
                 app.bright_idx = i;
-                app.cfg["device_brightness"] = json!(LEVELS[i]);
-                if let Err(e) = save_setting(&self.config, "device_brightness", json!(LEVELS[i])) {
-                    eprintln!("{e:#}");
+                if app.cfg["device_brightness"] != LEVELS[i] {
+                    app.cfg["device_brightness"] = json!(LEVELS[i]);
+                    if let Err(err) = self.dashboard.save(&app.cfg) {
+                        eprintln!("warning: could not save brightness: {err:#}");
+                    }
                 }
             }
             Intent::System(j) => self.system.send(j),
             Intent::Profile(id) => {
-                app.cfg["profiles"]["active"] = json!(id);
-                if let Err(e) = save_setting(&self.config, "active", json!(id)) {
-                    eprintln!("{e:#}");
+                if app.cfg["profiles"]["active"] != id {
+                    let mut cfg = app.cfg.clone();
+                    cfg["profiles"]["active"] = json!(id);
+                    match self.dashboard.save(&cfg) {
+                        Ok(()) => app.cfg = cfg,
+                        Err(err) => eprintln!("warning: could not save active profile: {err:#}"),
+                    }
                 }
             }
             Intent::OpenHeatTab => {
@@ -685,6 +713,17 @@ impl Runtime {
     }
     fn update(&mut self, app: &mut App, result: Update) {
         let done = match result {
+            Update::Collected(feed, cfg, result) => {
+                if feed.config_changed(&cfg, &app.cfg) {
+                    self.pending.remove(&feed);
+                    if self.deck.is_some() {
+                        self.refresh(app, feed);
+                    }
+                } else {
+                    self.update(app, *result);
+                }
+                return;
+            }
             Update::Limits(m) => {
                 app.data.llms = m;
                 Feed::Limits
@@ -773,23 +812,58 @@ impl Runtime {
     }
 }
 
-fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
-    let deck = Device::open(&app.cfg)?;
-    let extra = controls::model(
-        &deck
-            .0
-            .get_product_string()
-            .ok()
-            .flatten()
-            .unwrap_or_default(),
-        &app.cfg,
-    );
+fn apply_config(app: &mut App, previous: &Value, deck: Option<&Device>) -> Result<()> {
+    if previous["ui_lang"] != app.cfg["ui_lang"] {
+        app.en = locale::english(&app.cfg);
+    }
+    let brightness = controls::level_index(&app.cfg);
+    if brightness != app.bright_idx {
+        app.bright_idx = brightness;
+        if let Some(deck) = deck {
+            deck.brightness(LEVELS[brightness])?;
+        }
+    }
+    if app.cfg["machines"] != previous["machines"] {
+        app.data.machines = machines::configured(&app.cfg);
+        app.device_idx = 0;
+        app.dev_armed = None;
+    }
+    Ok(())
+}
+
+fn connect(cfg: &Value, brightness: usize) -> Result<(Device, Renderer, String)> {
+    let deck = Device::open(cfg)?;
     let renderer = Renderer::new()?;
+    let product = deck
+        .0
+        .get_product_string()
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    deck.brightness(LEVELS[brightness])?;
+    deck.keepalive()?;
+    Ok((deck, renderer, product))
+}
+
+fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
+    use std::sync::mpsc;
     let (send, recv) = channel();
+    let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
+    let (requests, incoming) = mpsc::sync_channel(32);
+    dashboard.publish(&app, "", false);
+    let _web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
+        let (reply, response) = channel();
+        if requests.try_send((request, reply)).is_err() {
+            return dashboard::Reply::unavailable();
+        }
+        response
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| dashboard::Reply::unavailable())
+    });
     let mut rt = Runtime {
         home,
-        config,
-        deck,
+        dashboard,
+        deck: None,
         system: controls::System::new(),
         send,
         recv,
@@ -798,83 +872,205 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         running_cleanup: HashSet::new(),
         running_worktrees: HashSet::new(),
     };
-    rt.deck.brightness(LEVELS[app.bright_idx])?;
-    rt.deck.keepalive()?;
-    for intent in refreshes(&app) {
-        rt.apply(&mut app, intent)?;
-    }
+    let mut renderer = None;
+    let mut product = String::new();
+    let mut retry = Instant::now();
+    let mut last_connection_error = None;
     let mut refresh = Instant::now();
     let mut worktree = Instant::now();
     let mut studio = Instant::now();
     let mut machines = Instant::now();
     let mut keepalive = Instant::now();
+    let mut watch_config = Instant::now();
     let mut last_tick = -1;
     let mut last_min = -1;
     let mut dirty = true;
     let mut last_screen = None;
     let start = Instant::now();
+
     loop {
-        if let Some(e) = rt.deck.event()? {
-            let intents = app.handle(e, extra);
-            for intent in intents {
-                rt.apply(&mut app, intent)?;
+        if rt.deck.is_none() && Instant::now() >= retry {
+            retry = Instant::now() + Duration::from_secs(2);
+            match connect(&app.cfg, app.bright_idx) {
+                Ok((deck, draw, name)) => {
+                    rt.deck = Some(deck);
+                    renderer = Some(draw);
+                    product = name;
+                    last_connection_error = None;
+                    keepalive = Instant::now();
+                    dirty = true;
+                    for intent in refreshes(&app) {
+                        rt.apply(&mut app, intent)?;
+                    }
+                    rt.dashboard.publish(&app, &product, true);
+                }
+                Err(err) => {
+                    let message = format!("{err:#}");
+                    if last_connection_error.as_ref() != Some(&message) {
+                        eprintln!("{message}");
+                        last_connection_error = Some(message);
+                    }
+                }
             }
-            dirty |= e.action == 0 || e.action == 1;
+        }
+
+        let request = if rt.deck.is_some() {
+            incoming.try_recv().ok()
+        } else {
+            match incoming.recv_timeout(Duration::from_millis(40)) {
+                Ok(request) => Some(request),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    std::thread::sleep(Duration::from_millis(40));
+                    None
+                }
+            }
+        };
+        let mut reply = None;
+        let mut device_error = None;
+        if request.is_some() || watch_config.elapsed() >= Duration::from_millis(400) {
+            watch_config = Instant::now();
+            let mut previous = app.cfg.clone();
+            if rt.dashboard.refresh(&mut app.cfg) {
+                device_error = rt.reload_config(&mut app, &previous).err();
+                rt.dashboard.publish(&app, &product, rt.deck.is_some());
+                rt.dashboard.live.bump();
+                previous = app.cfg.clone();
+                dirty = true;
+            }
+            if let Some((request, sender)) = request {
+                let (result, bump) =
+                    rt.dashboard
+                        .api(request, &mut app, &product, rt.deck.is_some());
+                reply = Some((sender, result));
+                dirty |= previous != app.cfg;
+                if bump {
+                    device_error = rt.reload_config(&mut app, &previous).err().or(device_error);
+                }
+                rt.dashboard.publish(&app, &product, rt.deck.is_some());
+                if bump {
+                    rt.dashboard.live.bump();
+                }
+            }
+        }
+        if device_error.is_none() {
+            if let Some(deck) = &rt.deck {
+                match deck.event() {
+                    Ok(Some(e)) => {
+                        let extra = controls::model(&product, &app.cfg);
+                        if (e.encoder || e.index >= 14)
+                            && (app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG")
+                        {
+                            let slot = controls::decode(e, extra, &app.cfg);
+                            eprintln!(
+                                "input t={}ms index={} action={} slot={}",
+                                start.elapsed().as_millis(),
+                                e.index,
+                                e.action,
+                                slot.as_ref().map_or("unmapped", |s| &s.key)
+                            );
+                        }
+                        for intent in app.handle(e, extra) {
+                            if let Err(err) = rt.apply(&mut app, intent) {
+                                device_error = Some(err);
+                                break;
+                            }
+                        }
+                        rt.dashboard.publish(&app, &product, true);
+                        dirty |= e.action == 0 || e.action == 1;
+                    }
+                    Ok(None) => {}
+                    Err(err) => device_error = Some(err),
+                }
+            }
         }
         while let Ok(update) = rt.recv.try_recv() {
             rt.update(&mut app, update);
             dirty = true;
         }
-        if refresh.elapsed() >= Duration::from_secs(30) {
-            refresh = Instant::now();
-            for intent in refreshes(&app) {
-                match intent {
-                    Intent::Refresh(Feed::Worktrees | Feed::Agents) => {}
-                    Intent::Refresh(Feed::Machines(_))
-                        if !matches!(app.page, 4 | 17)
-                            && machines.elapsed() < Duration::from_secs(60) => {}
-                    Intent::Refresh(Feed::Machines(_)) => {
-                        machines = Instant::now();
-                        rt.apply(&mut app, intent)?;
+        if rt.deck.is_some() && device_error.is_none() {
+            if refresh.elapsed() >= Duration::from_secs(30) {
+                refresh = Instant::now();
+                for intent in refreshes(&app) {
+                    match intent {
+                        Intent::Refresh(Feed::Worktrees | Feed::Agents) => {}
+                        Intent::Refresh(Feed::Machines(_))
+                            if !matches!(app.page, 4 | 17)
+                                && machines.elapsed() < Duration::from_secs(60) => {}
+                        Intent::Refresh(Feed::Machines(_)) => {
+                            machines = Instant::now();
+                            rt.apply(&mut app, intent)?;
+                        }
+                        _ => rt.apply(&mut app, intent)?,
                     }
-                    _ => rt.apply(&mut app, intent)?,
                 }
             }
-        }
-        if studio.elapsed() >= Duration::from_secs(5) {
-            studio = Instant::now();
-            rt.refresh(&app, Feed::Agents);
-        }
-        if worktree.elapsed() >= Duration::from_secs(60) {
-            worktree = Instant::now();
-            rt.refresh(&app, Feed::Worktrees);
-        }
-        if keepalive.elapsed() >= Duration::from_secs(5) {
-            rt.deck.keepalive()?;
-            keepalive = Instant::now();
-        }
-        let now = util::now();
-        let tick = (start.elapsed().as_millis() / 650) as i64;
-        let counts = agents::totals(&app.data.groups, &app.acked());
-        dirty |= (tick != last_tick && matches!(app.page, 1 | 3) && counts[0] + counts[1] > 0)
-            || now / 60 != last_min;
-        if app
-            .toast
-            .as_ref()
-            .is_some_and(|(_, _, t)| *t <= Instant::now())
-        {
-            app.toast = None;
-            dirty = true;
-        }
-        if dirty {
-            let screen = app.render(now, tick % 2 != 0);
-            if last_screen.as_ref() != Some(&screen) {
-                rt.deck.send(1, &renderer.bundle(&screen.0, &screen.1)?)?;
-                last_screen = Some(screen);
+            if studio.elapsed() >= Duration::from_secs(5) {
+                studio = Instant::now();
+                rt.refresh(&app, Feed::Agents);
             }
-            dirty = false;
-            last_tick = tick;
-            last_min = now / 60;
+            if worktree.elapsed() >= Duration::from_secs(60) {
+                worktree = Instant::now();
+                rt.refresh(&app, Feed::Worktrees);
+            }
+            if keepalive.elapsed() >= Duration::from_secs(5) {
+                device_error = rt.deck.as_ref().unwrap().keepalive().err();
+                keepalive = Instant::now();
+            }
+            let now = util::now();
+            let tick = (start.elapsed().as_millis() / 650) as i64;
+            let counts = agents::totals(&app.data.groups, &app.acked());
+            dirty |= (tick != last_tick && matches!(app.page, 1 | 3) && counts[0] + counts[1] > 0)
+                || now / 60 != last_min;
+            if app
+                .toast
+                .as_ref()
+                .is_some_and(|(_, _, t)| *t <= Instant::now())
+            {
+                app.toast = None;
+                dirty = true;
+            }
+            if dirty && device_error.is_none() {
+                let (mut original, mut original_wide) = app.render_page(now, tick % 2 != 0);
+                let (mut sent, mut wide) = (original.clone(), original_wide.clone());
+                controls::overlays(&mut sent, &app.cfg);
+                locale::render(&mut sent, &mut wide, app.en);
+                locale::render(&mut original, &mut original_wide, app.en);
+                let screen = (app.page, app.en, original, sent, wide);
+                if last_screen.as_ref() != Some(&screen) {
+                    let icons = renderer.as_ref().unwrap().icons(&screen.3, &screen.4)?;
+                    match rt
+                        .deck
+                        .as_ref()
+                        .unwrap()
+                        .send(1, &deck::bundle_icons(&icons)?)
+                    {
+                        Ok(()) => {
+                            rt.dashboard
+                                .screen
+                                .publish(screen.0, screen.1, &screen.2, icons);
+                            last_screen = Some(screen);
+                        }
+                        Err(err) => device_error = Some(err),
+                    }
+                }
+                dirty = false;
+                last_tick = tick;
+                last_min = now / 60;
+            }
+        }
+        if let Some(err) = device_error {
+            eprintln!("warning: deck disconnected: {err:#}");
+            rt.deck = None;
+            renderer = None;
+            app.pressed.clear();
+            last_screen = None;
+            rt.dashboard.screen.clear();
+            retry = Instant::now() + Duration::from_secs(2);
+        }
+        rt.dashboard.publish(&app, &product, rt.deck.is_some());
+        if let Some((sender, result)) = reply {
+            let _ = sender.send(result);
         }
     }
 }
