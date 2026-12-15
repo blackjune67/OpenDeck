@@ -65,6 +65,10 @@ function ActionPicker({ slot, value, deck, onChange, disabled }) {
 }
 
 const KNOB_PARTS = ["left", "press", "right"];
+const HOME_DEFAULT = ["summary", "limits", "agents", "machines", "", "stocks", "", "", "", ""];
+const IDENTITY = Array.from({ length: 14 }, (_, i) => i);
+const normHome = (v) => Array.from({ length: 10 }, (_, i) => (Array.isArray(v) ? v[i] ?? "" : HOME_DEFAULT[i]));
+const isSet = (v) => !!v && v !== "none";
 const WIDE_KEY = 13; // 마지막 줄 오른쪽 두 칸은 하나의 넓은 화면(작은 창)
 
 // 사람이 읽는 슬롯 이름: "knob:0:left" -> "Knob 1 · turn left"
@@ -201,7 +205,7 @@ function Knob({ k, view, deck, selected, onSelect }) {
   );
 }
 
-function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, screen }) {
+function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, screen, onSwap, canDrop }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
@@ -229,6 +233,19 @@ function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, scr
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
+      {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
+        <label className="swap">
+          <span>{t("profiles.swapWith")}</span>
+          <span className="picker">
+            <select value="" onChange={(e) => e.target.value !== "" && onSwap(Number(idx), Number(e.target.value))}>
+              <option value="">—</option>
+              {IDENTITY.filter((j) => canDrop(Number(idx), j)).map((j) => (
+                <option key={j} value={j}>{slotName(`btn:${j}`, t)}</option>
+              ))}
+            </select>
+          </span>
+        </label>
+      )}
       {kind === "btn" && !actionName(valueOf(selected), deck, t) && (
         <div className="page-default">
           <p>
@@ -279,6 +296,13 @@ export default function Profiles() {
     queryFn: async () => (await fetch("api/deck/screen")).json(),
     refetchInterval: 3000, // 페이지 이동 직후 그리기가 조금 늦게 끝나는 경우를 따라잡는다
   });
+  // 홈 화면 바로 가기 배치 (config 의 home_layout). 홈 화면에서 키를 끌어 옮기면 함께 바뀐다
+  const { data: settingsData } = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => (await fetch("api/settings")).json(),
+  });
+  const serverHome = normHome(settingsData?.values?.home_layout);
+  const [drag, setDrag] = React.useState(null); // { from, over }
   const [editId, setEditId] = React.useState(null); // 편집 중인 프로필 (장치의 활성 프로필과 별개)
   const [draft, setDraft] = React.useState(null); // 저장 전 초안: Save 전에는 장치에 적용되지 않는다
   const [errors, setErrors] = React.useState({});
@@ -303,7 +327,8 @@ export default function Profiles() {
   }, [deck, editId, serverProfile]);
 
   const dirty = !!draft && !!deck && !!serverProfile &&
-    (!sameJson(draft.assignments, serverProfile.assignments) || !sameJson(draft.global, deck.global_assignments));
+    (!sameJson(draft.assignments, serverProfile.assignments) || !sameJson(draft.global, deck.global_assignments) ||
+      (!!draft.home && !sameJson(draft.home, serverHome)));
   React.useEffect(() => {
     if (!dirty) return;
     const h = (e) => { e.preventDefault(); e.returnValue = ""; };
@@ -334,6 +359,16 @@ export default function Profiles() {
 
   const save = async () => {
     setSaving(true);
+    if (draft?.home && !sameJson(draft.home, serverHome)) {
+      const h = await api("PUT", "api/settings", { values: { home_layout: draft.home } })
+        .catch(() => ({ ok: false, body: {} }));
+      if (!h.ok) {
+        setSaving(false);
+        toast(t("profiles.homeSaveFailed"), "error");
+        return false;
+      }
+      qc.setQueryData(["settings"], h.body);
+    }
     const r = await api("PUT", "api/deck/assignments", {
       profile_id: editId,
       assignments: view.assignments,
@@ -408,18 +443,60 @@ export default function Profiles() {
   const atLimit = deck.profiles.items.length >= deck.profiles.max_active;
 
   const sel = !extra && !selected.startsWith("btn:") ? "btn:0" : selected;
+  // ---- 키 끌어 옮기기: 두 키의 지정 기능을 맞바꾼다. 덱이 홈 화면이면 홈 바로 가기 자리도 함께 ----
+  const onHome = screen?.page === 0;
+  const home = view.home || serverHome;
+  const iconMap = onHome && view.iconMap ? view.iconMap : IDENTITY;
+  const movable = (i) => isSet(view.assignments[`btn:${i}`]) || (onHome && i < 10 && !!home[i]);
+  const canDrop = (a, b) =>
+    a !== b && a != null && (isSet(view.assignments[`btn:${a}`]) || isSet(view.assignments[`btn:${b}`]) ||
+      (onHome && a < 10 && b < 10 && (!!home[a] || !!home[b])));
+  const swapKeys = (a, b) => {
+    if (!canDrop(a, b)) return;
+    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...deck.global_assignments } };
+    const A = `btn:${a}`, B = `btn:${b}`;
+    const assignments = { ...base.assignments };
+    const va = assignments[A], vb = assignments[B];
+    delete assignments[A];
+    delete assignments[B];
+    if (vb !== undefined) assignments[A] = vb;
+    if (va !== undefined) assignments[B] = va;
+    const next = { ...base, assignments };
+    if (onHome && a < 10 && b < 10) {
+      const h = [...(base.home || serverHome)];
+      [h[a], h[b]] = [h[b], h[a]];
+      const m = [...(base.iconMap || IDENTITY)];
+      [m[a], m[b]] = [m[b], m[a]];
+      next.home = h;
+      next.iconMap = m;
+    }
+    setDraft(next);
+    setSelected(B);
+  };
+  const endDrag = () => setDrag(null);
+
   const keyButton = (i) => {
     const slot = `btn:${i}`;
+    const from = iconMap[i]; // 저장 전 미리보기: 옮겨 온 키의 그림을 보여 준다
     const assigned = actionName(view.assignments[slot], deck, t);
-    const label = assigned || screenLabel(screen, slot) || t("profiles.pageDefault");
+    const label = assigned || screenLabel(screen, `btn:${from}`) || t("profiles.pageDefault");
     // 장치가 지금 이 칸에 보여 주는 그림 (칸 내용이 바뀔 때만 rev 가 바뀌어 다시 받는다)
-    const k = screen?.keys?.find((x) => x.slot === slot);
-    const src = k?.icon ? `api/deck/screen/icon/${i}.png?rev=${k.rev}` : null;
+    const k = screen?.keys?.find((x) => x.slot === `btn:${from}`);
+    const src = k?.icon ? `api/deck/screen/icon/${from}.png?rev=${k.rev}` : null;
     const icon = src && !brokenIcons[src];
+    const canMove = movable(i);
+    const dropOk = drag && canDrop(drag.from, i);
     return (
       <button key={slot} type="button"
-              className={`key${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}`}
-              aria-label={`${slotName(slot, t)} · ${label}`} aria-pressed={sel === slot} onClick={() => setSelected(slot)}>
+              className={`key${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}${canMove ? " is-movable" : ""}${drag?.from === i ? " is-dragging" : ""}${drag && drag.over === i && dropOk ? " is-drop-target" : ""}${drag && !dropOk && drag.from !== i ? " is-drop-blocked" : ""}`}
+              aria-label={`${slotName(slot, t)} · ${label}`} aria-pressed={sel === slot} onClick={() => setSelected(slot)}
+              draggable={canMove}
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); setDrag({ from: i, over: null }); }}
+              onDragEnter={(e) => { if (dropOk) { e.preventDefault(); setDrag((d) => d && { ...d, over: i }); } }}
+              onDragOver={(e) => { if (dropOk) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+              onDragLeave={() => setDrag((d) => (d && d.over === i ? { ...d, over: null } : d))}
+              onDrop={(e) => { e.preventDefault(); if (drag) swapKeys(drag.from, i); endDrag(); }}
+              onDragEnd={endDrag}>
         {icon && <img className="key-icon" src={src} alt="" draggable={false}
                       onError={() => setBrokenIcons((b) => ({ ...b, [src]: true }))} />}
         <span className="key-num">{i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
@@ -495,6 +572,7 @@ export default function Profiles() {
         <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: serverProfile.name })}>
           <div className="section-label">
             <span>{t("profiles.displayKeys", { name: serverProfile.name })}</span>
+            <span className="drag-hint"><Icon name="move" />{t(onHome ? "profiles.dragHintHome" : "profiles.dragHint")}</span>
             {extra && <span className="muted">{t("profiles.sharedNote")}</span>}
           </div>
           <div className="deck">
@@ -527,7 +605,8 @@ export default function Profiles() {
           </div>
           {!extra && <p className="deck-note">{t("profiles.d200xOnly")}</p>}
         </section>
-        <Inspector selected={sel} view={view} deck={deck} onChange={setSlot} onChangeMany={setSlots} onSelect={setSelected} screen={screen} />
+        <Inspector selected={sel} view={view} deck={deck} onChange={setSlot} onChangeMany={setSlots} onSelect={setSelected} screen={screen}
+                   onSwap={swapKeys} canDrop={canDrop} />
       </div>
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>

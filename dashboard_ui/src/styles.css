@@ -1901,3 +1901,91 @@ select.control,
     display: none;
   }
 }
+
+/* ---------- drag to rearrange keys ---------- */
+
+.key.is-movable {
+  cursor: grab;
+}
+
+.key.is-movable:active {
+  cursor: grabbing;
+}
+
+.key.is-dragging {
+  opacity: 0.35;
+  transform: scale(0.96);
+}
+
+.key.is-drop-target {
+  border-color: var(--accent);
+  border-style: dashed;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  transform: scale(1.03);
+}
+
+.key.is-drop-blocked {
+  opacity: 0.45;
+}
+
+.drag-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.drag-hint .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.swap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.slot-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 72px);
+  gap: 6px;
+}
+
+.slot-cell {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 8px;
+  background: var(--card-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.slot-cell.is-empty {
+  border-style: dashed;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-weight: 400;
+}
+
+.row-help {
+  color: var(--muted);
+  font-size: 12.5px;
+}

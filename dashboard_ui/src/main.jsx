@@ -216,6 +216,22 @@ function Field({ spec, value, onChange }) {
         onChange={(e) => onChange(t === "nullable_string" && e.target.value === "" ? null : e.target.value)}
       />
     );
+  if (t === "slot_list") {
+    const cells = Array.from({ length: 10 }, (_, i) => (value || [])[i] ?? "");
+    return (
+      <div className="slot-list">
+        <div className="slot-grid">
+          {cells.map((x, i) => (
+            <span key={i} className={`slot-cell${x ? "" : " is-empty"}`}>{x ? tr(`home.${x}`) : i + 1}</span>
+          ))}
+        </div>
+        <span className="row-help">{tr("settings.homeLayoutHelp")}</span>
+        <button type="button" className="btn btn-sm btn-quiet" onClick={() => onChange([...spec.default])}>
+          <Icon name="rotateCcw" />{tr("settings.resetDefault")}
+        </button>
+      </div>
+    );
+  }
   if (t === "string_list" || t === "host_list")
     return (
       <textarea
@@ -325,10 +341,10 @@ function Settings() {
             <section key={g} className="card group" aria-labelledby={`group-${g}`}>
               <h2 id={`group-${g}`} className="card-title">{t.group(g)}</h2>
               {shown.filter((s) => s.group === g).map((s) => {
-                const Row = s.type === "object_list" ? "div" : "label"; // 목록 편집기는 안에 자체 라벨이 있다
+                const Row = s.type === "object_list" || s.type === "slot_list" ? "div" : "label"; // 목록 편집기는 안에 자체 라벨이 있다
                 const changed = s.path in draft;
                 return (
-                  <Row key={s.path} className={`row${changed ? " is-changed" : ""}${s.type === "object_list" ? " is-stacked" : ""}`}>
+                  <Row key={s.path} className={`row${changed ? " is-changed" : ""}${s.type === "object_list" || s.type === "slot_list" ? " is-stacked" : ""}`}>
                     <span className="row-label">
                       <span className="row-name">{t.setting(s.path)}</span>
                       <span className="row-path">{s.path}</span>

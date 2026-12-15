@@ -84,6 +84,16 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
                 format!("must be {choices} [{options}]")
             })
         }
+        "slot_list" => valid(
+            value.as_array().is_some_and(|a| {
+                a.len() <= 10
+                    && a.iter().all(|v| {
+                        v.as_str()
+                            .is_some_and(|s| s.is_empty() || options.iter().any(|o| o == s))
+                    })
+            }),
+            "must be at most 10 slots, each empty or a known shortcut",
+        ),
         "string_list" => valid(
             value
                 .as_array()

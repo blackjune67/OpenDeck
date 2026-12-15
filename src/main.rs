@@ -261,7 +261,7 @@ impl App {
             (_, 10) => self.step_page(-1),
             (_, 12) => self.step_page(1),
             (0, 0..=9) => {
-                let p = [1, 2, 3, 4, 255, 6].get(i as usize).copied().unwrap_or(255);
+                let p = home_layout(&self.cfg)[i as usize].map_or(255, |k| HOME_ITEMS[k].1);
                 self.go(p)
             }
             (1, 0..=2) | (2, 0..=9)
@@ -393,14 +393,10 @@ impl App {
         let (mut tiles, mut wide) = match self.page {
             0 => {
                 let mut p = blank();
-                for (i, name, sub, color) in [
-                    (0, "요약", "한도·작업", "#7aa2f7"),
-                    (1, "한도", "LLM 상세", "#bb9af7"),
-                    (2, "작업 현황", "에이전트", "#9ece6a"),
-                    (3, "머신", "CPU·디스크", "#73daca"),
-                    (5, "주식", "히트맵", "#e0af68"),
-                ] {
-                    p.insert(i, tile("", name, sub, color));
+                for (i, item) in home_layout(&self.cfg).iter().enumerate() {
+                    if let Some(&(_, _, name, sub, color)) = item.map(|k| &HOME_ITEMS[k]) {
+                        p.insert(i as u8, tile("", name, sub, color));
+                    }
                 }
                 (p, clock(now))
             }
@@ -845,6 +841,37 @@ fn connect(cfg: &Value, brightness: usize) -> Result<(Device, Renderer, String)>
     Ok((deck, renderer, product))
 }
 
+/// 홈 화면(0페이지) 바로 가기: (설정 이름, 가는 페이지, 제목, 설명, 색)
+pub const HOME_ITEMS: [(&str, u8, &str, &str, &str); 5] = [
+    ("summary", 1, "요약", "한도·작업", "#7aa2f7"),
+    ("limits", 2, "한도", "LLM 상세", "#bb9af7"),
+    ("agents", 3, "작업 현황", "에이전트", "#9ece6a"),
+    ("machines", 4, "머신", "CPU·디스크", "#73daca"),
+    ("stocks", 6, "주식", "히트맵", "#e0af68"),
+];
+/// 설정이 없을 때의 배치 (예전과 같은 자리)
+pub const HOME_DEFAULT: [&str; 10] = ["summary", "limits", "agents", "machines", "", "stocks", "", "", "", ""];
+
+/// config 의 home_layout(키 0~9 에 놓을 바로 가기 이름, "" = 빈 칸)을 읽는다.
+/// 목록이 아니면 기본 배치, 모르는 이름은 빈 칸, 모자라면 빈 칸으로 채운다.
+fn home_layout(cfg: &Value) -> [Option<usize>; 10] {
+    let find = |name: &str| HOME_ITEMS.iter().position(|it| it.0 == name);
+    let mut out = [None; 10];
+    match cfg.get("home_layout").and_then(Value::as_array) {
+        Some(list) => {
+            for (slot, v) in out.iter_mut().zip(list) {
+                *slot = v.as_str().and_then(find);
+            }
+        }
+        None => {
+            for (slot, name) in out.iter_mut().zip(HOME_DEFAULT) {
+                *slot = find(name);
+            }
+        }
+    }
+    out
+}
+
 fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     use std::sync::mpsc;
     let (send, recv) = channel();
@@ -1201,6 +1228,28 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_layout_moves_tiles_and_presses() {
+        let mut app = App::new(json!({"ui_lang":"ko"}));
+        let (tiles, _) = app.render(1700000000, false);
+        assert_eq!(tiles[&0].title, "요약");
+        assert_eq!(tiles[&5].title, "주식");
+        app.cfg["home_layout"] = json!(["stocks", "", "summary", "nope"]);
+        let (tiles, _) = app.render(1700000000, false);
+        assert_eq!(tiles[&0].title, "주식");
+        assert_eq!(tiles[&2].title, "요약");
+        assert!(!tiles.contains_key(&1) || tiles[&1].title.is_empty());
+        assert!(!tiles.contains_key(&5) || tiles[&5].title.is_empty());
+        app.press(0, Duration::ZERO);
+        assert_eq!(app.page, 6);
+        app.go(0);
+        app.press(2, Duration::ZERO);
+        assert_eq!(app.page, 1);
+        app.go(0);
+        app.press(3, Duration::ZERO); // 모르는 이름 = 빈 칸: 그대로 홈
+        assert_eq!(app.page, 0);
+    }
 
     #[test]
     fn page_six_tile_actions_and_center_wrap() {

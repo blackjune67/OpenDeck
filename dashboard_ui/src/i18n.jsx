@@ -113,6 +113,17 @@ const en = {
   "profiles.restored": "Profile restored",
   "profiles.purged": "Deleted permanently",
   "profiles.inspectorEmpty": "Pick a key, button or knob on the deck to assign it.",
+  "profiles.dragHint": "Drag a key onto another to swap them",
+  "profiles.dragHintHome": "Drag a key onto another to swap them. Home shortcuts move too.",
+  "profiles.swapWith": "Swap with",
+  "profiles.homeSaveFailed": "Could not save the home layout",
+  "settings.homeLayoutHelp": "Rearrange by dragging keys on the Profiles & inputs page while the deck shows the home page.",
+  "settings.resetDefault": "Reset to default",
+  "home.summary": "Summary",
+  "home.limits": "Limits",
+  "home.agents": "Agents",
+  "home.machines": "Machines",
+  "home.stocks": "Stocks",
 
   "dialog.unsavedTitle": "Unsaved changes",
   "dialog.unsavedBody": "You have unsaved changes to profile {name}.",
@@ -258,6 +269,17 @@ const ko = {
   "profiles.restored": "프로필을 복원했어요",
   "profiles.purged": "완전히 삭제했어요",
   "profiles.inspectorEmpty": "덱에서 키·버튼·노브를 골라 기능을 지정하세요.",
+  "profiles.dragHint": "키를 다른 키 위로 끌어다 놓으면 자리가 바뀌어요",
+  "profiles.dragHintHome": "키를 다른 키 위로 끌어다 놓으면 자리가 바뀌어요. 홈 화면 바로 가기도 함께 옮겨져요.",
+  "profiles.swapWith": "자리 바꾸기",
+  "profiles.homeSaveFailed": "홈 화면 배치를 저장하지 못했어요",
+  "settings.homeLayoutHelp": "덱이 홈 화면일 때 '프로필 및 입력'에서 키를 드래그해서 바꿔요.",
+  "settings.resetDefault": "기본값으로",
+  "home.summary": "요약",
+  "home.limits": "한도",
+  "home.agents": "작업 현황",
+  "home.machines": "머신",
+  "home.stocks": "주식",
 
   "dialog.unsavedTitle": "저장하지 않은 변경 사항",
   "dialog.unsavedBody": "{name} 프로필에 저장하지 않은 변경 사항이 있습니다.",
@@ -340,6 +362,7 @@ const GROUPS_KO = {
 
 const SETTINGS_EN = {
   ui_lang: "Device language",
+  home_layout: "Home screen layout",
   "device.vid": "Device VID",
   "device.pid": "Device PID",
   "d200x_wire.phys_base": "D200X physical button base index",
@@ -352,6 +375,7 @@ const SETTINGS_EN = {
 
 const SETTINGS_KO = {
   ui_lang: "기기 화면 언어",
+  home_layout: "홈 화면 배치",
   log_level: "로그 수준",
   screensaver_min: "화면 보호기 대기 시간(분)",
   screensaver_scene: "화면 보호기 장면",
