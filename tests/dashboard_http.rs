@@ -146,14 +146,14 @@ fn ships_the_spa_and_rejects_escaping_the_asset_root() {
             &include_bytes!("../dashboard_dist/index.html")[..],
         ),
         (
-            "/assets/index-CVusOGhN.css",
+            "/assets/index.css",
             "text/css; charset=utf-8",
-            &include_bytes!("../dashboard_dist/assets/index-CVusOGhN.css")[..],
+            &include_bytes!("../dashboard_dist/assets/index.css")[..],
         ),
         (
-            "/assets/index-DkdtYhvb.js",
+            "/assets/index.js",
             "application/javascript; charset=utf-8",
-            &include_bytes!("../dashboard_dist/assets/index-DkdtYhvb.js")[..],
+            &include_bytes!("../dashboard_dist/assets/index.js")[..],
         ),
     ] {
         let response = request(port, "GET", path, None, 200);

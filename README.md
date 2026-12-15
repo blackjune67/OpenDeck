@@ -39,8 +39,11 @@ Accessibility is unavailable.
 ## Local web dashboard
 
 With `agentdeck` running, open [http://127.0.0.1:8765](http://127.0.0.1:8765).
-The binary embeds the original prebuilt React files in `dashboard_dist/`.
-Running the dashboard requires neither Python nor Node. The server listens
+The binary embeds the prebuilt React files in `dashboard_dist/`, so running
+the dashboard requires neither Python nor Node. The source is in
+`dashboard_ui/`; after editing it, run `npm ci && npm run build` there and
+rebuild the binary (the bundle names `assets/index.js` and `assets/index.css`
+are fixed because the binary includes them). The server listens
 only on IPv4 loopback. Set `dashboard_web.enabled` to `false` to disable it,
 or set `dashboard_web.port` to use another port. These options are read at
 startup. If the listener fails to start, OpenDeck logs a warning and

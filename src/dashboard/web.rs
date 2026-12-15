@@ -15,8 +15,8 @@ use std::{
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const INDEX: &[u8] = include_bytes!("../../dashboard_dist/index.html");
-const CSS: &[u8] = include_bytes!("../../dashboard_dist/assets/index-CVusOGhN.css");
-const JS: &[u8] = include_bytes!("../../dashboard_dist/assets/index-DkdtYhvb.js");
+const CSS: &[u8] = include_bytes!("../../dashboard_dist/assets/index.css");
+const JS: &[u8] = include_bytes!("../../dashboard_dist/assets/index.js");
 const KEEPALIVE: Duration = Duration::from_secs(10);
 const MAX_BODY: u64 = 4 * 1024 * 1024;
 
@@ -220,8 +220,8 @@ fn static_site(path: &str) -> Reply {
         }
     }
     let (data, mime) = match parts.as_slice() {
-        ["assets", "index-CVusOGhN.css"] => (CSS, "text/css; charset=utf-8"),
-        ["assets", "index-DkdtYhvb.js"] => (JS, "application/javascript; charset=utf-8"),
+        ["assets", "index.css"] => (CSS, "text/css; charset=utf-8"),
+        ["assets", "index.js"] => (JS, "application/javascript; charset=utf-8"),
         ["index.html"] => (INDEX, "text/html; charset=utf-8"),
         _ if !decoded.rsplit('/').next().unwrap_or_default().contains('.') => {
             (INDEX, "text/html; charset=utf-8")
