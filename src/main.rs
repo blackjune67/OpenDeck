@@ -6,12 +6,13 @@ mod limits;
 mod locale;
 mod machines;
 mod market;
+mod screen;
 mod util;
 mod worktrees;
 
 use anyhow::{bail, Context, Result};
 use controls::{Action, LEVELS};
-use deck::{blank, tile, Align, Device, Event, Renderer, Tiles, Wide, DIM};
+use deck::{blank, tile, Align, Device, Event, Tiles, Wide, DIM};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -221,6 +222,15 @@ impl App {
                 return vec![];
             }
         } else if e.encoder || e.index != 14 {
+            return vec![];
+        }
+        // 이전·다음은 길게 누르기가 없으므로 누르는 순간 한 번만 처리한다.
+        if matches!(e.index, 10 | 12) {
+            if e.action == 0 {
+                self.pressed.remove(&e.index);
+            } else if self.pressed.insert(e.index, Instant::now()).is_none() {
+                return self.press(e.index, Duration::ZERO);
+            }
             return vec![];
         }
         if e.action == 1 {
@@ -555,7 +565,7 @@ fn load_config(path: &Path) -> Result<Value> {
 struct Runtime {
     home: PathBuf,
     dashboard: dashboard::Dashboard,
-    deck: Option<Device>,
+    deck: Option<Connection>,
     system: controls::System,
     send: Sender<Update>,
     recv: Receiver<Update>,
@@ -610,7 +620,7 @@ impl Runtime {
                 }
             }
         }
-        apply_config(app, previous, self.deck.as_ref())
+        apply_config(app, previous, self.deck.as_mut())
     }
     fn dry(&self, m: machines::Machine, force: bool) {
         let send = self.send.clone();
@@ -625,8 +635,8 @@ impl Runtime {
         match intent {
             Intent::Refresh(f) => self.refresh(app, f),
             Intent::Brightness(i) => {
-                if let Some(deck) = &self.deck {
-                    deck.brightness(LEVELS[i])?;
+                if let Some(deck) = &mut self.deck {
+                    deck.output.brightness(LEVELS[i]);
                 }
                 app.bright_idx = i;
                 if app.cfg["device_brightness"] != LEVELS[i] {
@@ -808,7 +818,7 @@ impl Runtime {
     }
 }
 
-fn apply_config(app: &mut App, previous: &Value, deck: Option<&Device>) -> Result<()> {
+fn apply_config(app: &mut App, previous: &Value, deck: Option<&mut Connection>) -> Result<()> {
     if previous["ui_lang"] != app.cfg["ui_lang"] {
         app.en = locale::english(&app.cfg);
     }
@@ -816,7 +826,7 @@ fn apply_config(app: &mut App, previous: &Value, deck: Option<&Device>) -> Resul
     if brightness != app.bright_idx {
         app.bright_idx = brightness;
         if let Some(deck) = deck {
-            deck.brightness(LEVELS[brightness])?;
+            deck.output.brightness(LEVELS[brightness]);
         }
     }
     if app.cfg["machines"] != previous["machines"] {
@@ -827,18 +837,16 @@ fn apply_config(app: &mut App, previous: &Value, deck: Option<&Device>) -> Resul
     Ok(())
 }
 
-fn connect(cfg: &Value, brightness: usize) -> Result<(Device, Renderer, String)> {
-    let deck = Device::open(cfg)?;
-    let renderer = Renderer::new()?;
-    let product = deck
-        .0
-        .get_product_string()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    deck.brightness(LEVELS[brightness])?;
-    deck.keepalive()?;
-    Ok((deck, renderer, product))
+struct Connection {
+    input: Device,
+    output: screen::Output,
+}
+
+fn connect(cfg: &Value, brightness: usize) -> Result<(Connection, String)> {
+    let (input, writer) = Device::open_pair(cfg)?;
+    let product = input.product();
+    let output = screen::Output::start(writer, LEVELS[brightness])?;
+    Ok((Connection { input, output }, product))
 }
 
 /// 홈 화면(0페이지) 바로 가기: (설정 이름, 가는 페이지, 제목, 설명, 색)
@@ -899,7 +907,6 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         running_cleanup: HashSet::new(),
         running_worktrees: HashSet::new(),
     };
-    let mut renderer = None;
     let mut product = String::new();
     let mut retry = Instant::now();
     let mut last_connection_error = None;
@@ -907,27 +914,20 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let mut worktree = Instant::now();
     let mut studio = Instant::now();
     let mut machines = Instant::now();
-    let mut keepalive = Instant::now();
     let mut watch_config = Instant::now();
     let mut last_tick = -1;
     let mut last_min = -1;
     let mut dirty = true;
-    let mut last_screen = None;
-    // 빠르게 화면을 연달아 보냈으면 잠시 뒤 마지막 화면을 한 번 더 보낸다 (기기가 빠뜨린 칸 복구)
-    let mut last_send: Option<Instant> = None;
-    let mut repair_at: Option<Instant> = None;
     let start = Instant::now();
 
     loop {
         if rt.deck.is_none() && Instant::now() >= retry {
             retry = Instant::now() + Duration::from_secs(2);
             match connect(&app.cfg, app.bright_idx) {
-                Ok((deck, draw, name)) => {
+                Ok((deck, name)) => {
                     rt.deck = Some(deck);
-                    renderer = Some(draw);
                     product = name;
                     last_connection_error = None;
-                    keepalive = Instant::now();
                     dirty = true;
                     for intent in refreshes(&app) {
                         rt.apply(&mut app, intent)?;
@@ -944,7 +944,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             }
         }
 
-        // 쌓인 웹 요청을 한 바퀴에 모두 처리한다. 한 바퀴에 하나씩이면 기기 읽기(40ms)와
+        // 쌓인 웹 요청을 한 바퀴에 모두 처리한다. 한 바퀴에 하나씩이면 기기 읽기와
         // 화면 그리기 사이에 요청이 밀려 브라우저가 503 을 받는다 (아이콘 14장 + 설정 + 덱 정보).
         let mut requests_now = Vec::new();
         if rt.deck.is_none() {
@@ -989,16 +989,14 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         }
         if device_error.is_none() {
             if let Some(deck) = &rt.deck {
-                match deck.events() {
+                match deck.input.events() {
                     Ok(events) => {
                         for e in events {
                             if device_error.is_some() {
                                 break;
                             }
                             let extra = controls::model(&product, &app.cfg);
-                            if (e.encoder || e.index >= 14)
-                                && (app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG")
-                            {
+                            if app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG" {
                                 let slot = controls::decode(e, extra, &app.cfg);
                                 eprintln!(
                                     "input t={}ms index={} action={} slot={}",
@@ -1015,7 +1013,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                                 }
                             }
                             rt.dashboard.publish(&app, &product, true);
-                            dirty |= e.action == 0 || e.action == 1;
+                            dirty = true;
                         }
                     }
                     Err(err) => device_error = Some(err),
@@ -1051,10 +1049,6 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 worktree = Instant::now();
                 rt.refresh(&app, Feed::Worktrees);
             }
-            if keepalive.elapsed() >= Duration::from_secs(5) {
-                device_error = rt.deck.as_ref().unwrap().keepalive().err();
-                keepalive = Instant::now();
-            }
             let now = util::now();
             let tick = (start.elapsed().as_millis() / 650) as i64;
             let counts = agents::totals(&app.data.groups, &app.acked());
@@ -1068,64 +1062,35 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 app.toast = None;
                 dirty = true;
             }
-            let mut repairing = false;
-            if repair_at.is_some_and(|t| Instant::now() >= t) {
-                repair_at = None;
-                last_screen = None;
-                dirty = true;
-                repairing = true;
-            }
-            if dirty && device_error.is_none() {
-                let (mut original, mut original_wide) = app.render_page(now, tick % 2 != 0);
-                let (mut sent, mut wide) = (original.clone(), original_wide.clone());
-                controls::overlays(&mut sent, &app.cfg);
-                locale::render(&mut sent, &mut wide, app.en);
-                locale::render(&mut original, &mut original_wide, app.en);
-                let screen = (app.page, app.en, original, sent, wide);
-                if last_screen.as_ref() != Some(&screen) {
-                    let icons = renderer.as_ref().unwrap().icons(&screen.3, &screen.4)?;
-                    let bundle = deck::bundle_icons(&icons)?;
-                    let write_start = Instant::now();
-                    let sent_result = rt.deck.as_ref().unwrap().send(1, &bundle);
-                    if app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG" {
-                        eprintln!(
-                            "screen t={}ms page={} keys={} bytes={} write={}ms repair={} ok={}",
-                            start.elapsed().as_millis(),
-                            screen.0,
-                            icons.len(),
-                            bundle.len(),
-                            write_start.elapsed().as_millis(),
-                            repairing,
-                            sent_result.is_ok()
-                        );
-                    }
-                    match sent_result
-                    {
-                        Ok(()) => {
-                            rt.dashboard
-                                .screen
-                                .publish(screen.0, screen.1, &screen.2, icons);
-                            last_screen = Some(screen);
-                            let sent_at = Instant::now();
-                            if last_send.is_some_and(|t| sent_at.duration_since(t) < Duration::from_millis(500)) {
-                                repair_at = Some(sent_at + Duration::from_millis(700));
-                            }
-                            last_send = Some(sent_at);
-                        }
-                        Err(err) => device_error = Some(err),
-                    }
-                }
+            let output = &mut rt.deck.as_mut().unwrap().output;
+            if dirty {
+                output.update(&app, now, tick % 2 != 0);
                 dirty = false;
                 last_tick = tick;
                 last_min = now / 60;
+            }
+            match output.poll(Instant::now()) {
+                Ok(Some(screen::Sent { frame, icons })) => {
+                    if app.cfg["debug_input"] == true || app.cfg["log_level"] == "DEBUG" {
+                        eprintln!(
+                            "screen t={}ms page={} keys={} sent",
+                            start.elapsed().as_millis(),
+                            frame.page,
+                            icons.len()
+                        );
+                    }
+                    rt.dashboard
+                        .screen
+                        .publish(frame.page, frame.en, &frame.original, icons);
+                }
+                Ok(None) => {}
+                Err(err) => device_error = Some(err),
             }
         }
         if let Some(err) = device_error {
             eprintln!("warning: deck disconnected: {err:#}");
             rt.deck = None;
-            renderer = None;
             app.pressed.clear();
-            last_screen = None;
             rt.dashboard.screen.clear();
             retry = Instant::now() + Duration::from_secs(2);
         }
@@ -1369,6 +1334,7 @@ mod tests {
 
 #[cfg(test)]
 mod hardware_tests {
+    use crate::deck::Renderer;
     use super::*;
 
     #[test]

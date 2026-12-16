@@ -9,7 +9,7 @@ anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 fontdue = "0.9"
 form_urlencoded = "1"
-hidapi = "2"
+hidapi = { version = "2", features = ["macos-shared-device"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 libloading = "0.8"

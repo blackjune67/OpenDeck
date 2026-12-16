@@ -375,9 +375,39 @@ fn reports(cmd: u16, data: &[u8]) -> Vec<[u8; 1025]> {
     reports
 }
 
-pub struct Device(pub hidapi::HidDevice);
+mod transfer;
+
+// macOS shared access is needed for separate read/write handles. Keep the
+// process lock until both are closed, including an in-flight write on teardown.
+pub struct Device {
+    handle: hidapi::HidDevice,
+    _lease: std::sync::Arc<std::fs::File>,
+}
+
+fn acquire(path: &std::path::Path) -> Result<std::fs::File> {
+    let file = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            bail!("another OpenDeck session is using this device")
+        }
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
+}
+
 impl Device {
+    #[cfg(test)]
     pub fn open(cfg: &Value) -> Result<Self> {
+        Self::open_pair(cfg).map(|(reader, _)| reader)
+    }
+
+    // Two independent HID handles for the same interface. hidapi's device is
+    // Send but not Sync. Never hold a reader lock across a blocking write.
+    pub fn open_pair(cfg: &Value) -> Result<(Self, Self)> {
         let api = hidapi::HidApi::new()?;
         let d = &cfg["device"];
         let vid = d["vid"].as_u64().unwrap_or(0x2207) as u16;
@@ -389,15 +419,27 @@ impl Device {
                 d.vendor_id() == vid && d.product_id() == pid && d.interface_number() == interface
             })
             .context("D200 not found. Check USB and quit Ulanzi Studio.")?;
-        Ok(Self(info.open_device(&api)?))
+        let path =
+            std::env::temp_dir().join(format!("opendeck-{vid:04x}-{pid:04x}-{interface}.lock"));
+        let lease = std::sync::Arc::new(acquire(&path)?);
+        let open = || -> Result<Self> {
+            Ok(Self {
+                handle: info.open_device(&api)?,
+                _lease: lease.clone(),
+            })
+        };
+        Ok((open()?, open()?))
+    }
+
+    pub fn product(&self) -> String {
+        self.handle
+            .get_product_string()
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
     pub fn send(&self, cmd: u16, data: &[u8]) -> Result<()> {
-        for report in reports(cmd, data) {
-            if self.0.write(&report)? != report.len() {
-                bail!("short HID write");
-            }
-        }
-        Ok(())
+        transfer::send(cmd, data, |report| self.handle.write(report))
     }
     pub fn brightness(&self, level: u8) -> Result<()> {
         self.send(0x000a, level.min(100).to_string().as_bytes())
@@ -408,15 +450,14 @@ impl Device {
             format!("2|0|0|{}|0", chrono::Local::now().format("%H:%M:%S")).as_bytes(),
         )
     }
-    /// 기기가 보낸 보고를 쌓인 만큼 모두 읽는다 (첫 보고만 최대 40ms 기다린다).
-    /// 한 번에 하나씩만 읽으면 빠르게 누를 때 기기 쪽 송신 대기열이 차서 다음 화면을
-    /// 늦게 그리거나 빠뜨린다. 버튼이 아닌 보고(응답 등)도 읽어서 비운다.
+    /// 기기가 보낸 보고를 쌓인 만큼 모두 읽는다 (첫 보고만 최대 16ms 기다린다).
+    /// 버튼이 아닌 보고도 읽어서 비운다.
     pub fn events(&self) -> Result<Vec<Event>> {
         let mut buf = [0; 1024];
         let mut out = Vec::new();
-        let mut wait = 40;
+        let mut wait = 16;
         for _ in 0..128 {
-            let n = self.0.read_timeout(&mut buf, wait)?;
+            let n = self.handle.read_timeout(&mut buf, wait)?;
             if n == 0 {
                 break;
             }
@@ -430,6 +471,18 @@ impl Device {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn another_session_cannot_write_until_both_handles_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.lock");
+        let input = std::sync::Arc::new(acquire(&path).unwrap());
+        let writer = input.clone();
+        drop(input);
+        assert!(acquire(&path).is_err());
+        drop(writer);
+        assert!(acquire(&path).is_ok());
+    }
+
     #[test]
     fn protocol() {
         let r = reports(10, b"80");

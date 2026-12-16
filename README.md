@@ -19,6 +19,18 @@ physical buttons use the reference wire mapping, with overrides from
 `d200x_wire`. An ambiguous USB product name can be resolved with
 `"device_model": "D200X"`.
 
+OpenDeck reads buttons and writes the display through separate HID handles.
+One worker sends all display, brightness and clock commands. Rapid navigation
+can skip intermediate pages. The dashboard's live page follows input, while
+the key preview shows the last successfully transmitted screen. A successful
+write does not confirm that the device has finished drawing it.
+
+Run one instance per device. OpenDeck uses a local file lock to prevent
+concurrent writes from other OpenDeck instances. Quit other controller apps
+before testing. To cycle 301 screens on a connected device, stop the app and
+run `cargo test --locked --release --bin agentdeck sustained_page_writes -- --ignored --nocapture`.
+The test ends on Home and reports slow transfers and write errors.
+
 | Dashboard page | Controls and data |
 | --- | --- |
 | 1 · Summary and 2 · Limits | Claude's statusline snapshot, Codex live limits and log fallback, and the agy SSH collector or CLI. Summary shows the recommendation, the next reset, and weekly pace. |
