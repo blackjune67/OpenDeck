@@ -11,30 +11,6 @@
     "group": "general"
   },
   {
-    "path": "home_layout",
-    "type": "slot_list",
-    "default": [
-      "summary",
-      "limits",
-      "agents",
-      "machines",
-      "",
-      "stocks",
-      "",
-      "",
-      "",
-      ""
-    ],
-    "options": [
-      "summary",
-      "limits",
-      "agents",
-      "machines",
-      "stocks"
-    ],
-    "group": "general"
-  },
-  {
     "path": "log_level",
     "type": "enum",
     "options": [

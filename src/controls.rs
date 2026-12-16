@@ -111,6 +111,8 @@ pub fn assignment<'a>(cfg: &'a Value, key: &str) -> Option<&'a str> {
     let active = profile(cfg);
     let value = if key.starts_with("btn:") && !active.is_null() {
         &active["assignments"][key]
+    } else if active["physical"].is_object() {
+        &active["physical"][key]
     } else {
         cfg["input_actions"].get(key).unwrap_or(&cfg["inputs"][key])
     };
@@ -130,6 +132,8 @@ pub enum Action<'a> {
     Deck(i32),
     Page(u8),
     Next(i8),
+    Up,
+    Home,
     Refresh,
     Profile(&'a str),
 }
@@ -145,6 +149,8 @@ pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
         "media_previous" => Action::System(Job::Media(18)),
         "device_brightness_up" => Action::Deck(1),
         "device_brightness_down" => Action::Deck(-1),
+        "up" => Action::Up,
+        "home" => Action::Home,
         "page_next" => Action::Next(1),
         "page_prev" => Action::Next(-1),
         "refresh" => Action::Refresh,
@@ -170,6 +176,8 @@ pub type ActionSpec = (&'static str, &'static str, bool, bool);
 pub const ACTIONS: &[ActionSpec] = &[
     ("none", "None", true, false),
     ("page", "Go to page", false, true),
+    ("up", "Up", false, false),
+    ("home", "Home", false, false),
     ("page_next", "Next page", false, false),
     ("page_prev", "Previous page", false, false),
     ("refresh", "Refresh now", false, false),
@@ -197,8 +205,35 @@ pub fn action_spec(action: &str) -> Option<&'static ActionSpec> {
         .find(|&&(id, _, _, prefix)| id == base && (prefix || id == action))
 }
 
-pub fn overlays(tiles: &mut Tiles, cfg: &Value) {
-    for i in 0..14 {
+pub fn navigation(id: &str, en: bool) -> Option<crate::deck::Tile> {
+    let (symbol, english, korean) = match id {
+        "up" => ("↑", "Up", "상위로"),
+        "home" => ("⌂", "Home", "홈"),
+        "page_next" => ("▶", "Next page", "다음 페이지"),
+        "page_prev" => ("◀", "Previous page", "이전 페이지"),
+        _ => return None,
+    };
+    Some(tile(
+        "",
+        symbol,
+        if en { english } else { korean },
+        crate::deck::DIM,
+    ))
+}
+
+pub fn media_label(id: &str, en: bool) -> Option<&'static str> {
+    let ko = match id {
+        "media_previous" => "이전 곡",
+        "media_play_pause" => "재생/일시정지",
+        "media_next" => "다음 곡",
+        _ => return None,
+    };
+    Some(if en { action_spec(id)?.1 } else { ko })
+}
+
+pub fn overlays(tiles: &mut Tiles, cfg: &Value, local_shortcuts: bool) {
+    let first = if local_shortcuts { 10 } else { 0 };
+    for i in first..14 {
         let Some(a) = assignment(cfg, &format!("btn:{i}")).filter(|s| *s != "none") else {
             continue;
         };
@@ -678,7 +713,7 @@ mod tests {
         assert!(!model("D200", &config));
         let mut p = crate::deck::blank();
         p.insert(1, tile("Original", "tile", "", crate::deck::DIM));
-        overlays(&mut p, &config);
+        overlays(&mut p, &config, false);
         assert_eq!(
             (&*p[&0].header, &*p[&0].title),
             ("BRIGHT", "Screen brightness down")

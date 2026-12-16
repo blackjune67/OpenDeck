@@ -270,8 +270,10 @@ fn serve(
     }
     let reply = if method == Method::Get && path == "/api/status" {
         Reply::json(200, json!({"ok": true, "app": "agentdeck"}))
+    } else if method == Method::Get && path == "/api/apps" {
+        Reply::json(200, json!(crate::apps::catalog()))
     } else if path == "/api/settings"
-        || ["/api/deck", "/api/profiles", "/api/trash"]
+        || ["/api/apps/", "/api/deck", "/api/profiles", "/api/trash"]
             .iter()
             .any(|prefix| path.starts_with(prefix))
     {
@@ -295,6 +297,21 @@ fn serve(
                     _ => return send(req, Reply::json(400, json!({"error": error}))),
                 }
             }
+        }
+        if method == Method::Post && path == "/api/apps/pick" {
+            let key = crate::apps::pick(crate::util::text(&body["path"]));
+            return send(
+                req,
+                Reply::json(if key.is_some() { 200 } else { 404 }, json!(key)),
+            );
+        }
+        if method == Method::Post && path == "/api/apps/missing" {
+            let missing: Vec<_> = crate::util::list(&body["paths"])
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|p| !crate::apps::installed(p))
+                .collect();
+            return send(req, Reply::json(200, json!(missing)));
         }
         let confirm_trash_full = form_urlencoded::parse(query.as_bytes())
             .filter(|(key, val)| key == "confirm_trash_full" && !val.is_empty())

@@ -1,4 +1,5 @@
 mod agents;
+mod apps;
 mod controls;
 mod dashboard;
 mod deck;
@@ -54,7 +55,7 @@ enum Update {
     Market(usize, market::Snapshot),
     Worktrees(Option<Vec<worktrees::Worktree>>),
     Toast(String, Vec<String>),
-    Cleanup(machines::Machine, machines::Action, bool, String),
+    Cleanup(Box<machines::Machine>, machines::Action, bool, String),
     WorktreeAction(bool, bool, String),
     Dry(String),
 }
@@ -66,6 +67,7 @@ struct Data {
     market: [market::Snapshot; 6],
 }
 enum Intent {
+    LaunchApp(String),
     Refresh(Feed),
     Brightness(usize),
     System(controls::Job),
@@ -81,9 +83,13 @@ struct App {
     cfg: Value,
     en: bool,
     page: u8,
+    folder_path: Vec<(usize, usize)>,
+    layout_page: usize,
     view: usize,
     device_idx: usize,
     bright_idx: usize,
+    extra_inputs: bool,
+    consumed: HashSet<u8>,
     pressed: HashMap<u8, Instant>,
     data: Data,
     wt_armed: Option<(String, bool, Instant)>,
@@ -98,9 +104,13 @@ impl App {
         Self {
             en: locale::english(&cfg),
             page: 0,
+            folder_path: Vec::new(),
+            layout_page: 0,
             view: 0,
             device_idx: 0,
             bright_idx: controls::level_index(&cfg),
+            extra_inputs: controls::model("", &cfg),
+            consumed: HashSet::new(),
             pressed: HashMap::new(),
             data: Data {
                 llms: vec![],
@@ -138,7 +148,129 @@ impl App {
         self.page = p;
         self.page_feed().map(Intent::Refresh).into_iter().collect()
     }
+    fn layout_pages(&self) -> &Value {
+        let mut pages = &controls::profile(&self.cfg)["home_pages"];
+        for &(page, slot) in &self.folder_path {
+            pages = &pages[page][slot]["pages"];
+        }
+        pages
+    }
+    fn local_shortcuts(&self) -> bool {
+        self.page == 0 && (!self.folder_path.is_empty() || self.layout_page != 0)
+    }
+    fn shortcuts(&self) -> [Value; 10] {
+        let pages = self.layout_pages();
+        let page = if pages.is_array() {
+            &pages[self.layout_page]
+        } else {
+            &self.cfg["home_layout"]
+        };
+        std::array::from_fn(|i| {
+            if page.is_array() {
+                page[i].clone()
+            } else {
+                json!(HOME_DEFAULT[i])
+            }
+        })
+    }
+    fn cancel_presses(&mut self) {
+        // Keep supporting release-only reports, but never reinterpret a known
+        // press against the layout that replaced it.
+        self.consumed.extend(self.pressed.drain().map(|(i, _)| i));
+    }
+    fn reset_home(&mut self) {
+        self.cancel_presses();
+        self.folder_path.clear();
+        self.layout_page = 0;
+        self.go(0);
+    }
+    fn navigate(&mut self, action: Action) -> Vec<Intent> {
+        match action {
+            Action::Next(d) => return self.step_page(d),
+            Action::Home => self.reset_home(),
+            Action::Up => match self.page {
+                16 => return self.go(3),
+                17 => return self.go(4),
+                0 => {
+                    if let Some((page, _)) = self.folder_path.pop() {
+                        self.layout_page = page;
+                    }
+                }
+                _ => return self.go(0),
+            },
+            _ => unreachable!(),
+        }
+        vec![]
+    }
+
+    // Keep navigation from the launching layout available on feature screens.
+    fn feature_navigation(&self, i: u8) -> Option<&str> {
+        if self.page == 0 || i >= 10 {
+            return None;
+        }
+        if self.folder_path.is_empty()
+            && self.layout_page == 0
+            && controls::assignment(&self.cfg, &format!("btn:{i}")).is_some()
+        {
+            return None;
+        }
+        self.layout_pages()[self.layout_page][i as usize]
+            .as_str()
+            .filter(|id| matches!(*id, "up" | "home" | "page_prev" | "page_next"))
+    }
+
+    // Runtime-only escape for a layout saved with different hardware.
+    // Use the same page graph as the editor, including indirect exits.
+    fn fallback_home(&self) -> Option<u8> {
+        let profile = controls::profile(&self.cfg);
+        let display = &profile["assignments"];
+        let free = |i: u8| display[format!("btn:{i}")].is_null();
+        if self.page == 0 && !self.folder_path.is_empty() {
+            let pages = util::list(self.layout_pages());
+            let shared = dashboard::shared_navigation(profile, self.extra_inputs);
+            if dashboard::reachable_exits(pages, &shared).get(self.layout_page) == Some(&false) {
+                let row = &pages[self.layout_page];
+                return (0..10u8)
+                    .rev()
+                    .find(|&i| row[i as usize] == "")
+                    .or_else(|| free(13).then_some(13))
+                    .or(Some(9));
+            }
+        }
+        if self.page == 6 {
+            // The default center key cycles market views instead of going Home.
+            let mut shared = dashboard::shared_navigation(profile, self.extra_inputs);
+            if free(11) {
+                shared[1] = "";
+            }
+            let exit =
+                |id: &str| matches!(id, "home" | "up" | "page:0" | "page_prev" | "page_next");
+            if !shared.into_iter().any(exit)
+                && !(0..10).any(|i| {
+                    self.feature_navigation(i)
+                        .or_else(|| controls::assignment(&self.cfg, &format!("btn:{i}")))
+                        .is_some_and(exit)
+                })
+            {
+                // Every unassigned quote key otherwise opens the same heatmap.
+                return (0..10)
+                    .rev()
+                    .find(|&i| free(i))
+                    .or_else(|| free(13).then_some(13))
+                    .or_else(|| free(11).then_some(11));
+            }
+        }
+        None
+    }
+
     fn step_page(&mut self, d: i8) -> Vec<Intent> {
+        let count = util::list(self.layout_pages()).len();
+        if !self.folder_path.is_empty() || (self.page == 0 && count > 0) {
+            self.go(0);
+            self.layout_page =
+                (self.layout_page as isize + d as isize).rem_euclid(count.max(1) as isize) as usize;
+            return vec![];
+        }
         let p = PAGES
             .iter()
             .position(|p| *p == self.page)
@@ -197,20 +329,64 @@ impl App {
         self.data.groups = groups;
     }
     fn handle(&mut self, e: Event, extra: bool) -> Vec<Intent> {
+        self.extra_inputs = extra;
+        let before = (self.page, self.layout_page, self.folder_path.len());
+        let intents = self.dispatch(e, extra);
+        if before != (self.page, self.layout_page, self.folder_path.len()) {
+            self.cancel_presses();
+        }
+        intents
+    }
+    fn dispatch(&mut self, e: Event, extra: bool) -> Vec<Intent> {
+        if !e.encoder && e.index <= 14 && self.consumed.contains(&e.index) {
+            if e.action == 0 {
+                self.consumed.remove(&e.index);
+            }
+            return vec![];
+        }
         if let Some(slot) = controls::decode(e, extra, &self.cfg) {
-            let setting = controls::assignment(&self.cfg, &slot.key).map(str::to_owned);
+            let local = self.local_shortcuts() && slot.display && e.index < 10;
+            if slot.display && self.fallback_home() == Some(e.index) {
+                if slot.down {
+                    self.consumed.insert(e.index);
+                    self.reset_home();
+                }
+                return vec![];
+            }
+            let assigned = &controls::profile(&self.cfg)["assignments"][&slot.key];
+            if slot.display
+                && !local
+                && assigned["type"] == "app"
+                && self.feature_navigation(e.index).is_none()
+            {
+                return if slot.down {
+                    self.consumed.insert(e.index);
+                    vec![Intent::LaunchApp(util::text(&assigned["path"]).into())]
+                } else {
+                    vec![]
+                };
+            }
+            let setting = self
+                .feature_navigation(e.index)
+                .filter(|_| slot.display)
+                .or_else(|| controls::assignment(&self.cfg, &slot.key).filter(|_| !local))
+                .map(str::to_owned);
             if let Some(a) = setting {
                 self.pressed.remove(&e.index);
                 if !slot.down {
                     return vec![];
+                }
+                if slot.display {
+                    self.consumed.insert(e.index);
                 }
                 return match controls::action(&a, slot.rotation) {
                     Some(Action::System(job)) => vec![Intent::System(job)],
                     Some(Action::Deck(d)) => vec![Intent::Brightness(
                         (self.bright_idx as i32 + d).clamp(0, 3) as usize,
                     )],
+                    Some(Action::Page(0)) => self.navigate(Action::Home),
                     Some(Action::Page(p)) => self.go(p),
-                    Some(Action::Next(d)) => self.step_page(d),
+                    Some(nav @ (Action::Next(_) | Action::Up | Action::Home)) => self.navigate(nav),
                     Some(Action::Refresh) => refreshes(self),
                     Some(Action::Profile(id)) if controls::profile_exists(&self.cfg, id) => {
                         vec![Intent::Profile(id.into())]
@@ -257,7 +433,7 @@ impl App {
                 vec![Intent::Refresh(Feed::Market(self.view))]
             }
             (_, 11) => {
-                self.go(0);
+                self.reset_home();
                 refreshes(self)
             }
             (16, 10) => self.go(3),
@@ -271,8 +447,25 @@ impl App {
             (_, 10) => self.step_page(-1),
             (_, 12) => self.step_page(1),
             (0, 0..=9) => {
-                let p = home_layout(&self.cfg)[i as usize].map_or(255, |k| HOME_ITEMS[k].1);
-                self.go(p)
+                let key = &self.shortcuts()[i as usize];
+                if key["type"] == "app" {
+                    return vec![Intent::LaunchApp(util::text(&key["path"]).into())];
+                }
+                if key["pages"].is_array() && self.folder_path.len() < 2 {
+                    self.folder_path.push((self.layout_page, i as usize));
+                    self.layout_page = 0;
+                    return vec![];
+                }
+                match controls::action(util::text(key), false) {
+                    Some(nav @ (Action::Next(_) | Action::Up | Action::Home)) => self.navigate(nav),
+                    Some(Action::System(job @ controls::Job::Media(_))) => {
+                        vec![Intent::System(job)]
+                    }
+                    _ => HOME_ITEMS
+                        .iter()
+                        .find(|item| key == item.0)
+                        .map_or_else(Vec::new, |item| self.go(item.1)),
+                }
             }
             (1, 0..=2) | (2, 0..=9)
                 if held >= LONG
@@ -393,9 +586,39 @@ impl App {
     }
     fn render(&self, now: i64, blink: bool) -> (Tiles, Wide) {
         let (mut tiles, mut wide) = self.render_page(now, blink);
-        controls::overlays(&mut tiles, &self.cfg);
+        self.overlay_inputs(&mut tiles, &mut wide);
         locale::render(&mut tiles, &mut wide, self.en);
         (tiles, wide)
+    }
+
+    fn overlay_inputs(&self, tiles: &mut Tiles, wide: &mut Wide) {
+        controls::overlays(tiles, &self.cfg, self.local_shortcuts());
+        for i in (if self.local_shortcuts() { 10 } else { 0 })..14 {
+            let slot = format!("btn:{i}");
+            let assigned = &controls::profile(&self.cfg)["assignments"][&slot];
+            if assigned["type"] == "app" && self.feature_navigation(i).is_none() {
+                tiles.insert(i, apps::tile(assigned, self.en));
+            } else if let Some(id) = self
+                .feature_navigation(i)
+                .or_else(|| controls::assignment(&self.cfg, &slot))
+            {
+                if let Some(nav) = controls::navigation(id, self.en) {
+                    if i == 13 {
+                        *wide = Wide::message(&nav.sub, &[]);
+                    }
+                    tiles.insert(i, nav);
+                } else if id == "none" {
+                    tiles.insert(i, deck::Tile::default());
+                }
+            }
+        }
+        if let Some(i) = self.fallback_home() {
+            let nav = controls::navigation("home", self.en).unwrap();
+            if i == 13 {
+                *wide = Wide::message(&nav.sub, &[]);
+            }
+            tiles.insert(i, nav);
+        }
     }
 
     fn render_page(&self, now: i64, blink: bool) -> (Tiles, Wide) {
@@ -403,8 +626,22 @@ impl App {
         let (mut tiles, mut wide) = match self.page {
             0 => {
                 let mut p = blank();
-                for (i, item) in home_layout(&self.cfg).iter().enumerate() {
-                    if let Some(&(_, _, name, sub, color)) = item.map(|k| &HOME_ITEMS[k]) {
+                for (i, key) in self.shortcuts().iter().enumerate() {
+                    if key["type"] == "app" {
+                        p.insert(i as u8, apps::tile(key, self.en));
+                    } else if let Some(name) = key["name"].as_str() {
+                        let mut folder = tile("", name, "", "#7aa2f7");
+                        folder.folder_color =
+                            Some(key["color"].as_str().unwrap_or("#7aa2f7").into());
+                        folder.app_icon = key["icon"].as_str().map(str::to_owned);
+                        p.insert(i as u8, folder);
+                    } else if let Some(label) = controls::media_label(util::text(key), self.en) {
+                        p.insert(i as u8, tile("MEDIA", label, "", "#7aa2f7"));
+                    } else if let Some(nav) = controls::navigation(util::text(key), self.en) {
+                        p.insert(i as u8, nav);
+                    } else if let Some(&(_, _, name, sub, color)) =
+                        HOME_ITEMS.iter().find(|item| key == item.0)
+                    {
                         p.insert(i as u8, tile("", name, sub, color));
                     }
                 }
@@ -483,7 +720,15 @@ impl App {
                 ("다음", "▶", "다음 기기"),
             ),
             page => {
-                let header = format!("{page}/{total} 페이지");
+                let header = if page == 0 && self.layout_pages().is_array() {
+                    format!(
+                        "{}/{}",
+                        self.layout_page + 1,
+                        util::list(self.layout_pages()).len()
+                    )
+                } else {
+                    format!("{page}/{total} 페이지")
+                };
                 let middle = if page == 6 {
                     tile(
                         header,
@@ -646,13 +891,23 @@ impl Runtime {
                     }
                 }
             }
+            Intent::LaunchApp(path) => {
+                std::thread::spawn(move || {
+                    if !apps::launch(&path) {
+                        eprintln!("Cannot open app {path}");
+                    }
+                });
+            }
             Intent::System(j) => self.system.send(j),
             Intent::Profile(id) => {
                 if app.cfg["profiles"]["active"] != id {
                     let mut cfg = app.cfg.clone();
                     cfg["profiles"]["active"] = json!(id);
                     match self.dashboard.save(&cfg) {
-                        Ok(()) => app.cfg = cfg,
+                        Ok(()) => {
+                            app.cfg = cfg;
+                            app.reset_home();
+                        }
                         Err(err) => eprintln!("warning: could not save active profile: {err:#}"),
                     }
                 }
@@ -711,7 +966,7 @@ impl Runtime {
                 let send = self.send.clone();
                 std::thread::spawn(move || {
                     let (ok, message) = machines::cleanup(&m, action);
-                    let _ = send.send(Update::Cleanup(m, action, ok, message));
+                    let _ = send.send(Update::Cleanup(Box::new(m), action, ok, message));
                 });
             }
         }
@@ -775,7 +1030,7 @@ impl Runtime {
                     15,
                 );
                 if action != machines::Action::Trash && app.dry_running.insert(m.name.clone()) {
-                    self.dry(m, true);
+                    self.dry(*m, true);
                 }
                 self.refresh(
                     app,
@@ -818,7 +1073,69 @@ impl Runtime {
     }
 }
 
+// Slots are addresses within one revision. Resolve the old folder in the new
+// tree by its persistent trash/restore identity, or unique name for legacy data.
+fn locate_folder(pages: &Value, old: &Value) -> Option<Vec<(usize, usize)>> {
+    for (p, row) in util::list(pages).iter().enumerate() {
+        for (s, key) in util::list(row).iter().enumerate() {
+            if !key["pages"].is_array() {
+                continue;
+            }
+            let matches = match old["restoreId"].as_str() {
+                Some(id) => key["restoreId"] == id,
+                None => key["name"] == old["name"],
+            };
+            if matches {
+                return Some(vec![(p, s)]);
+            }
+            if let Some(mut child) = locate_folder(&key["pages"], old) {
+                child.insert(0, (p, s));
+                return Some(child);
+            }
+        }
+    }
+    None
+}
+
+fn reconcile_view(app: &mut App, previous: &Value) {
+    if controls::profile(previous) != controls::profile(&app.cfg) {
+        app.cancel_presses();
+    }
+    if previous["profiles"]["active"] != app.cfg["profiles"]["active"] {
+        app.reset_home();
+        return;
+    }
+    let home = &controls::profile(&app.cfg)["home_pages"];
+    if !app.folder_path.is_empty() {
+        let mut pages = &controls::profile(previous)["home_pages"];
+        let mut old = None;
+        let mut parent = None;
+        for &(p, s) in &app.folder_path {
+            parent = old.map(|folder| (folder, p));
+            let folder = &pages[p][s];
+            old = Some(folder);
+            pages = &folder["pages"];
+        }
+        let old = old.expect("non-empty folder path");
+        if let Some(path) = locate_folder(home, old) {
+            app.folder_path = path;
+        } else if let Some((path, page)) =
+            parent.and_then(|(node, p)| locate_folder(home, node).map(|path| (path, p)))
+        {
+            app.folder_path = path;
+            app.layout_page = page;
+            app.go(0);
+        } else {
+            app.reset_home();
+        }
+    }
+    if app.layout_page >= util::list(app.layout_pages()).len() {
+        app.layout_page = 0;
+    }
+}
+
 fn apply_config(app: &mut App, previous: &Value, deck: Option<&mut Connection>) -> Result<()> {
+    reconcile_view(app, previous);
     if previous["ui_lang"] != app.cfg["ui_lang"] {
         app.en = locale::english(&app.cfg);
     }
@@ -842,10 +1159,12 @@ struct Connection {
     output: screen::Output,
 }
 
-fn connect(cfg: &Value, brightness: usize) -> Result<(Connection, String)> {
-    let (input, writer) = Device::open_pair(cfg)?;
+fn connect(app: &mut App) -> Result<(Connection, String)> {
+    let (input, writer) = Device::open_pair(&app.cfg)?;
     let product = input.product();
-    let output = screen::Output::start(writer, LEVELS[brightness])?;
+    app.extra_inputs = controls::model(&product, &app.cfg);
+    let output = screen::Output::start(writer, LEVELS[app.bright_idx])?;
+    app.reset_home();
     Ok((Connection { input, output }, product))
 }
 
@@ -858,27 +1177,9 @@ pub const HOME_ITEMS: [(&str, u8, &str, &str, &str); 5] = [
     ("stocks", 6, "주식", "히트맵", "#e0af68"),
 ];
 /// 설정이 없을 때의 배치 (예전과 같은 자리)
-pub const HOME_DEFAULT: [&str; 10] = ["summary", "limits", "agents", "machines", "", "stocks", "", "", "", ""];
-
-/// config 의 home_layout(키 0~9 에 놓을 바로 가기 이름, "" = 빈 칸)을 읽는다.
-/// 목록이 아니면 기본 배치, 모르는 이름은 빈 칸, 모자라면 빈 칸으로 채운다.
-fn home_layout(cfg: &Value) -> [Option<usize>; 10] {
-    let find = |name: &str| HOME_ITEMS.iter().position(|it| it.0 == name);
-    let mut out = [None; 10];
-    match cfg.get("home_layout").and_then(Value::as_array) {
-        Some(list) => {
-            for (slot, v) in out.iter_mut().zip(list) {
-                *slot = v.as_str().and_then(find);
-            }
-        }
-        None => {
-            for (slot, name) in out.iter_mut().zip(HOME_DEFAULT) {
-                *slot = find(name);
-            }
-        }
-    }
-    out
-}
+pub const HOME_DEFAULT: [&str; 10] = [
+    "summary", "limits", "agents", "machines", "", "stocks", "", "", "", "",
+];
 
 fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     use std::sync::mpsc;
@@ -923,7 +1224,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     loop {
         if rt.deck.is_none() && Instant::now() >= retry {
             retry = Instant::now() + Duration::from_secs(2);
-            match connect(&app.cfg, app.bright_idx) {
+            match connect(&mut app) {
                 Ok((deck, name)) => {
                     rt.deck = Some(deck);
                     product = name;
@@ -951,7 +1252,9 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             match incoming.recv_timeout(Duration::from_millis(40)) {
                 Ok(request) => requests_now.push(request),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(40)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    std::thread::sleep(Duration::from_millis(40))
+                }
             }
         }
         while requests_now.len() < 64 {
@@ -977,7 +1280,8 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                     rt.dashboard
                         .api(request, &mut app, &product, rt.deck.is_some());
                 replies.push((sender, result));
-                dirty |= previous != app.cfg;
+                let changed = previous != app.cfg;
+                dirty |= changed;
                 if bump {
                     device_error = rt.reload_config(&mut app, &previous).err().or(device_error);
                 }
@@ -985,8 +1289,12 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                 if bump {
                     rt.dashboard.live.bump();
                 }
+                if changed {
+                    previous = app.cfg.clone();
+                }
             }
         }
+        app.extra_inputs = controls::model(&product, &app.cfg);
         if device_error.is_none() {
             if let Some(deck) = &rt.deck {
                 match deck.input.events() {
@@ -1053,6 +1361,9 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             let tick = (start.elapsed().as_millis() / 650) as i64;
             let counts = agents::totals(&app.data.groups, &app.acked());
             dirty |= (tick != last_tick && matches!(app.page, 1 | 3) && counts[0] + counts[1] > 0)
+                // Recheck visible app bundles even without a press or a settings change.
+                || (app.page == 0 && tick / 5 != last_tick / 5
+                    && app.shortcuts().iter().any(|key| key["type"] == "app"))
                 || now / 60 != last_min;
             if app
                 .toast
@@ -1091,6 +1402,7 @@ fn run_device(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             eprintln!("warning: deck disconnected: {err:#}");
             rt.deck = None;
             app.pressed.clear();
+            app.consumed.clear();
             rt.dashboard.screen.clear();
             retry = Instant::now() + Duration::from_secs(2);
         }
@@ -1228,6 +1540,317 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn button(index: u8, action: u8) -> Event {
+        Event {
+            index,
+            action,
+            encoder: false,
+        }
+    }
+
+    fn folder_app() -> App {
+        let blank = json!(vec![""; 10]);
+        let mut pages = json!([blank]);
+        pages[0][0] = json!({"name":"Tools","pages":[blank]});
+        pages[0][0]["pages"][0][0] = json!("stocks");
+        App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":pages,"assignments":{"btn:10":"volume_down","btn:12":"volume_up"},
+             "physical":{"knob:0:press":"profile:B"}},
+            {"id":"B","home_pages":[["media_next","","","","","","","","",""]]}
+        ]}}))
+    }
+
+    #[test]
+    fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
+        let mut app = folder_app();
+        let profile = &mut app.cfg["profiles"]["items"][0];
+        profile["assignments"]["btn:11"] = json!("none");
+        profile["physical"]["knob:0:press"] = json!("home");
+        let saved = app.cfg.clone();
+        app.press(0, Duration::ZERO);
+        app.extra_inputs = true;
+        assert_eq!(app.fallback_home(), None);
+        app.extra_inputs = false;
+        assert_eq!(app.render(0, false).0[&9].sub, "Home");
+        assert!(app.render(0, false).0[&11].title.is_empty());
+        for action in [1, 0] {
+            assert!(app.handle(button(9, action), false).is_empty());
+        }
+        assert!(app.folder_path.is_empty());
+        assert_eq!(app.cfg, saved);
+        let pages = &mut app.cfg["profiles"]["items"][0]["home_pages"][0][0]["pages"];
+        pages[0][1] = json!("page_next");
+        pages
+            .as_array_mut()
+            .unwrap()
+            .push(json!(["up", "", "", "", "", "", "", "", "", ""]));
+        app.press(0, Duration::ZERO);
+        assert_eq!(app.fallback_home(), None);
+    }
+
+    #[test]
+    fn market_retains_view_switching_and_has_an_escape() {
+        let mut app = folder_app();
+        app.press(0, Duration::ZERO);
+        app.press(0, Duration::ZERO);
+        assert_eq!(app.render(0, false).0[&9].sub, "Home");
+        app.handle(button(11, 1), false);
+        assert!(matches!(
+            app.handle(button(11, 0), false).as_slice(),
+            [Intent::Refresh(Feed::Market(1))]
+        ));
+        for action in [1, 0] {
+            app.handle(button(9, action), false);
+        }
+        assert_eq!(app.page, 0);
+        assert!(app.folder_path.is_empty());
+        app.cfg["profiles"]["items"][0]["assignments"]["btn:10"] = json!("up");
+        app.go(6);
+        assert_eq!(app.fallback_home(), None);
+    }
+
+    #[test]
+    fn held_key_cannot_trigger_new_profile_or_page() {
+        for hardware in [false, true] {
+            let mut app = folder_app();
+            app.press(0, Duration::ZERO);
+            app.handle(button(0, 1), hardware);
+            let old = app.cfg.clone();
+            if hardware {
+                assert!(
+                    matches!(app.handle(Event {index:17, encoder:true, action:1},true).as_slice(),
+                    [Intent::Profile(id)] if id == "B")
+                );
+            }
+            app.cfg["profiles"]["active"] = json!("B");
+            if hardware {
+                app.reset_home();
+            } else {
+                reconcile_view(&mut app, &old);
+            }
+            assert!(app.handle(button(0, 0), hardware).is_empty());
+            app.handle(button(0, 1), hardware);
+            assert!(matches!(
+                app.handle(button(0, 0), hardware).as_slice(),
+                [Intent::System(controls::Job::Media(17))]
+            ));
+        }
+        let mut app = folder_app();
+        app.handle(button(0, 1), false);
+        app.cfg["profiles"]["items"][0]["assignments"]["btn:12"] = json!("page:6");
+        app.handle(button(12, 1), false);
+        assert!(app.handle(button(0, 0), false).is_empty());
+    }
+
+    #[test]
+    fn disabled_root_folder_is_blank_and_inert() {
+        let mut app = folder_app();
+        app.cfg["profiles"]["items"][0]["assignments"]["btn:0"] = json!("none");
+        assert_eq!(app.render(0, false).0[&0], deck::Tile::default());
+        for action in [1, 0] {
+            assert!(app.handle(button(0, action), false).is_empty());
+        }
+        assert!(app.folder_path.is_empty());
+    }
+
+    #[test]
+    fn folder_sync_tracks_identity_across_saves_and_falls_back_one_level() {
+        let blank = json!(vec![""; 10]);
+        let mut home = json!([blank, blank]);
+        home[0][0] = json!({"name":"개발","pages":[blank,blank]});
+        home[0][0]["pages"][1][4] =
+            json!({"name":"프론트엔드","restoreId":"child","pages":[blank,blank]});
+        let mut app = App::new(
+            json!({"ui_lang":"en","profiles":{"active":"A","items":[{"id":"A","home_pages":home}]}}),
+        );
+        for slot in [0, 12, 4, 12] {
+            app.press(slot, Duration::ZERO);
+        }
+        let save = |app: &mut App, pages: &Value| {
+            let previous = app.cfg.clone();
+            app.cfg["profiles"]["items"][0]["home_pages"] = pages.clone();
+            apply_config(app, &previous, None).unwrap();
+        };
+        // Legacy parent moves and its former address remains occupied.
+        home[1][3] = home[0][0].take();
+        home[0][0] = json!({"name":"other","pages":[blank]});
+        home[1][3]["pages"][1][4]["name"] = json!("머신");
+        save(&mut app, &home);
+        assert_eq!(app.folder_path, [(1, 3), (1, 4)]);
+        assert_eq!(app.layout_page, 1);
+        app.go(1);
+        home[1][3]["pages"][1][4]["restoreId"] = json!("replacement");
+        save(&mut app, &home);
+        assert_eq!(app.folder_path, [(1, 3)]);
+        assert_eq!((app.page, app.layout_page), (0, 1));
+        assert_eq!(app.render(0, false).0[&4].title, "머신");
+        home[1][3] = json!("");
+        save(&mut app, &home);
+        assert!(app.folder_path.is_empty());
+        assert_eq!((app.page, app.layout_page), (0, 0));
+    }
+
+    #[test]
+    fn navigation_all_display_keys_physical_buttons_and_knob_presses() {
+        for action in ["page_prev", "page_next", "up", "home"] {
+            for index in (0..14).chain(15..20) {
+                let blank = json!(vec![""; 10]);
+                let mut pages = json!([blank, blank]);
+                pages[1][0] = json!({"name":"parent","pages":[blank,blank]});
+                pages[1][0]["pages"][1][0] = json!({"name":"child","pages":[blank,blank,blank]});
+                let mut profile =
+                    json!({"id":"A","home_pages":pages,"assignments":{},"physical":{}});
+                match index {
+                    0..=9 => {
+                        profile["home_pages"][1][0]["pages"][1][0]["pages"][0][index as usize] =
+                            json!(action)
+                    }
+                    10..=13 => profile["assignments"][format!("btn:{index}")] = json!(action),
+                    15..=16 => profile["physical"][format!("phys:{}", index - 15)] = json!(action),
+                    _ => profile["physical"][format!("knob:{}:press", index - 17)] = json!(action),
+                }
+                let mut app =
+                    App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[profile]}}));
+                for _ in 0..2 {
+                    app.step_page(1);
+                    app.press(0, Duration::ZERO);
+                }
+                let tap = |app: &mut App| {
+                    for action in [1, 0] {
+                        app.handle(
+                            Event {
+                                index,
+                                encoder: index >= 17,
+                                action,
+                            },
+                            true,
+                        );
+                    }
+                };
+                if index < 14 {
+                    assert_eq!(
+                        app.render(1700000000, false).0[&index].sub,
+                        controls::navigation(action, false).unwrap().sub
+                    );
+                }
+                if action == "up" {
+                    app.go(1);
+                    tap(&mut app);
+                    assert_eq!(
+                        (app.page, app.folder_path.len(), app.layout_page),
+                        (0, 2, 0)
+                    );
+                }
+                tap(&mut app);
+                let expected = match action {
+                    "page_prev" => (2, 2),
+                    "page_next" => (2, 1),
+                    "up" => (1, 1),
+                    _ => (0, 0),
+                };
+                assert_eq!(
+                    (app.folder_path.len(), app.layout_page),
+                    expected,
+                    "{index} {action}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn navigation_bottom_keys_accept_apps_in_place_of_paging() {
+        for index in [10, 12] {
+            let key = json!({"type":"app","name":"Example","path":"/Applications/Example.app","icon":"","fallback":true});
+            let mut app = App::new(
+                json!({"profiles":{"active":"A","items":[{"id":"A","assignments":{format!("btn:{index}"):key}}]}}),
+            );
+            assert_eq!(app.render(1700000000, false).0[&index].title, "Example");
+            assert!(
+                matches!(app.handle(Event{index,action:1,encoder:false},false).as_slice(),[Intent::LaunchApp(path)] if path == "/Applications/Example.app")
+            );
+            assert!(app
+                .handle(
+                    Event {
+                        index,
+                        action: 0,
+                        encoder: false
+                    },
+                    false
+                )
+                .is_empty());
+        }
+    }
+
+    #[test]
+    fn quick_setup_folder_keys_render_and_dispatch() {
+        let blank = json!(vec![""; 10]);
+        let mut pages = json!([blank]);
+        pages[0][0] = json!({"name":"미디어","pages":[[
+            "media_previous","media_play_pause","media_next",
+            {"type":"app","path":"/Applications/Chosen.app","name":"Chosen"},
+            "summary","agents","machines","stocks","","up"
+        ]]});
+        let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":pages}
+        ]}}));
+        app.press(0, Duration::ZERO);
+        let tiles = app.render(1700000000, false).0;
+        for (i, label, code) in [
+            (0, "이전 곡", 18),
+            (1, "재생/일시정지", 16),
+            (2, "다음 곡", 17),
+        ] {
+            assert_eq!(tiles[&i].title, label);
+            assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
+                [Intent::System(controls::Job::Media(k))] if *k == code));
+        }
+        assert!(matches!(app.press(3,Duration::ZERO).as_slice(),
+            [Intent::LaunchApp(path)] if path == "/Applications/Chosen.app"));
+        for (i, page) in [(4, 1), (5, 3), (6, 4), (7, 6)] {
+            app.press(i, Duration::ZERO);
+            assert_eq!(app.page, page);
+            app.navigate(Action::Up);
+        }
+    }
+
+    #[test]
+    fn folder_keys_render_and_dispatch_only_the_selected_profile() {
+        let blank = json!(vec![""; 10]);
+        let mut pages = json!([blank, blank]);
+        pages[1][2] = json!({"name":"개발","pages":[blank]});
+        pages[1][2]["pages"][0][2] = json!({"name":"프론트엔드","pages":[blank]});
+        pages[1][2]["pages"][0][2]["pages"][0][2] = json!("machines");
+        let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":pages,"assignments":{"btn:2":"page:3"}},
+            {"id":"B","home_pages":[blank]}
+        ]}}));
+        app.step_page(1);
+        for title in ["개발", "프론트엔드", "머신"] {
+            assert_eq!(app.render(1700000000, false).0[&2].title, title);
+            for action in [1, 0] {
+                app.handle(
+                    Event {
+                        index: 2,
+                        encoder: false,
+                        action,
+                    },
+                    false,
+                );
+            }
+        }
+        assert_eq!(app.page, 4);
+        let previous = app.cfg.clone();
+        app.cfg["profiles"]["active"] = json!("B");
+        apply_config(&mut app, &previous, None).unwrap();
+        assert_eq!((app.page, app.layout_page), (0, 0));
+        assert!(app.folder_path.is_empty());
+        assert!(app
+            .render(1700000000, false)
+            .0
+            .get(&2)
+            .is_none_or(|tile| tile.title.is_empty()));
+    }
+
     #[test]
     fn home_layout_moves_tiles_and_presses() {
         let mut app = App::new(json!({"ui_lang":"ko"}));
@@ -1334,8 +1957,8 @@ mod tests {
 
 #[cfg(test)]
 mod hardware_tests {
-    use crate::deck::Renderer;
     use super::*;
+    use crate::deck::Renderer;
 
     #[test]
     #[ignore = "requires an attached D200 and exclusive access to its HID interface"]

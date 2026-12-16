@@ -19,6 +19,8 @@ pub const WHITE: &str = "#ffffff";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
+    pub folder_color: Option<String>,
+    pub app_icon: Option<String>,
     pub header: String,
     pub title: String,
     pub sub: String,
@@ -43,6 +45,8 @@ pub fn tile(
     accent: &'static str,
 ) -> Tile {
     Tile {
+        folder_color: None,
+        app_icon: None,
         header: header.into(),
         title: title.into(),
         sub: sub.into(),
@@ -160,6 +164,41 @@ impl Renderer {
     }
     fn icon(&self, t: &Tile) -> Result<Vec<u8>> {
         let mut img = RgbImage::from_pixel(196, 196, color(&t.bg));
+        if t.app_icon.is_some() || t.folder_color.is_some() {
+            if let Some(image) = t.app_icon.as_deref().and_then(crate::apps::decode) {
+                let small = image::imageops::resize(
+                    &image,
+                    136,
+                    136,
+                    image::imageops::FilterType::Triangle,
+                );
+                let mut canvas = image::DynamicImage::ImageRgb8(img).into_rgba8();
+                image::imageops::overlay(&mut canvas, &small, 30, 0);
+                img = image::DynamicImage::ImageRgba8(canvas).into_rgb8();
+            } else if let Some(fill) = &t.folder_color {
+                rect(&mut img, 38, 24, 50, 24, fill);
+                rect(&mut img, 38, 36, 120, 86, fill);
+                rect(&mut img, 38, 48, 120, 5, BG);
+            }
+            if let Some(fill) = &t.folder_color {
+                // Draw last so opaque photos cannot obscure the folder tab.
+                rect(&mut img, 146, 2, 48, 42, BG);
+                rect(&mut img, 151, 7, 17, 10, WHITE);
+                rect(&mut img, 151, 12, 38, 27, WHITE);
+                rect(&mut img, 154, 16, 32, 20, fill);
+            }
+            self.line(
+                &mut img,
+                &Line(t.title.clone(), 98, 148, 23., WHITE, Align::Center),
+                184.,
+            );
+            self.line(
+                &mut img,
+                &Line(t.sub.clone(), 98, 177, 20., RED, Align::Center),
+                184.,
+            );
+            return png(img);
+        }
         if let Some(c) = t.border {
             for (x, y, w, h) in [
                 (2, 2, 192, 5),
@@ -206,7 +245,22 @@ impl Renderer {
                 .map(|b| self.width(&b.0, 19.))
                 .fold(0., f32::max);
             let x = (20 + label_width.ceil() as u32).min(110);
+            let step = if t.title.is_empty() && t.bars.len() <= 3 {
+                36
+            } else {
+                28
+            };
             for (label, ratio, c, value) in &t.bars {
+                // A text-only row spans the meter and value columns.
+                if label.is_empty() && ratio.is_none() {
+                    self.line(
+                        &mut img,
+                        &Line(value.clone(), 98, y + 7, 19., c, Align::Center),
+                        176.,
+                    );
+                    y += step;
+                    continue;
+                }
                 self.line(
                     &mut img,
                     &Line(label.clone(), 12, y + 7, 19., "#a9b1d6", Align::Left),
@@ -226,7 +280,7 @@ impl Renderer {
                     &Line(value.clone(), 186, y + 7, 19., "#c0caf5", Align::Right),
                     45.,
                 );
-                y += if t.title.is_empty() { 36 } else { 28 };
+                y += step;
             }
             self.line(
                 &mut img,
@@ -381,17 +435,27 @@ mod transfer;
 // process lock until both are closed, including an in-flight write on teardown.
 pub struct Device {
     handle: hidapi::HidDevice,
-    _lease: std::sync::Arc<std::fs::File>,
+    _lease: std::sync::Arc<DeviceLease>,
 }
 
-fn acquire(path: &std::path::Path) -> Result<std::fs::File> {
+struct DeviceLease(std::fs::File);
+
+impl Drop for DeviceLease {
+    fn drop(&mut self) {
+        // A concurrent fork can briefly retain the descriptor until exec.
+        // Release ownership as soon as both HID handles have closed.
+        let _ = self.0.unlock();
+    }
+}
+
+fn acquire(path: &std::path::Path) -> Result<DeviceLease> {
     let file = std::fs::File::options()
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(DeviceLease(file)),
         Err(std::fs::TryLockError::WouldBlock) => {
             bail!("another OpenDeck session is using this device")
         }

@@ -1,4 +1,5 @@
 mod profiles;
+pub(crate) use profiles::{reachable_exits, shared_navigation};
 mod settings;
 pub mod web;
 
@@ -247,7 +248,8 @@ impl Dashboard {
                             if let Err(err) = self.save(&cfg) {
                                 return (write_error(err), false);
                             }
-                            app.cfg = cfg;
+                            let previous = std::mem::replace(&mut app.cfg, cfg);
+                            crate::reconcile_view(app, &previous);
                         }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {

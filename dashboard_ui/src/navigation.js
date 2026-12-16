@@ -1,0 +1,33 @@
+// The ten layout slots change with the page. The bottom row and hardware
+// assignments stay available on every page of the profile.
+export function blockedFolder(pages, assignments, physical, extra) {
+  const shared = ["page_prev", "home", "page_next", ""].map((fallback, i) =>
+    assignments[`btn:${10 + i}`] ?? fallback);
+  if (extra) {
+    for (const slot of ["phys:0", "phys:1", "knob:0:press", "knob:1:press", "knob:2:press"])
+      shared.push(physical[slot]);
+  }
+  if (shared.some(id => ["up", "home", "page:0"].includes(id))) return null;
+
+  function visit(root) {
+    for (const folder of root.flat().filter(key => key?.pages)) {
+      const n = folder.pages.length;
+      const incoming = Array.from({ length: n }, () => []);
+      const safe = new Set();
+      folder.pages.forEach((page, i) => {
+        const has = id => shared.includes(id) || page.includes(id);
+        if (has("up") || has("home")) safe.add(i);
+        if (has("page_prev")) incoming[(i + n - 1) % n].push(i);
+        if (has("page_next")) incoming[(i + 1) % n].push(i);
+      });
+      // Set iteration also visits newly discovered predecessors.
+      for (const i of safe) for (const from of incoming[i]) safe.add(from);
+      const trapped = folder.pages.findIndex((_, i) => !safe.has(i));
+      if (trapped >= 0) return { name: folder.name, page: trapped + 1 };
+      const nested = visit(folder.pages);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  return visit(pages);
+}

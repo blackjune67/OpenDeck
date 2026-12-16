@@ -369,7 +369,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     let copy = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
     assert_eq!(
         copy["profile"],
-        json!({"id":"B","name":"A copy","assignments":{"btn:0":"page:3"}})
+        json!({"id":"B","name":"A copy","home_pages":state["profiles"]["items"][0]["home_pages"],"physical":state["profiles"]["items"][0]["physical"],"assignments":{"btn:0":"page:3"}})
     );
     api(
         port,
@@ -433,7 +433,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
         json!({
-            "assigned":["knob:1:press","A/btn:0","btn:0"],"trash_full":false,"oldest":null
+            "assigned":["A/knob:1:press","A/btn:0","knob:1:press","btn:0"],"trash_full":false,"oldest":null
         })
     );
     let deleted = api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
@@ -658,4 +658,306 @@ fn settings_writes_merge_and_failed_writes_leave_the_live_config_intact() {
         .starts_with("could not write config: "));
     assert_eq!(get(port, "/api/settings"), saved);
     assert_eq!(get(port, "/api/deck")["model"]["model"], "D200X");
+}
+
+#[test]
+fn profile_folders_survive_restart_and_reject_invalid_edits_atomically() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let endpoint = "/api/deck/assignments";
+    let blank = json!(vec![""; 10]);
+    let mut child = json!({"name":"프론트엔드","pages":[blank]});
+    child["pages"][0][2] = json!("agents");
+    let mut parent = json!({"name":"개발","pages":[blank,blank]});
+    parent["pages"][1][8] = child.clone();
+    let mut pages = json!([blank, blank]);
+    pages[1][4] = parent.clone();
+    pages[0][3] = json!("summary");
+    api(
+        port,
+        "PUT",
+        endpoint,
+        json!({"profile_id":"A","home_pages":pages}),
+        200,
+    );
+    let a = get(port, "/api/profiles/A");
+    assert_eq!(a["assignments"]["btn:0"], "page:3");
+    assert_eq!(a["home_pages"], pages);
+    let b = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
+    assert_eq!(b["profile"]["home_pages"], pages);
+    let c = api(port, "POST", "/api/profiles", json!({}), 201);
+    assert_eq!(c["profile"]["home_pages"], json!([blank]));
+    assert_eq!(c["profile"]["assignments"], json!({}));
+
+    let mut other = parent.clone();
+    other["name"] = json!("other");
+    for (folder, code) in [
+        (parent.clone(), "duplicate_folder"),
+        (child.clone(), "duplicate_folder"),
+        (other.clone(), "duplicate_folder"),
+    ] {
+        let mut invalid = pages.clone();
+        invalid[0][0] = folder;
+        let response = api(
+            port,
+            "PUT",
+            endpoint,
+            json!({"profile_id":"A","assignments":{},"home_pages":invalid}),
+            422,
+        );
+        assert_eq!(response["error"], code);
+    }
+    let mut deep = pages.clone();
+    deep[1][4]["pages"][1][8]["pages"][0][1] = json!({"name":"third","pages":[blank]});
+    assert_eq!(
+        api(
+            port,
+            "PUT",
+            endpoint,
+            json!({"profile_id":"A","home_pages":deep}),
+            422
+        )["error"],
+        "folder_depth"
+    );
+    assert_eq!(get(port, "/api/profiles/A"), a);
+    for (field, value, code) in [
+        ("color", "#123XYZ", "folder_color"),
+        ("icon", "not-a-png", "folder_icon"),
+    ] {
+        let mut invalid = pages.clone();
+        invalid[1][4][field] = json!(value);
+        let reply = api(
+            port,
+            "PUT",
+            endpoint,
+            json!({"profile_id":"A","home_pages":invalid}),
+            422,
+        );
+        assert_eq!(reply["error"], code);
+        assert_eq!(get(port, "/api/profiles/A"), a);
+    }
+    let mut edited = pages.clone();
+    edited[1][4]["pages"][1][8]["pages"][0][2] = json!("machines");
+    edited[0][3] = json!("stocks");
+    api(
+        port,
+        "PUT",
+        endpoint,
+        json!({"profile_id":"B","home_pages":edited,"assignments":{"btn:0":"page:4"}}),
+        200,
+    );
+    api(
+        port,
+        "PUT",
+        endpoint,
+        json!({"profile_id":"C","home_pages":pages}),
+        200,
+    );
+    api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
+    deck.child.kill().unwrap();
+    deck.child.wait().unwrap();
+    deck.child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+        .arg("--config")
+        .arg(&deck.config)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    deck.ready();
+    assert_eq!(get(port, "/api/deck")["profiles"]["active"], "B");
+    assert_eq!(get(port, "/api/profiles/A"), a);
+    let b = get(port, "/api/profiles/B");
+    assert_eq!(b["home_pages"], edited);
+    assert_eq!(b["assignments"]["btn:0"], "page:4");
+    assert_eq!(get(port, "/api/profiles/C")["home_pages"], pages);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn app_picker_saves_icons_keeps_missing_keys_and_repicks_in_place() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let catalog = get(port, "/api/apps");
+    let mut apps = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.as_str().unwrap().starts_with("/System/Applications/"));
+    let pick = |path: &Value| api(port, "POST", "/api/apps/pick", json!({"path":path}), 200);
+    let first = pick(apps.next().unwrap());
+    let second = pick(apps.next().unwrap());
+    for key in [&first, &second] {
+        assert_eq!(key["fallback"], false);
+        assert!(!key["icon"].as_str().unwrap().is_empty());
+    }
+    assert_ne!(first["icon"], second["icon"]);
+    let blank = json!(vec![""; 10]);
+    let mut pages = json!([blank]);
+    pages[0][4] = json!({"name":"a","pages":[blank]});
+    pages[0][4]["pages"][0][5] = json!({"name":"b","pages":[blank]});
+    let nested = "/0/4/pages/0/5/pages/0/6";
+    pages[0][7] = second.clone();
+    *pages.pointer_mut(nested).unwrap() = first;
+    let save = |pages: &Value| {
+        api(
+            port,
+            "PUT",
+            "/api/deck/assignments",
+            json!({"profile_id":"A","home_pages":pages}),
+            200,
+        );
+        assert_eq!(get(port, "/api/profiles/A")["home_pages"], *pages);
+    };
+    save(&pages);
+    let missing = "/missing/Removed.app";
+    pages.pointer_mut(nested).unwrap()["path"] = json!(missing);
+    save(&pages);
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/apps/missing",
+            json!({"paths":[missing,second["path"]]}),
+            200
+        ),
+        json!([missing])
+    );
+    api(port, "POST", "/api/apps/pick", json!({"path":missing}), 404);
+    assert_eq!(deck.disk()["profiles"]["items"][0]["home_pages"], pages);
+    *pages.pointer_mut(nested).unwrap() = second;
+    save(&pages);
+}
+
+#[test]
+fn folder_trash_is_atomic_persistent_and_explicitly_emptied() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let endpoint = "/api/deck/assignments";
+    let blank = json!(vec![""; 10]);
+    let mut child = json!({"name":"child","pages":[blank]});
+    child["pages"][0][0] = json!("up");
+    child["pages"][0][1] = json!("agents");
+    let mut folder = json!({"name":"work","pages":[blank]});
+    folder["pages"][0][0] = json!("up");
+    folder["pages"][0][4] = child;
+    let mut home = json!([blank, blank]);
+    home[1][3] = folder.clone();
+    let empty = json!([blank, blank]);
+    let trash = json!([{"id":"removed","parentId":null,"page":1,"slot":3,"folder":folder}]);
+    let save = |body| api(port, "PUT", endpoint, body, 200);
+    save(json!({"profile_id":"A","home_pages":home}));
+    let mut invalid = trash.clone();
+    invalid[0]["slot"] = json!(10);
+    api(
+        port,
+        "PUT",
+        endpoint,
+        json!({"profile_id":"A","home_pages":empty,"folder_trash":invalid}),
+        422,
+    );
+    assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
+    save(json!({"profile_id":"A","home_pages":empty,"folder_trash":trash}));
+    save(json!({"profile_id":"A","home_pages":empty}));
+    deck.child.kill().unwrap();
+    deck.child.wait().unwrap();
+    deck.child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+        .arg("--config")
+        .arg(&deck.config)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    deck.ready();
+    let profile = get(port, "/api/profiles/A");
+    assert_eq!(profile["home_pages"], empty);
+    assert_eq!(profile["folder_trash"], trash);
+    save(json!({"profile_id":"A","home_pages":home,"folder_trash":[]}));
+    assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
+    save(json!({"profile_id":"A","home_pages":empty,"folder_trash":trash}));
+    save(json!({"profile_id":"A","folder_trash":[]}));
+    let disk = deck.disk();
+    assert_eq!(disk["profiles"]["items"][0]["folder_trash"], json!([]));
+    assert_eq!(disk["profiles"]["items"][0]["home_pages"], empty);
+}
+
+#[test]
+fn quick_setup_media_saved_per_profile_and_duplicate_rejected_across_branches() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let blank = json!(vec![""; 10]);
+    let mut pages = json!([blank, blank]);
+    pages[0][2] = json!({"name":"개발","pages":[blank]});
+    pages[1][4] = json!({"name":"미디어","pages":[[
+        "media_previous","media_play_pause","media_next","","","","","","","up"
+    ],blank]});
+    let tools = json!({"name":"도구","pages":[blank]});
+    pages[0][2]["pages"][0][1] = tools.clone();
+    let other = api(port, "POST", "/api/profiles", json!({}), 201);
+    let endpoint = "/api/deck/assignments";
+    for id in [json!("A"), other["profile"]["id"].clone()] {
+        api(
+            port,
+            "PUT",
+            endpoint,
+            json!({"profile_id":id,"home_pages":pages}),
+            200,
+        );
+    }
+    let mut invalid = pages.clone();
+    invalid[1][4]["pages"][1][7] = tools;
+    let result = api(
+        port,
+        "PUT",
+        endpoint,
+        json!({"profile_id":"A","home_pages":invalid}),
+        422,
+    );
+    assert_eq!(result["error"], "duplicate_folder");
+    assert_eq!(get(port, "/api/profiles/A")["home_pages"], pages);
+}
+
+#[test]
+fn folder_move_and_explicit_copy_preserve_slots_and_reject_overflow() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let save = |pages: &Value, status| {
+        api(
+            port,
+            "PUT",
+            "/api/deck/assignments",
+            json!({"profile_id":"A","home_pages":pages}),
+            status,
+        )
+    };
+    let blank = json!(vec![""; 10]);
+    let mut home = json!([blank]);
+    home[0][1] = json!("summary");
+    home[0][2] = json!({"name":"개발","restoreId":"dev","pages":[blank]});
+    home[0][2]["pages"][0][0] = json!({"name":"도구","restoreId":"tools","pages":[blank]});
+    save(&home, 200);
+
+    // The editor sends the source removal and destination insertion together.
+    let key = std::mem::replace(&mut home[0][1], json!(""));
+    home[0][2]["pages"][0][0]["pages"][0][4] = key;
+    save(&home, 200);
+    let moved = get(port, "/api/profiles/A");
+    assert_eq!(moved["home_pages"][0][1], "");
+    assert_eq!(
+        moved["home_pages"][0][2]["pages"][0][0]["pages"][0][4],
+        "summary"
+    );
+
+    home[0][1] = json!("summary");
+    save(&home, 200);
+    assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
+    let persisted = deck.disk();
+    let mut overflow = home.clone();
+    overflow[0][1] = json!("");
+    overflow[0][2]["pages"][0][0]["pages"][0] = json!(vec!["summary"; 11]);
+    assert_eq!(save(&overflow, 422)["error"], "invalid_page");
+    assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
+    assert_eq!(deck.disk(), persisted);
 }

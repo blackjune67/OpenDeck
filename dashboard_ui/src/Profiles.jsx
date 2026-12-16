@@ -1,3 +1,7 @@
+import { blockedFolder } from "./navigation.js";
+import AppPicker, { useMissingApps } from "./AppPicker.jsx";
+import { isFolder, transferKey } from "./folderTransfer.js";
+import FolderEditor from "./FolderEditor.jsx";
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLive } from "./live.jsx";
@@ -25,15 +29,15 @@ const split = (v) => {
 function ActionPicker({ slot, value, deck, onChange, disabled }) {
   const t = useT();
   const rotation = slot.endsWith(":left") || slot.endsWith(":right");
-  const [base, arg] = split(value);
+  const [base, arg] = split(value?.type === "app" ? "app" : value);
   const specs = deck.actions.filter((a) => !rotation || a.directional);
   const profileOptions = deck.profiles.items.map((p) => ({ id: `profile:${p.id}`, label: t("action.profileOption", { name: p.name }) }));
-  const options = [];
+  const options = value?.type === "app" ? [{ id: "app", label: value.name }] : [];
   for (const a of specs) {
     if (a.id === "profile") {
       if (!rotation) options.push(...profileOptions);
     } else if (a.id === NONE && slot.startsWith("btn:")) {
-      options.push({ id: a.id, label: t("profiles.pageDefault") }); // 화면 키의 none = 페이지가 원래 하던 동작
+      options.push({ id: "", label: t("profiles.pageDefault") }, { id: a.id, label: t.action(a.id, a.label) });
     } else options.push({ id: a.prefix ? a.id + ":" : a.id, label: t.action(a.id, a.label) });
   }
   const current = base === "profile" ? value : specs.find((a) => a.id === base)?.prefix ? base + ":" : base;
@@ -43,7 +47,7 @@ function ActionPicker({ slot, value, deck, onChange, disabled }) {
       <select
         aria-label={slot}
         disabled={disabled}
-        value={current}
+        value={slot.startsWith("btn:") && !value ? "" : current}
         onChange={(e) => onChange(e.target.value.endsWith(":") && e.target.value !== "profile:" ? e.target.value + (arg || "1") : e.target.value)}
       >
         {options.map((o) => (
@@ -65,9 +69,7 @@ function ActionPicker({ slot, value, deck, onChange, disabled }) {
 }
 
 const KNOB_PARTS = ["left", "press", "right"];
-const HOME_DEFAULT = ["summary", "limits", "agents", "machines", "", "stocks", "", "", "", ""];
 const IDENTITY = Array.from({ length: 14 }, (_, i) => i);
-const normHome = (v) => Array.from({ length: 10 }, (_, i) => (Array.isArray(v) ? v[i] ?? "" : HOME_DEFAULT[i]));
 const isSet = (v) => !!v && v !== "none";
 const WIDE_KEY = 13; // 마지막 줄 오른쪽 두 칸은 하나의 넓은 화면(작은 창)
 
@@ -83,6 +85,7 @@ function slotName(slot, t) {
 
 // 지정된 기능의 짧은 이름 (없음이면 null)
 function actionName(value, deck, t) {
+  if (value?.type === "app") return value.name;
   if (!value || value === NONE) return null;
   const [base, arg] = split(value);
   if (base === "profile") return t("action.profileChip", { name: deck.profiles.items.find((p) => p.id === arg)?.name ?? arg });
@@ -211,12 +214,14 @@ function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, scr
   const shared = kind === "phys" || kind === "knob";
   const slots = kind === "knob" ? [`knob:${idx}:rotate`, `knob:${idx}:press`] : [selected];
   const title = kind === "knob" ? t("slot.knob", { n: Number(idx) + 1 }) : slotName(selected, t);
+  const app = view.assignments[selected]?.type === "app" ? view.assignments[selected] : null;
+  const missing = useMissingApps([app]);
   const valueOf = (slot) => (shared ? view.global[slot] : view.assignments[slot]);
   return (
     <aside className="card inspector" aria-label={t("profiles.selectedInput")}>
       <div className="inspector-head">
         <h2 className="inspector-title">{title}</h2>
-        <span className="inspector-scope">{t(shared ? "profiles.scopeShared" : "profiles.scopeProfile")}</span>
+        <span className="inspector-scope">{t("profiles.scopeProfile")}</span>
       </div>
       {slots.map((slot) => (
         <div key={slot} className={`assign${slots.length > 1 && slot === selected ? " is-selected" : ""}`}>
@@ -233,6 +238,10 @@ function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, scr
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
+      {kind === "btn" && Number(idx) < WIDE_KEY && <div>
+        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
+        <AppPicker key={selected} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+      </div>}
       {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
         <label className="swap">
           <span>{t("profiles.swapWith")}</span>
@@ -273,7 +282,7 @@ function ConfirmDialog({ title, children, buttons, danger }) {
         {children}
         <div className="dialog-buttons">
           {buttons.map((b, i) => (
-            <button key={b.label} type="button" className={`btn${i === 0 ? (danger ? " btn-danger-solid" : " btn-primary") : ""}`} onClick={b.onClick}>{b.label}</button>
+            <button key={b.label} type="button" disabled={b.disabled} className={`btn${i === 0 ? (danger ? " btn-danger-solid" : " btn-primary") : ""}`} onClick={b.onClick}>{b.label}</button>
           ))}
         </div>
       </div>
@@ -296,12 +305,6 @@ export default function Profiles() {
     queryFn: () => getJson("api/deck/screen"),
     refetchInterval: 3000, // 페이지 이동 직후 그리기가 조금 늦게 끝나는 경우를 따라잡는다
   });
-  // 홈 화면 바로 가기 배치 (config 의 home_layout). 홈 화면에서 키를 끌어 옮기면 함께 바뀐다
-  const { data: settingsData } = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => getJson("api/settings"),
-  });
-  const serverHome = normHome(settingsData?.values?.home_layout);
   const [drag, setDrag] = React.useState(null); // { from, over }
   const [editId, setEditId] = React.useState(null); // 편집 중인 프로필 (장치의 활성 프로필과 별개)
   const [draft, setDraft] = React.useState(null); // 저장 전 초안: Save 전에는 장치에 적용되지 않는다
@@ -326,9 +329,11 @@ export default function Profiles() {
     }
   }, [deck, editId, serverProfile]);
 
+  const physical = serverProfile?.physical;
   const dirty = !!draft && !!deck && !!serverProfile &&
-    (!sameJson(draft.assignments, serverProfile.assignments) || !sameJson(draft.global, deck.global_assignments) ||
-      (!!draft.home && !sameJson(draft.home, serverHome)));
+    (!sameJson(draft.assignments, serverProfile.assignments) || !sameJson(draft.global, physical) ||
+      (draft.trash && !sameJson(draft.trash, serverProfile.folder_trash || [])) ||
+      (!!draft.pages && !sameJson(draft.pages, serverProfile.home_pages)));
   React.useEffect(() => {
     if (!dirty) return;
     const h = (e) => { e.preventDefault(); e.returnValue = ""; };
@@ -339,47 +344,45 @@ export default function Profiles() {
   const head = <PageHead title={t("profiles.title")} subtitle={t("profiles.subtitle")} />;
   if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck || !serverProfile) return <>{head}<Skeleton /></>;
-  const view = draft || { assignments: serverProfile.assignments, global: deck.global_assignments };
+  const view = draft || { assignments: serverProfile.assignments, global: physical };
   const refresh = (state) => qc.setQueryData(["deck"], state);
   const extra = deck.model.extra_inputs;
   const activeId = live?.active_profile ?? deck.profiles.active;
 
   const setSlot = (slot, v) => {
     setNotice("");
-    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...deck.global_assignments } };
+    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...physical } };
     const isGlobal = slot.startsWith("phys:") || slot.startsWith("knob:");
-    setDraft(isGlobal ? { ...base, global: { ...base.global, [slot]: v } } : { ...base, assignments: { ...base.assignments, [slot]: v } });
+    if (isGlobal) return setDraft({ ...base, global: { ...base.global, [slot]: v } });
+    const assignments = { ...base.assignments };
+    if (v) assignments[slot] = v;
+    else delete assignments[slot];
+    setDraft({ ...base, assignments });
   };
-  // 노브 회전처럼 여러 전역 슬롯(knob:/phys:)을 한 번의 편집으로 바꾼다 (되돌리기·저장도 한 번에)
+  // 노브 회전처럼 여러 물리 입력(knob:/phys:)을 한 번의 편집으로 바꾼다 (되돌리기·저장도 한 번에)
   const setSlots = (updates) => {
     setNotice("");
-    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...deck.global_assignments } };
+    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...physical } };
     setDraft({ ...base, global: { ...base.global, ...updates } });
   };
 
+  const blocked = blockedFolder(view.pages || serverProfile.home_pages, view.assignments, view.global, extra);
   const save = async () => {
+    if (blocked) return false;
     setSaving(true);
-    if (draft?.home && !sameJson(draft.home, serverHome)) {
-      const h = await api("PUT", "api/settings", { values: { home_layout: draft.home } })
-        .catch(() => ({ ok: false, body: {} }));
-      if (!h.ok) {
-        setSaving(false);
-        toast(t("profiles.homeSaveFailed"), "error");
-        return false;
-      }
-      qc.setQueryData(["settings"], h.body);
-    }
     const r = await api("PUT", "api/deck/assignments", {
       profile_id: editId,
-      assignments: view.assignments,
-      global_assignments: extra ? view.global : {},
+      assignments: sameJson(view.assignments, serverProfile.assignments) ? undefined : view.assignments,
+      home_pages: view.pages && identifyFolders(view.pages),
+      folder_trash: view.trash,
+      global_assignments: extra ? Object.fromEntries(Object.entries(view.global).filter(([k, v]) => physical[k] !== v)) : {},
     }).catch(() => ({ ok: false, body: { error: t("serverUnreachable") } }));
     setSaving(false);
     if (r.ok) {
       refresh(r.body);
       setDraft(null);
       setErrors({});
-      toast(t("profiles.saved"));
+      toast(t(editId !== activeId ? "profiles.savedInactive" : live?.connected ? "profiles.saved" : "profiles.savedOffline"));
       return true;
     }
     setErrors(r.body.errors || { _: r.body.message || r.body.error });
@@ -394,9 +397,9 @@ export default function Profiles() {
     if (!dirty) { setEditId(id); setDraft(null); setErrors({}); return; }
     setDialog({
       title: t("dialog.unsavedTitle"),
-      body: t("dialog.unsavedBody", { name: serverProfile.name }),
+      body: blocked ? t("home.noExit", blocked) : t("dialog.unsavedBody", { name: serverProfile.name }),
       buttons: [
-        { label: t("dialog.save"), onClick: async () => { if (await save()) { setEditId(id); } setDialog(null); } },
+        { label: t("dialog.save"), disabled: !!blocked, onClick: async () => { if (await save()) { setEditId(id); } setDialog(null); } },
         { label: t("dialog.discard"), onClick: () => { discard(); setEditId(id); setDialog(null); } },
         { label: t("dialog.cancel"), onClick: () => setDialog(null) },
       ],
@@ -444,16 +447,19 @@ export default function Profiles() {
 
   const sel = !extra && !selected.startsWith("btn:") ? "btn:0" : selected;
   // ---- 키 끌어 옮기기: 두 키의 지정 기능을 맞바꾼다. 덱이 홈 화면이면 홈 바로 가기 자리도 함께 ----
-  const onHome = screen?.page === 0;
-  const home = view.home || serverHome;
+  const onHome = editId !== activeId || !screen?.page;
+  const pages = view.pages || serverProfile.home_pages;
+  const home = pages[0];
   const iconMap = onHome && view.iconMap ? view.iconMap : IDENTITY;
   const movable = (i) => isSet(view.assignments[`btn:${i}`]) || (onHome && i < 10 && !!home[i]);
   const canDrop = (a, b) =>
+    !(a === WIDE_KEY && view.assignments[`btn:${b}`]?.type === "app") &&
+    !(b === WIDE_KEY && view.assignments[`btn:${a}`]?.type === "app") &&
     a !== b && a != null && (isSet(view.assignments[`btn:${a}`]) || isSet(view.assignments[`btn:${b}`]) ||
       (onHome && a < 10 && b < 10 && (!!home[a] || !!home[b])));
   const swapKeys = (a, b) => {
     if (!canDrop(a, b)) return;
-    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...deck.global_assignments } };
+    const base = draft || { assignments: { ...serverProfile.assignments }, global: { ...physical } };
     const A = `btn:${a}`, B = `btn:${b}`;
     const assignments = { ...base.assignments };
     const va = assignments[A], vb = assignments[B];
@@ -463,26 +469,39 @@ export default function Profiles() {
     if (va !== undefined) assignments[B] = va;
     const next = { ...base, assignments };
     if (onHome && a < 10 && b < 10) {
-      const h = [...(base.home || serverHome)];
+      const h = [...home];
       [h[a], h[b]] = [h[b], h[a]];
       const m = [...(base.iconMap || IDENTITY)];
       [m[a], m[b]] = [m[b], m[a]];
-      next.home = h;
+      next.pages = [h, ...pages.slice(1)];
       next.iconMap = m;
     }
     setDraft(next);
     setSelected(B);
+  };
+  const dropKey = (from, to) => {
+    if (!canDrop(from, to)) return;
+    if (onHome && isFolder(home[to]) && !view.assignments[`btn:${to}`]) {
+      if (view.assignments[`btn:${from}`]) return setNotice(t("home.assigned"));
+      const result = transferKey(pages, [], 0, from, to);
+      if (result?.error) return setNotice(t(result.error));
+      if (result) setDraft({ ...view, pages: result.pages });
+      return;
+    }
+    swapKeys(from, to);
   };
   const endDrag = () => setDrag(null);
 
   const keyButton = (i) => {
     const slot = `btn:${i}`;
     const from = iconMap[i]; // 저장 전 미리보기: 옮겨 온 키의 그림을 보여 준다
-    const assigned = actionName(view.assignments[slot], deck, t);
-    const label = assigned || screenLabel(screen, `btn:${from}`) || t("profiles.pageDefault");
+    const assigned = view.assignments[slot] === NONE ? t("profiles.none") : actionName(view.assignments[slot], deck, t);
+    const shortcut = onHome && i < 10;
+    const label = assigned || (shortcut ? home[i]?.name || (home[i] && t("home." + home[i])) : screenLabel(screen, `btn:${from}`)) || t("profiles.pageDefault");
     // 장치가 지금 이 칸에 보여 주는 그림 (칸 내용이 바뀔 때만 rev 가 바뀌어 다시 받는다)
     const k = screen?.keys?.find((x) => x.slot === `btn:${from}`);
-    const src = k?.icon ? `api/deck/screen/icon/${from}.png?rev=${k.rev}` : null;
+    const appIcon = view.assignments[slot]?.icon || (shortcut && !assigned && home[i]?.type === "app" && home[i].icon);
+    const src = appIcon ? "data:image/png;base64," + appIcon : editId === activeId && (!shortcut || k?.title === label) && k?.icon ? `api/deck/screen/icon/${from}.png?rev=${k.rev}` : null;
     const icon = src && !brokenIcons[src];
     const canMove = movable(i);
     const dropOk = drag && canDrop(drag.from, i);
@@ -495,7 +514,7 @@ export default function Profiles() {
               onDragEnter={(e) => { if (dropOk) { e.preventDefault(); setDrag((d) => d && { ...d, over: i }); } }}
               onDragOver={(e) => { if (dropOk) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
               onDragLeave={() => setDrag((d) => (d && d.over === i ? { ...d, over: null } : d))}
-              onDrop={(e) => { e.preventDefault(); if (drag) swapKeys(drag.from, i); endDrag(); }}
+              onDrop={(e) => { e.preventDefault(); if (drag) dropKey(drag.from, i); endDrag(); }}
               onDragEnd={endDrag}>
         {icon && <img className="key-icon" src={src} alt="" draggable={false}
                       onError={() => setBrokenIcons((b) => ({ ...b, [src]: true }))} />}
@@ -568,12 +587,20 @@ export default function Profiles() {
         </div>
       </div>
 
+      <FolderEditor key={editId} pages={pages} assignments={view.assignments}
+                    assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
+                    saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
+                    emptied={view.emptied || []} onTrash={change => setDraft({ ...view, ...change })}
+                    quickPages={view.quickPages}
+                    onChange={(pages, created) => setDraft({
+                      ...view, pages,
+                      quickPages: created ? [...(view.quickPages || []), created] : view.quickPages,
+                    })} />
       <div className="editor">
         <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: serverProfile.name })}>
           <div className="section-label">
-            <span>{t("profiles.displayKeys", { name: serverProfile.name })}</span>
+            <span>{t(onHome ? "profiles.homeKeys" : "profiles.displayKeys", { name: serverProfile.name })}</span>
             <span className="drag-hint"><Icon name="move" />{t(onHome ? "profiles.dragHintHome" : "profiles.dragHint")}</span>
-            {extra && <span className="muted">{t("profiles.sharedNote")}</span>}
           </div>
           <div className="deck">
             <div className="keys">{Array.from({ length: 14 }, (_, i) => keyButton(i))}</div>
@@ -611,6 +638,7 @@ export default function Profiles() {
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
+          {blocked && <span role="alert" className="error-text">{t("home.noExit", blocked)}</span>}
           {dirty ? <><span className="dirty-dot" aria-hidden="true" />{t("profiles.dirty")}</> : <span className="muted">{t("profiles.subtitle")}</span>}
           {Object.keys(errors).length > 0 && (
             <span className="errors" role="alert">
@@ -620,7 +648,7 @@ export default function Profiles() {
         </span>
         <span className="action-buttons">
           <button type="button" className="btn" disabled={!dirty || saving} onClick={discard}>{t("profiles.discard")}</button>
-          <button type="button" className="btn btn-primary" disabled={!dirty || saving} onClick={save}><Icon name="check" />{t("profiles.saveApply")}</button>
+          <button type="button" className="btn btn-primary" disabled={!dirty || saving || !!blocked} onClick={save}><Icon name="check" />{t("profiles.saveApply")}</button>
         </span>
       </div>
 
@@ -647,4 +675,13 @@ export default function Profiles() {
       {dialog && <ConfirmDialog title={dialog.title} buttons={dialog.buttons} danger={dialog.danger}><p>{dialog.body}</p></ConfirmDialog>}
     </>
   );
+}
+
+// Keep an identity through moves and renames, including folders that have
+// never had a child restored. Duplicate actions discard the source identity.
+function identifyFolders(pages) {
+  return pages.map(row => row.map(key => key?.pages ? {
+    ...key, restoreId: key.restoreId ?? crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    pages: identifyFolders(key.pages),
+  } : key));
 }

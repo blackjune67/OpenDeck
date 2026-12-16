@@ -1,5 +1,4 @@
 use crate::{
-    controls,
     deck::{self, Device, Icons, Renderer},
     locale, App, Tiles, Wide,
 };
@@ -30,7 +29,7 @@ impl Frame {
     fn new(app: &App, now: i64, blink: bool) -> Self {
         let (mut original, mut wide) = app.render_page(now, blink);
         let mut tiles = original.clone();
-        controls::overlays(&mut tiles, &app.cfg);
+        app.overlay_inputs(&mut tiles, &mut wide);
         locale::render(&mut tiles, &mut wide, app.en);
         locale::render(&mut original, &mut Wide::default(), app.en);
         Self {
@@ -348,7 +347,7 @@ mod tests {
     fn sustained_page_writes() -> Result<()> {
         let cfg = crate::load_config(std::path::Path::new("config.json"))?;
         let mut app = App::new(cfg);
-        let (mut deck, _) = crate::connect(&app.cfg, app.bright_idx)?;
+        let (mut deck, _) = crate::connect(&mut app)?;
         let start = Instant::now();
         let mut slowest = Duration::ZERO;
         let mut failures = 0;

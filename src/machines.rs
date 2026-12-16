@@ -11,11 +11,15 @@ use std::{
 
 const PROBE: &str = r#"
 mem=$(sysctl -n hw.memsize) || exit 1
-cpu=$(top -l 2 -n 0 -s 1 | awk '/CPU usage/{u=$3; s=$5} END{gsub("%","",u); gsub("%","",s); print u+s}')
+# Delta mode reports traffic over the one-second interval in the second sample.
+sample=$(LC_ALL=C top -l 2 -n 0 -s 1 -c d)
+network=$(printf '%s\n' "$sample" | awk '/^Networks:/{if (++n == 2) print $3, $5}')
+cpu=$(printf '%s\n' "$sample" | awk '/CPU usage/{u=$3; s=$5} END{gsub("%","",u); gsub("%","",s); print u+s}')
 free=$(memory_pressure 2>/dev/null | awk -F': ' '/free percentage/{gsub("%","",$2); print $2}')
 read dtot davail <<< "$(df -k /System/Volumes/Data | awk 'NR==2{print $2, $4}')"
 boot=$(sysctl -n kern.boottime | awk -F'[ ,]' '{print $4}')
 printf '%s\n' "$mem" "$cpu" "$free" "$dtot" "$davail" "$boot"
+printf 'network\t%s\n' "$network"
 df -kP | awk '{i=index($0," /Volumes/"); if (i>0 && $2+0 >= 104857600) printf "%s\t%s\t%s\n", $2,$4,substr($0,i+10)}'
 "#;
 const GIB: f64 = 1073741824.;
@@ -27,6 +31,32 @@ struct Volume {
     total: f64,
     free: f64,
 }
+#[derive(Clone, Debug)]
+struct Network {
+    down: String,
+    up: String,
+}
+
+impl Network {
+    // top prints packet counts followed by scaled byte counts, e.g. 12/345K.
+    fn parse(sample: &str) -> Option<Self> {
+        fn bytes(field: &str) -> Option<String> {
+            let (_, value) = field.split_once('/')?;
+            let unit = value.chars().last()?;
+            if !matches!(unit, 'B' | 'K' | 'M' | 'G' | 'T') {
+                return None;
+            }
+            let amount = value.strip_suffix(unit)?.parse::<f64>().ok()?;
+            (amount.is_finite() && amount >= 0.).then(|| value.to_owned())
+        }
+        let mut fields = sample.split_whitespace();
+        Some(Self {
+            down: bytes(fields.next()?)?,
+            up: bytes(fields.next()?)?,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Machine {
     pub name: String,
@@ -34,6 +64,7 @@ pub struct Machine {
     pub mole: bool,
     online: bool,
     cpu: f64,
+    network: Option<Network>,
     mem_used: f64,
     mem_gb: f64,
     disk_used: f64,
@@ -91,6 +122,12 @@ impl Machine {
             .is_object()
             .then(|| number(&self.health["health_score"]).unwrap_or_default())
     }
+    fn network_status(&self) -> String {
+        self.network.as_ref().map_or_else(
+            || "NET N/A".into(),
+            |n| format!("NET ↓{}/s ↑{}/s", n.down, n.up),
+        )
+    }
     fn parse(&mut self, out: &str) -> Option<()> {
         let mut lines = out.lines();
         let mem = lines.next()?.trim().parse::<f64>().ok()?;
@@ -109,8 +146,13 @@ impl Machine {
         };
         self.disk_free = avail / KIB_GIB;
         self.uptime = (now() as f64 - boot) / 86400.;
+        self.network = None;
         self.volumes = lines
             .filter_map(|s| {
+                if let Some(sample) = s.strip_prefix("network\t") {
+                    self.network = Network::parse(sample);
+                    return None;
+                }
                 let mut col = s.splitn(3, '\t');
                 Some(Volume {
                     total: col.next()?.parse::<f64>().ok()? / KIB_GIB,
@@ -387,6 +429,8 @@ pub fn render(ms: &[Machine], cfg: &Value) -> Tiles {
         .into_iter()
         .map(|(n, v, w)| (n.into(), Some(v / 100.), used(v, w), format!("{v:.0}%")))
         .collect();
+        t.bars
+            .push((String::new(), None, "#c0caf5", m.network_status()));
         t.border = if (m.cpu / 90. * 85.).max(m.mem_used).max(m.disk_used) >= 90. {
             Some(RED)
         } else if health.is_some_and(|h| h < 70.) {
@@ -470,7 +514,7 @@ pub fn detail(m: &Machine, armed: Option<Action>) -> Tiles {
         meter(
             "CPU",
             format!("{:.0}%", m.cpu),
-            "사용률".into(),
+            m.network_status(),
             m.cpu / 100.,
             used(m.cpu, 70.),
         ),
@@ -603,7 +647,7 @@ mod tests {
         assert_eq!(m[0].host(), None);
         assert_eq!(m[1].host(), Some("studio-host"));
         assert_eq!(m[2].host(), Some("offline"));
-        let output="34359738368\n23.0\n10\n209715200\n52428800\n1700000000\n209715200\t104857600\tExternal Drive";
+        let output="34359738368\n23.0\n10\n209715200\n52428800\n1700000000\nnetwork\t12/345K 4/678B\n209715200\t104857600\tExternal Drive";
         for current in &mut m[..2] {
             assert_eq!(current.parse(output), Some(()));
             current.health = val!({"health_score":65,"health_score_msg":"Restart Recommended","top_processes":[{"name":"example","cpu":12}],"process_alerts":[{"command":"example"}]});
@@ -613,6 +657,14 @@ mod tests {
         let main = render(&m, &cfg);
         assert_eq!(main[&0].bars[0].3, "23%");
         assert_eq!(main[&1].bars[1].3, "90%");
+        for i in [0, 1] {
+            let rows = &main[&i].bars;
+            assert_eq!(rows[0].0, "CPU");
+            assert_eq!(rows[1].0, "메모리");
+            assert_eq!(rows[2].0, "디스크");
+            assert_eq!(rows[2].3, "75%");
+            assert_eq!(rows[3].3, "NET ↓345K/s ↑678B/s");
+        }
         assert_eq!(main[&2].title, "OFF");
         assert_eq!(main[&4].title, "100GB");
         assert_eq!(main[&9].title, "분리됨");
@@ -620,6 +672,7 @@ mod tests {
             let p = detail(current, Some(Action::Purge));
             assert_eq!(p[&0].title, "65");
             assert_eq!(p[&0].sub, "재시작 권장");
+            assert_eq!(p[&1].sub, "NET ↓345K/s ↑678B/s");
             assert_eq!(p[&3].title, "50GB");
             assert_eq!(p[&4].title, "0.7GB");
             assert_eq!(p[&5].border, Some(RED));
@@ -628,6 +681,41 @@ mod tests {
             assert_eq!(p[&9].title, "비우기");
         }
         assert_eq!(detail(&m[2], None)[&0].title, "OFF");
+    }
+
+    #[test]
+    fn network_idle_and_unavailable_are_distinct_without_losing_metrics() {
+        let mut m = Machine::default();
+        for (sample, expected) in [
+            ("network\t0/0B 0/0B", "NET ↓0B/s ↑0B/s"),
+            ("network\t1/2M invalid", "NET N/A"),
+            ("", "NET N/A"),
+        ] {
+            m.parse(&format!(
+                "34359738368\n23\n10\n100\n25\n1700000000\n{sample}"
+            ))
+            .unwrap();
+            let tiles = detail(&m, None);
+            assert_eq!(tiles[&1].title, "23%");
+            assert_eq!(tiles[&1].sub, expected);
+            assert_eq!(tiles[&2].title, "90%");
+            assert_eq!(tiles[&3].sub, "75% 사용");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn network_live_probe_reaches_rendered_monitoring_key() {
+        use crate::deck::{Renderer, Wide};
+        let mut m = Machine::default();
+        m.parse(&output(host(None, PROBE, 25)).unwrap()).unwrap();
+        assert!(m.network.is_some());
+        let mut tiles = render(&[m], &Value::Null);
+        let renderer = Renderer::new().unwrap();
+        let icons = renderer.icons(&tiles, &Wide::default()).unwrap();
+        tiles.get_mut(&0).unwrap().bars[3].3.clear();
+        let without = renderer.icons(&tiles, &Wide::default()).unwrap();
+        assert_ne!(icons[&0], without[&0]);
     }
 
     #[test]

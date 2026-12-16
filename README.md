@@ -40,10 +40,11 @@ The test ends on Home and reports slow transfers and write errors.
 | 16 · Worktrees | Uses `studio.host` and `studio.worktree_globs`. Hold a tile to open it in Herdr. Tap twice to remove an eligible worktree or send a cleanup request to its lead. |
 | 17 · Device detail | CPU, memory, disk, health, and Mole cleanup. Hold the same cleanup button twice within ten seconds to run it. |
 
-Hold the center button to cycle deck brightness through 20, 50, 80, and 100.
-Action bindings come from the active profile and `input_actions`. Display
-assignments in older `input_actions` configurations migrate automatically to
-profile A. Screen and volume controls use the native macOS key path with
+Hold the default center button to cycle deck brightness through 20, 50, 80, and 100.
+Each profile owns its screen, physical button and knob bindings. On first
+startup, OpenDeck imports legacy physical bindings into existing profiles.
+If there are no profiles, it creates A with the legacy display bindings.
+Screen and volume controls use the native macOS key path with
 Accessibility permission and the CoreAudio and DisplayServices path without
 it. Media actions route through the system's Now Playing session when
 Accessibility is unavailable.
@@ -66,6 +67,31 @@ by `--config` (default `config.json`). Use the Deck screen to edit assignments,
 switch profiles, and see the current key images. Without USB hardware, the
 dashboard still lets you edit settings and profiles. The live state shows the
 deck as disconnected and the current screen is empty until a device connects.
+
+### Editing folders and shortcuts
+
+Open **Profiles & inputs** (프로필 및 입력). On the first run with an older
+configuration, only the active profile inherits the shared home. Other
+profiles keep their key assignments. New profiles start with a blank home.
+Duplicate a profile to copy its layout and controls independently.
+
+- Choose **Quick setup** to add 개발, 미디어, 모니터링 or 주식. Review the
+  proposed home page and slot before saving. For 미디어, pick an installed
+  app to go with the three playback controls. Monitoring includes network
+  receive and transmit rates.
+- Select an empty slot to add a built-in action, a Mac app or a folder.
+  Folders can be nested two levels below Home. Names are unique per profile.
+  The app picker saves the app path and icon. Pick the app again if it moves.
+- Drag a key onto a folder or breadcrumb to move it. Use the destination
+  selector to move or duplicate it across pages. Add a page manually if the
+  destination is full. Deleted folders stay in the profile's folder trash
+  until you empty it. Restoring needs a free slot in the original parent.
+- Assign Previous, Next, Home or Up to screen keys or D200X controls.
+  Up returns to the parent or the folder that opened a feature. Home returns
+  to the first home page. Each folder page needs a reachable exit.
+- Choose **Save / Apply** to commit the draft. The device loads the latest
+  saved layout on reconnect. Run `npm test` in `dashboard_ui` to check the
+  editor and `cargo test --locked` at the repository root to check the backend.
 
 ### Known limitations
 

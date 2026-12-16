@@ -106,7 +106,9 @@ pub fn render(tiles: &mut Tiles, wide: &mut Wide, en: bool) {
         if !tile.raw_header {
             translate(&mut tile.header);
         }
-        translate(&mut tile.title);
+        if tile.folder_color.is_none() {
+            translate(&mut tile.title);
+        }
         translate(&mut tile.sub);
         for (label, _, _, val) in &mut tile.bars {
             translate(label);
