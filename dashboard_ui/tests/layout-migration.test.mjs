@@ -173,7 +173,7 @@ test("format 1: the move is offered, blocked while there are unsaved changes, pr
 test("format 1: a value that cannot move blocks the apply and says how to fix it", async (t) => {
   const s = await setup(t, state(null));
   s.answers.push({ body: { format: 1, target: 2, basis: "b1", entries: [
-    { key: "trash:T:0", bucket: "trash", profile: "T", name: "Old", slot: 0, case: "hold", reason: "missing_profile", assigned: "profile:Z", item: "" },
+    { key: "items:A:0", bucket: "items", profile: "A", name: "A", slot: 0, case: "hold", reason: "missing_profile", assigned: "profile:Z", item: "" },
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
@@ -195,4 +195,39 @@ test("a save from before the migration asks for a reload; a newer format is read
   await f.click(f.cls("home-key")[2]);
   await f.change(f.cls("home-inspector")[0].findAllByType("select")[0], "stocks");
   assert.equal(f.saveButton().props.disabled, true);
+});
+
+test("a trashed profile's dead reference is shown as removed and does not block the move", async (t) => {
+  const s = await setup(t, state(null));
+  s.answers.push({ body: { format: 1, target: 2, basis: "b1", entries: [
+    { key: "items:A:6", bucket: "items", profile: "A", name: "A", slot: 6, case: "move", assigned: "volume_up", item: "" },
+    { key: "trash:T:0", bucket: "trash", profile: "T", name: "Old", slot: 0, case: "drop", reason: "missing_profile", assigned: "profile:Z", item: "summary" },
+  ] } });
+  await s.click(s.cls("migration-banner")[0].findByType("button"));
+  const dialog = s.dialog();
+  assert.equal(dialog.findAll((n) => n.type === "button")[0].props.disabled, false);
+  assert.equal(s.cls("is-held").length, 0);
+  const dropped = s.cls("is-dropped");
+  assert.equal(dropped.length, 1);
+  assert.match(text(dropped[0]), /removed .*profile that no longer exists|removed \(/);
+  assert.match(text(dropped[0]), /backup/);
+});
+
+test("format 2: keys an older version wrote back are offered to move again, without 'once' wording", async (t) => {
+  const none = await setup(t, state(2));
+  assert.equal(none.cls("migration-banner").length, 0, "nothing left: no banner");
+  const s = await setup(t, state(2, { layout_leftovers: 1 }));
+  const banner = s.cls("migration-banner")[0];
+  assert.match(text(banner), /older version/);
+  s.answers.push({ body: { format: 2, target: 2, basis: "b2", entries: [
+    { key: "items:A:4", bucket: "items", profile: "A", name: "A", slot: 4, case: "move", assigned: "volume_up", item: "" },
+  ] } });
+  await s.click(banner.findByType("button"));
+  const dialog = s.dialog();
+  assert.doesNotMatch(text(dialog), /will not be asked again/);
+  assert.match(text(dialog), /older version/);
+  s.answers.push({ body: { ...state(2), backup: "/x/config.json.backups/c.json" } });
+  await s.click(dialog.findAll((n) => n.type === "button")[0]);
+  const post = s.requests.find((r) => r.method === "POST");
+  assert.deepEqual(post.body, { basis: "b2", resolutions: {} });
 });

@@ -158,6 +158,19 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
         .iter()
         .map(|item| (text(&item["id"]).to_owned(), json!(base_token(item))))
         .collect();
+    // Format 2: keys 1–10 an older OpenDeck wrote back are not part of any editor. Only
+    // their count is told, for the move; the stored profile keeps them.
+    let shown = |bucket: &str| -> Value {
+        let mut ps = p[bucket].clone();
+        if super::format::is_current(cfg) {
+            for item in ps.as_array_mut().into_iter().flatten() {
+                if let Some(m) = item["assignments"].as_object_mut() {
+                    m.retain(|k, _| !super::format::is_top_key(k));
+                }
+            }
+        }
+        ps
+    };
     json!({
         "slots": allowed,
         "clock_styles": rules.clock_styles,
@@ -165,7 +178,8 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
             json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
         }).collect::<Vec<_>>(),
         "layout_format": super::format::format(cfg),
-        "profiles": {"active": p["active"], "items": p["items"], "trash": p["trash"],
+        "layout_leftovers": super::format::leftovers(cfg),
+        "profiles": {"active": p["active"], "items": shown("items"), "trash": shown("trash"),
                      "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH, "base_tokens": tokens},
         "global_assignments": globals,
     })

@@ -15,3 +15,25 @@ pub fn format(cfg: &Value) -> u64 {
 pub fn is_current(cfg: &Value) -> bool {
     format(cfg) >= FORMAT
 }
+
+/// Key 1–10 of the first home page (`btn:0`–`btn:9`).
+pub fn is_top_key(key: &str) -> bool {
+    matches!(
+        key.strip_prefix("btn:").and_then(|n| n.parse::<u8>().ok()),
+        Some(0..=9)
+    )
+}
+
+/// Keys 1–10 left in profile keys of a format-2 config, active and trashed profiles: an
+/// older OpenDeck can write them back. The deck ignores them; they wait for the move.
+pub fn leftovers(cfg: &Value) -> usize {
+    if !is_current(cfg) {
+        return 0;
+    }
+    ["items", "trash"]
+        .iter()
+        .flat_map(|b| cfg["profiles"][*b].as_array().into_iter().flatten())
+        .filter_map(|p| p["assignments"].as_object())
+        .map(|m| m.keys().filter(|k| is_top_key(k)).count())
+        .sum()
+}

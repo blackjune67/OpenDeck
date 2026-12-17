@@ -245,7 +245,9 @@ pub fn assignments(
         let message = if global(key) || !allowed.contains(key) {
             Some("not a display button slot".into())
         } else if current && top {
-            Some("keys 1–10 are set in the home layout".into())
+            // A key an older OpenDeck wrote back may come back unchanged; it stays stored.
+            (&cfg["profiles"]["items"][index]["assignments"][key] != action)
+                .then(|| "keys 1–10 are set in the home layout".into())
         } else if action["type"] == "app" && key != "btn:13" {
             (!(rules.valid_app)(action)).then(|| "Invalid application shortcut".into())
         } else {
@@ -293,7 +295,18 @@ pub fn assignments(
         candidate["folder_trash"] = trash.clone();
     }
     if body.get("assignments").is_some() {
-        candidate["assignments"] = json!(display);
+        let mut next = display.clone();
+        // Format 2: keys 1–10 left by an older OpenDeck are kept as stored, sent or not, until
+        // the move (with its preview and backup) takes them.
+        if current {
+            next.retain(|k, _| !super::format::is_top_key(k));
+            if let Some(stored) = cfg["profiles"]["items"][index]["assignments"].as_object() {
+                for (k, v) in stored.iter().filter(|(k, _)| super::format::is_top_key(k)) {
+                    next.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        candidate["assignments"] = json!(next);
     }
     for (key, value) in globals.iter().filter(|(key, _)| allowed.contains(key)) {
         candidate["physical"][key] = value.clone();

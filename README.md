@@ -53,6 +53,8 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 
 - Summary, Limits, Machines, Device detail and Stocks each control all 14 display keys. In **Profiles & inputs**, choose **Edit Home** to change Home keys without leaving the current screen on the deck. D200X physical buttons and knobs keep their profile actions on every screen.
 - Any of slots 1–10, on any Home page or in a folder, can hold an action such as volume, brightness or a page. A config from an older OpenDeck keeps working as before; **Profiles & inputs** offers to move its key actions into the layout once, after a preview, and first copies the config file to a `.backups` folder next to it.
+
+  > **After the move, do not run an older OpenDeck on the same config.** An older version does not know the new layout: actions moved into Home slots would not work or show correctly there. To go back to an older version, quit OpenDeck, copy the backup (`<config>.backups/<name>-before-layout-format-2-<time>.json`, for example `config.json.backups/config-before-layout-format-2-20261218-030120.358775.json`) over the config file, then start the older version. If an older version did save keys 1–10 again, nothing is lost: the deck ignores them and **Profiles & inputs** offers to move them, with a new backup.
 - By default, Previous and Next keep you on the current Summary, Machines or Stocks screen. To move directly between them, turn on **Settings → Device → Switch screens with Previous and Next** and save. Home and folder paging work either way.
 - Hold the center key to cycle brightness through 20, 50, 80 and 100.
 - On Stocks, tap the wide key to cycle through the same six views as the center key.

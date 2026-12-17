@@ -30,7 +30,12 @@ function Entry({ entry, entries, choices, setChoices, deck }) {
       <Icon name="alert" />{t("migration.held", { n, value: assigned, why: t(`migration.reason.${entry.reason}`) })}
     </li>;
   }
-  if (!needsChoice(entry)) return <li className="migration-entry">{t(`migration.case.${entry.case}`, { n, value: assigned, item })}</li>;
+  const why = entry.reason ? t(`migration.reason.${entry.reason}`) : "";
+  if (!needsChoice(entry)) {
+    return <li className={entry.case === "drop" ? "migration-entry is-dropped" : "migration-entry"}>
+      {t(`migration.case.${entry.case}`, { n, value: assigned, item, why })}
+    </li>;
+  }
   const c = choices[entry.key] || {};
   const options = destinations(entry, entries, choices);
   const keepOptions = entry.case === "both"
@@ -60,16 +65,18 @@ function Entry({ entry, entries, choices, setChoices, deck }) {
   );
 }
 
-// Format 1 only: offers to move keys 1–10 into the layout, once, after a preview. `dirty`: the
-// open draft has unsaved changes, which must be saved or discarded first. `onDone(state)`
-// receives the new deck state and the backup path.
+// Offers to move keys 1–10 into the layout after a preview: once in format 1, and again in
+// format 2 only for keys an older OpenDeck wrote back (`layout_leftovers`). `dirty`: the open
+// draft has unsaved changes, which must be saved or discarded first. `onDone(state)` receives
+// the new deck state and the backup path.
 export default function LayoutMigration({ deck, dirty, onDone }) {
   const t = useT();
   const [plan, setPlan] = React.useState(null);
   const [choices, setChoices] = React.useState({});
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  if (layoutFormat(deck) >= LAYOUT_FORMAT) return null;
+  const leftover = layoutFormat(deck) >= LAYOUT_FORMAT;
+  if (leftover && !(deck?.layout_leftovers > 0)) return null;
 
   const open = async () => {
     setError("");
@@ -109,7 +116,7 @@ export default function LayoutMigration({ deck, dirty, onDone }) {
     <>
       <div className="notice migration-banner" role="status">
         <Icon name="layers" />
-        <span>{t(dirty ? "migration.bannerDirty" : "migration.banner")}</span>
+        <span>{t(dirty ? "migration.bannerDirty" : leftover ? "migration.bannerLeftover" : "migration.banner")}</span>
         <button type="button" className="btn btn-sm" disabled={dirty} onClick={open}>{t("migration.preview")}</button>
         {!plan && error && <span className="error-text">{error}</span>}
       </div>
@@ -118,7 +125,7 @@ export default function LayoutMigration({ deck, dirty, onDone }) {
           { label: t("migration.apply"), disabled: busy || dirty || !ready(entries, choices), onClick: apply },
           { label: t("dialog.cancel"), onClick: () => { setPlan(null); setError(""); } },
         ]}>
-          <p>{t("migration.intro")}</p>
+          <p>{t(leftover ? "migration.introLeftover" : "migration.intro")}</p>
           {groups.length === 0 && <p className="muted">{t("migration.nothing")}</p>}
           {groups.map((g) => (
             <section key={g.id} className="migration-profile">
@@ -129,7 +136,7 @@ export default function LayoutMigration({ deck, dirty, onDone }) {
             </section>
           ))}
           {held && <p className="error-text" role="alert"><Icon name="alert" />{t("migration.heldHint")}</p>}
-          <p className="field-hint">{t("migration.backup")}</p>
+          <p className="field-hint">{t(leftover ? "migration.backupLeftover" : "migration.backup")}</p>
           {error && <p className="error-text" role="alert">{error}</p>}
         </ConfirmDialog>
       )}

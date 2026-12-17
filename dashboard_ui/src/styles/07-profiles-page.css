@@ -690,6 +690,11 @@
   margin-left: -18px;
 }
 
+/* A value the move removes (a trashed profile's dead reference): shown, not alarming. */
+.migration-entry.is-dropped {
+  color: var(--warn);
+}
+
 .migration-choice {
   display: grid;
   gap: 2px;

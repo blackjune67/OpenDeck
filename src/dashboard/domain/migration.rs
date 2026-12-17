@@ -27,6 +27,11 @@ pub enum Case {
     Both,
     /// A value that cannot be moved as it is. The user fixes it first; nothing is applied.
     Hold(&'static str),
+    /// A value in a trashed profile that cannot be moved as it is (a profile that no longer
+    /// exists, a screen that does not): the move removes it, shown in the preview, and the
+    /// slot keeps what it holds. The backup keeps the value. A trashed profile cannot be
+    /// fixed without a restore, so it does not hold up the move.
+    Drop(&'static str),
 }
 
 #[derive(Debug, Clone)]
@@ -75,11 +80,9 @@ fn hold_reason(cfg: &Value, value: &Value, rules: &Rules) -> Option<&'static str
     None
 }
 
-/// Every covered slot of every profile, active and trashed, in profile then slot order.
+/// Every covered slot of every profile, active and trashed, in profile then slot order. In
+/// format 2 these are only keys an older OpenDeck wrote back (see [`super::format::leftovers`]).
 pub fn entries(cfg: &Value, rules: &Rules) -> Vec<Entry> {
-    if is_current(cfg) {
-        return Vec::new();
-    }
     let mut out = Vec::new();
     for bucket in ["items", "trash"] {
         for p in list(&cfg["profiles"][bucket]) {
@@ -92,7 +95,11 @@ pub fn entries(cfg: &Value, rules: &Rules) -> Vec<Entry> {
                     .then(|| hold_reason(cfg, assigned, rules))
                     .flatten()
                 {
-                    Case::Hold(reason)
+                    if bucket == "trash" {
+                        Case::Drop(reason)
+                    } else {
+                        Case::Hold(reason)
+                    }
                 } else if assigned == "none" {
                     if empty(&item) {
                         Case::NoneOverEmpty
@@ -157,6 +164,7 @@ fn case_name(case: &Case) -> &'static str {
         Case::NoneOverItem => "none_over",
         Case::Both => "both",
         Case::Hold(_) => "hold",
+        Case::Drop(_) => "drop",
     }
 }
 
@@ -181,7 +189,7 @@ pub fn plan(cfg: &Value, extra: bool, rules: &Rules) -> Value {
                 "key": e.key(), "bucket": e.bucket, "profile": e.profile, "name": p["name"],
                 "slot": e.slot, "case": case_name(&e.case), "assigned": e.assigned, "item": e.item,
             });
-            if let Case::Hold(reason) = e.case {
+            if let Case::Hold(reason) | Case::Drop(reason) = e.case {
                 entry["reason"] = json!(reason);
             }
             if e.needs_choice() {
@@ -283,7 +291,7 @@ pub fn apply(
     extra: bool,
     rules: &Rules,
 ) -> Result<Value, DomainError> {
-    if is_current(cfg) {
+    if is_current(cfg) && super::format::leftovers(cfg) == 0 {
         return Err(DomainError::rule(
             Kind::Conflict,
             "already_migrated",
@@ -339,7 +347,7 @@ pub fn apply(
         }
         match e.case {
             Case::Move => pages[0][e.slot] = e.assigned.clone(),
-            Case::Same | Case::NoneOverEmpty => {}
+            Case::Same | Case::NoneOverEmpty | Case::Drop(_) => {}
             Case::NoneOverItem | Case::Both => match choice(e, resolutions.get(&e.key()))? {
                 Choice::KeepItem(p, s) | Choice::KeepAssigned(p, s) if covered((p, s)) => {
                     return Err(invalid(
@@ -391,7 +399,7 @@ pub fn apply(
             .iter()
             .zip(list(&next["profiles"][bucket]))
         {
-            if super::layout::check_saved(cfg, old, extra, false, rules).is_err() {
+            if super::layout::check_saved(cfg, old, extra, is_current(cfg), rules).is_err() {
                 continue;
             }
             super::layout::check_saved(&next, p, extra, true, rules).map_err(|err| {
@@ -442,7 +450,11 @@ fn values(cfg: &Value, with_keys: bool) -> std::collections::BTreeMap<String, us
 /// slot ends with the value the choice gave it; nothing else in the config changed.
 pub fn verify(before: &Value, after: &Value, plan: &[Entry]) -> Result<(), String> {
     let mut expected = values(before, true);
-    for e in plan.iter().filter(|e| e.case == Case::Same) {
+    // A value on both sides counts once; a dropped value is gone on purpose.
+    for e in plan
+        .iter()
+        .filter(|e| matches!(e.case, Case::Same | Case::Drop(_)))
+    {
         let key = format!("{}|{}", e.profile, e.assigned);
         let n = expected.get_mut(&key).ok_or("lost a kept value")?;
         *n -= 1;
@@ -529,6 +541,7 @@ pub fn verify(before: &Value, after: &Value, plan: &[Entry]) -> Result<(), Strin
                     Case::NoneOverEmpty => empty(now),
                     Case::NoneOverItem => *now == e.item || empty(now),
                     Case::Both => *now == e.item || *now == e.assigned,
+                    Case::Drop(_) => *now == e.item,
                     Case::Hold(_) => false,
                 };
                 if !ok {
@@ -673,10 +686,76 @@ mod tests {
         );
         let err = apply(&bad, &basis(&bad, false), &Map::new(), false, &RULES).unwrap_err();
         assert!(format!("{err:?}").contains("migration_blocked"));
-        // A migrated config has nothing left to plan.
+        // A migrated config has nothing left to plan, unless an older OpenDeck wrote keys back.
         let mut done = cfg.clone();
         done["layout_format"] = json!(2);
+        assert_eq!(
+            entries(&done, &RULES).len(),
+            6,
+            "written back: offered again"
+        );
+        for bucket in ["items", "trash"] {
+            for p in done["profiles"][bucket].as_array_mut().unwrap() {
+                if let Some(m) = p["assignments"].as_object_mut() {
+                    m.retain(|k, _| !crate::dashboard::domain::format::is_top_key(k));
+                }
+            }
+        }
         assert!(entries(&done, &RULES).is_empty());
+        let err = apply(&done, &basis(&done, false), &Map::new(), false, &RULES).unwrap_err();
+        assert!(format!("{err:?}").contains("already_migrated"));
+    }
+
+    #[test]
+    fn a_trashed_profile_drops_what_cannot_move_and_does_not_hold_up_the_move() {
+        let mut cfg = legacy();
+        // Only the trash holds values that cannot move; the active profiles are fine.
+        cfg["profiles"]["items"][0]["assignments"] = json!({"btn:6": "volume_up"});
+        cfg["profiles"]["trash"][0]["assignments"] =
+            json!({"btn:0": "profile:gone", "btn:1": "page:3", "btn:2": "volume_up"});
+        assert_eq!(
+            cases(&cfg),
+            vec![
+                ("items:A:6".into(), Case::Move),
+                ("trash:T:0".into(), Case::Drop("missing_profile")),
+                ("trash:T:1".into(), Case::Drop("invalid_page")),
+                ("trash:T:2".into(), Case::Move),
+            ]
+        );
+        let shown = plan(&cfg, false, &RULES);
+        assert_eq!(shown["entries"][1]["case"], "drop");
+        assert_eq!(shown["entries"][1]["reason"], "missing_profile");
+        let next = apply(&cfg, &basis(&cfg, false), &Map::new(), false, &RULES).unwrap();
+        let t = &next["profiles"]["trash"][0];
+        // The slot under a dropped value shows what it held; the movable one moved.
+        assert_eq!(t["home_pages"][0][0], "clock");
+        assert_eq!(t["home_pages"][0][1], "");
+        assert_eq!(t["home_pages"][0][2], "volume_up");
+        assert_eq!(t["assignments"], json!({}));
+        // The same values in an active profile still hold the move.
+        let mut active = cfg.clone();
+        active["profiles"]["items"][0]["assignments"]["btn:7"] = json!("profile:gone");
+        let err = apply(&active, &basis(&active, false), &Map::new(), false, &RULES).unwrap_err();
+        assert!(format!("{err:?}").contains("migration_blocked"));
+    }
+
+    #[test]
+    fn keys_written_back_into_a_migrated_config_move_the_same_way() {
+        let mut cfg = legacy();
+        cfg["layout_format"] = json!(2);
+        cfg["profiles"]["items"][0]["home_pages"][0][6] = json!("volume_down");
+        cfg["profiles"]["items"][0]["assignments"] =
+            json!({"btn:4": "volume_up", "btn:10": "volume_up"});
+        cfg["profiles"]["trash"][0]["assignments"] = json!({});
+        assert_eq!(crate::dashboard::domain::format::leftovers(&cfg), 1);
+        assert_eq!(cases(&cfg), vec![("items:A:4".into(), Case::Move)]);
+        let next = apply(&cfg, &basis(&cfg, false), &Map::new(), false, &RULES).unwrap();
+        let a = &next["profiles"]["items"][0];
+        assert_eq!(a["home_pages"][0][4], "volume_up");
+        // Layout actions placed after the first move are left as they are.
+        assert_eq!(a["home_pages"][0][6], "volume_down");
+        assert_eq!(a["assignments"], json!({"btn:10": "volume_up"}));
+        assert_eq!(crate::dashboard::domain::format::leftovers(&next), 0);
     }
 
     fn resolve(pairs: &[(&str, Value)]) -> Map<String, Value> {
