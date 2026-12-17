@@ -1,0 +1,99 @@
+// The settings screen's pure rules: tab placement, draft diffs, dependencies, checks, chips.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  META, addChip, blockedBy, buildTabs, changedPaths, dashboardChange, draftProblems, matches, placeOf, splitChips, validate, withValue,
+} from "./src/domain/settingsForm.js";
+import * as en from "./src/shared/i18n/en.js";
+import * as ko from "./src/shared/i18n/ko.js";
+
+const schema = JSON.parse(readFileSync(new URL("../src/dashboard/schema.json", import.meta.url), "utf8"));
+
+test("every server setting is shown exactly once and every one has screen metadata and text", () => {
+  const tabs = buildTabs(schema);
+  const shown = tabs.flatMap((t) => [...t.items, ...t.advanced].map((s) => s.path));
+  assert.deepEqual([...shown].sort(), schema.map((s) => s.path).sort());
+  for (const s of schema) {
+    assert.ok(META[s.path], `META is missing ${s.path}`);
+    assert.ok(ko.SETTINGS[s.path] && en.SETTINGS[s.path], `label is missing for ${s.path}`);
+    assert.ok(ko.HELP[s.path] && en.HELP[s.path], `help is missing for ${s.path}`);
+  }
+  for (const t of tabs) assert.ok(ko.TABS[t.id] && en.TABS[t.id], `tab text is missing for ${t.id}`);
+  assert.deepEqual(Object.keys(META).filter((p) => !schema.some((s) => s.path === p)), [], "META names settings the server no longer has");
+});
+
+test("tabs follow the screen layout, with developer values under Advanced", () => {
+  const tabs = buildTabs(schema);
+  assert.deepEqual(tabs.map((t) => t.id), ["general", "device", "dashboard", "agents", "machines", "studio", "market", "sound", "integrations"]);
+  assert.deepEqual(placeOf(tabs, "log_level"), { tab: "dashboard", advanced: true });
+  assert.deepEqual(placeOf(tabs, "device.vid"), { tab: "device", advanced: true });
+  assert.deepEqual(placeOf(tabs, "device_brightness"), { tab: "device", advanced: false });
+  assert.equal(tabs.find((t) => t.id === "general").items[0].path, "ui_lang");
+});
+
+test("a setting the screen does not know stays visible in its server group or its own tab", () => {
+  const extra = [...schema, { path: "sound.pitch", type: "int", group: "sound" }, { path: "lights.on", type: "bool", group: "lights" }];
+  const tabs = buildTabs(extra);
+  assert.deepEqual(placeOf(tabs, "sound.pitch"), { tab: "sound", advanced: false });
+  assert.deepEqual(placeOf(tabs, "lights.on"), { tab: "lights", advanced: false });
+  assert.equal(tabs.at(-1).known, false);
+});
+
+test("the draft holds only values that differ from where the edit started", () => {
+  const base = { a: 1, list: ["x"], none: null };
+  let d = withValue({}, base, "a", 2);
+  assert.deepEqual(d, { a: 2 });
+  d = withValue(d, base, "a", 1);
+  assert.deepEqual(d, {});
+  assert.deepEqual(withValue({}, base, "list", ["x"]), {});
+  assert.deepEqual(withValue({}, base, "none", ""), { none: "" }, "an empty string is not null");
+  assert.deepEqual(changedPaths(base, { ...base, a: 3 }, ["a", "list"]), ["a"]);
+});
+
+test("dependent settings wait for their switch; independent switches do not", () => {
+  assert.equal(blockedBy("agy.host", { "agy.enabled": false }), "agy.enabled");
+  assert.equal(blockedBy("agy.host", { "agy.enabled": true }), null);
+  assert.equal(blockedBy("sound.volume", {}), "sound.enabled");
+  assert.equal(blockedBy("market.sectors", { "market.enabled": false }), "market.enabled");
+  for (const p of ["studio.host", "studio.worktree_globs", "flow.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);
+});
+
+test("numbers are checked by type and range before saving", () => {
+  const fish = schema.find((s) => s.path === "aquarium_fish");
+  const volume = schema.find((s) => s.path === "sound.volume");
+  assert.equal(validate(fish, 14), null);
+  assert.equal(validate(fish, 1.5), "must be an integer");
+  assert.equal(validate(fish, ""), "must be an integer");
+  assert.equal(validate(fish, Number.NaN), "must be an integer");
+  assert.equal(validate(fish, 100), "must be <= 99");
+  assert.equal(validate(fish, -1), "must be >= 0");
+  assert.equal(validate(volume, 0.55), null);
+  assert.equal(validate(volume, ""), "must be a number");
+  assert.deepEqual(draftProblems(schema, { aquarium_fish: 120, ui_lang: "ko" }), { aquarium_fish: "must be <= 99" });
+});
+
+test("chips trim, skip empty and duplicate items, and split on commas", () => {
+  assert.deepEqual(addChip(["a"], "  b "), ["a", "b"]);
+  const same = ["a"];
+  assert.equal(addChip(same, "a"), same);
+  assert.equal(addChip(same, "   "), same);
+  assert.deepEqual(splitChips([], "a, b,c"), { list: ["a", "b"], rest: "c" });
+  assert.deepEqual(splitChips([null], "x,"), { list: [null, "x"], rest: "" });
+});
+
+test("search matches labels in either language, help text and the config key", () => {
+  assert.ok(matches("brightness", "device_brightness", ["기기 밝기"]));
+  assert.ok(matches("밝기", "device_brightness", ["Device brightness", "기기 밝기"]));
+  assert.ok(matches("DEVICE_BRI", "device_brightness", []));
+  assert.ok(!matches("volume", "device_brightness", ["기기 밝기"]));
+  assert.ok(matches("  ", "anything", []));
+});
+
+test("saving a dashboard switch-off or port change is recognised", () => {
+  const base = { "dashboard_web.enabled": true, "dashboard_web.port": 8765 };
+  assert.deepEqual(dashboardChange({ "dashboard_web.enabled": false }, base), { kind: "off" });
+  assert.deepEqual(dashboardChange({ "dashboard_web.port": 9000 }, base), { kind: "port", port: 9000 });
+  assert.equal(dashboardChange({ ui_lang: "ko" }, base), null);
+  assert.equal(dashboardChange({ "dashboard_web.port": "" }, base), null);
+});

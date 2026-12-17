@@ -11,7 +11,7 @@ import { Icon } from "../../shared/ui/Icon.jsx";
 import { PageHead } from "../../shared/ui/PageHead.jsx";
 import { Skeleton } from "../../shared/ui/Skeleton.jsx";
 import { useToast } from "../../shared/ui/Toast.jsx";
-import ConfirmDialog from "./ConfirmDialog.jsx";
+import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import ProfileToolbar from "./ProfileToolbar.jsx";
 import { actionName, slotName } from "./slotLabels.js";
 import { useProfileDraft } from "./useProfileDraft.js";

@@ -77,17 +77,8 @@
     padding: 24px 16px 120px;
   }
 
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .settings-nav {
-    position: static;
-  }
-
-  .settings-nav ul {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .settings-search {
+    width: 100%;
   }
 
   .action-bar {

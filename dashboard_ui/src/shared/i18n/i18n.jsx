@@ -39,6 +39,9 @@ export function makeT(lang) {
   t.rotation = (id, fallback) => L.ROTATION[id] || fallback;
   t.group = (g) => (lang === "ko" && ko.GROUPS[g]) || readable(g);
   t.setting = (path) => L.SETTINGS[path] || readable(path);
+  t.help = (path) => L.HELP[path] || "";
+  t.tab = (id) => L.TABS[id]?.[0] || t.group(id);
+  t.tabDesc = (id) => L.TABS[id]?.[1] || "";
   t.field = (parent, f) => L.FIELDS[`${parent}.${f}`] || readable(f);
   t.option = (path, o) => L.OPTIONS[path]?.[o] ?? String(o);
   t.error = (msg) => translateError(msg, lang);
