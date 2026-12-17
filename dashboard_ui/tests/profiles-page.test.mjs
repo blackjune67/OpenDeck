@@ -495,3 +495,37 @@ test("stage 3 done: without a tab, a Dev app, a Media key, a shared key, the clo
   assert.equal(body.clock_style, "dial");
   assert.deepEqual(body.global_assignments, { "knob:2:press": "home" });
 });
+
+test("after a save ends the session, the first edit from an open quick setup is kept", async (t) => {
+  const s = await setup(t);
+  // The quick setup choice is open before the save.
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  await s.click(chip);
+  // A save ends the edit session; nothing is pinned until the next interaction.
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  assert.equal(s.dirty(), false);
+  // No focus event (as in Safari): the add itself must start the session and keep the folder.
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  await s.click(add);
+  assert.equal(s.dirty(), true, "the new folder is in the draft");
+  assert.ok(s.ui.root.findAll((n) => n.type === "span" && text(n) === " / New folder").length > 0, "its folder opened");
+});
+
+test("after going back to the deck's screen, the first add is kept", async (t) => {
+  const s = await setup(t);
+  await s.screen(0, place(0));
+  // Pin the editor in a folder, then go back to the deck's screen: the session ends there.
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.one("folder-open"));
+  const toDeck = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Go to deck screen")[0];
+  assert.ok(toDeck, "the go-back button");
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  await s.click(chip);
+  await s.click(toDeck);
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  await s.click(add);
+  assert.equal(s.dirty(), true, "the new folder is in the draft");
+});

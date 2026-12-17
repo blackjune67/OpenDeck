@@ -21,7 +21,8 @@ export function useProfileDraft(deck, profileId) {
   // Without changes, a newer stored profile (another window, the file, a restore) replaces the base.
   React.useEffect(() => {
     if (mine && !dirty && server && serverToken !== mine.token) {
-      setSession({ profileId, origin: server, token: serverToken, draft: null });
+      // Only the session seen in this render: a change queued since then is kept.
+      setSession((s) => (s === mine ? { profileId, origin: server, token: serverToken, draft: null } : s));
     }
   }, [mine, dirty, server, serverToken, profileId]);
 
@@ -44,8 +45,9 @@ export function useProfileDraft(deck, profileId) {
     // Changed elsewhere after this draft began; a save will be refused and compared.
     stale: dirty && !!server && serverToken !== mine?.token,
     view: origin ? viewOf(draft, origin) : null,
-    // Pin the base when an interaction starts, before any change.
-    begin: () => { if (!mine && server) setSession(fresh()); },
+    // Pin the base when an interaction starts, before any change. Functional, so a change
+    // made earlier in the same event (setDraft, then a move that begins) is kept.
+    begin: () => { if (server) setSession((s) => (s?.profileId === profileId ? s : fresh())); },
     setDraft: (next) => setSession((s) => ({ ...(s?.profileId === profileId ? s : fresh()), draft: next })),
     // Start over from a newer stored profile (a save conflict), with a draft on top of it.
     // `id` moves the draft to another profile (a copy of a deleted one).
