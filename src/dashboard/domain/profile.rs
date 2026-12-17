@@ -1,0 +1,394 @@
+//! Profiles: limits, names and ids, normalization of legacy configs, and the profile
+//! commands (create, copy, switch, rename, delete, restore, purge).
+
+use super::error::{DomainError, Kind};
+use super::layout::{assignments, empty_home, global, slots};
+use super::{list, text, Rules};
+use serde_json::{json, Map, Value};
+
+pub const MAX_ACTIVE: usize = 5;
+pub const MAX_TRASH: usize = 5;
+
+/// Bring a config to the current profile shape: at least one profile, a valid active id,
+/// a trash list, and per-profile home pages and physical inputs migrated from legacy fields.
+/// Unknown fields are kept.
+pub fn normalize(cfg: &mut Value, rules: &Rules) {
+    for bucket in ["items", "trash"] {
+        if let Some(profiles) = cfg
+            .get_mut("profiles")
+            .and_then(|p| p.get_mut(bucket))
+            .and_then(Value::as_array_mut)
+        {
+            profiles.retain(|p| p["id"].is_string());
+        }
+    }
+    if list(&cfg["profiles"]["items"]).is_empty() {
+        let display: Map<_, _> = slots(false)
+            .into_iter()
+            .filter_map(|key| cfg["inputs"].get(&key).cloned().map(|value| (key, value)))
+            .chain(
+                cfg["input_actions"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(key, _)| !global(key))
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            )
+            .collect();
+        if !cfg["profiles"].is_object() {
+            cfg["profiles"] = json!({});
+        }
+        let id = next_id(cfg);
+        cfg["profiles"]["active"] = json!(id);
+        cfg["profiles"]["items"] = json!([
+            {"id": id, "name": id, "assignments": display}
+        ]);
+    }
+    if !cfg["profiles"]["trash"].is_array() {
+        cfg["profiles"]["trash"] = json!([]);
+    }
+    for bucket in ["items", "trash"] {
+        for profile in cfg["profiles"][bucket].as_array_mut().unwrap() {
+            if !profile["assignments"].is_object() {
+                profile["assignments"] = json!({});
+            }
+            if !profile["name"].is_string() {
+                profile["name"] = profile["id"].clone();
+            }
+        }
+    }
+    if !list(&cfg["profiles"]["items"])
+        .iter()
+        .any(|p| p["id"] == cfg["profiles"]["active"])
+    {
+        cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
+    }
+    let mut globals: Map<_, _> = ["inputs", "input_actions"]
+        .into_iter()
+        .flat_map(|section| cfg[section].as_object().into_iter().flatten())
+        .filter(|(key, _)| global(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for (i, id) in ["A", "B", "C"].into_iter().enumerate() {
+        globals
+            .entry(format!("knob:{i}:press"))
+            .or_insert_with(|| json!(format!("profile:{id}")));
+    }
+    // Retain legacy display entries even when profiles already exist. Active
+    // profiles resolve screen buttons exclusively from their own assignments.
+    if !cfg["input_actions"].is_object() {
+        cfg["input_actions"] = json!({});
+    }
+    cfg["input_actions"]
+        .as_object_mut()
+        .unwrap()
+        .extend(globals.clone());
+
+    migrate_layouts(cfg, &globals, rules);
+}
+
+fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules) {
+    // Keep legacy config intact. Once assigned, the home follows its owner,
+    // including through profile switches and profile trash/restore.
+    let owner = list(&cfg["profiles"]["items"])
+        .iter()
+        .position(|p| p["id"] == cfg["profiles"]["active"]);
+    let migrate = ["items", "trash"].iter().all(|bucket| {
+        list(&cfg["profiles"][*bucket])
+            .iter()
+            .all(|p| p.get("home_pages").is_none())
+    });
+    let mut legacy = rules.home_default.map(String::from);
+    if let Some(slots) = cfg["home_layout"].as_array() {
+        legacy = std::array::from_fn(|i| {
+            slots
+                .get(i)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        });
+    }
+    for bucket in ["items", "trash"] {
+        let profiles = cfg["profiles"][bucket].as_array_mut().unwrap();
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            if profile.get("home_pages").is_none() {
+                profile["home_pages"] = if migrate && bucket == "items" && Some(index) == owner {
+                    json!([legacy])
+                } else {
+                    empty_home()
+                };
+            }
+            if profile.get("physical").is_none() {
+                profile["physical"] = json!(globals);
+            }
+        }
+    }
+}
+
+pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
+    let allowed = slots(extra);
+    let globals: Map<_, _> = (rules.active_profile)(cfg)["physical"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| allowed.contains(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let p = &cfg["profiles"];
+    json!({
+        "slots": allowed,
+        "actions": rules.actions.iter().map(|&(id, label, directional, prefix)| {
+            json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
+        }).collect::<Vec<_>>(),
+        "profiles": {"active": p["active"], "items": p["items"], "trash": p["trash"],
+                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH},
+        "global_assignments": globals,
+    })
+}
+
+fn active_index(cfg: &Value, id: &str) -> Result<usize, DomainError> {
+    list(&cfg["profiles"]["items"])
+        .iter()
+        .position(|p| p["id"] == id)
+        .ok_or_else(|| DomainError::rule(Kind::NotFound, "not_found", format!("no profile {id}")))
+}
+
+fn trash_index(cfg: &Value, id: &str) -> Result<usize, DomainError> {
+    list(&cfg["profiles"]["trash"])
+        .iter()
+        .position(|p| p["id"] == id)
+        .ok_or_else(|| {
+            DomainError::rule(
+                Kind::NotFound,
+                "not_found",
+                format!("no trashed profile {id}"),
+            )
+        })
+}
+
+fn name(value: &str) -> Result<&str, DomainError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(DomainError::invalid("empty_name", "profile name is empty"));
+    }
+    Ok(value)
+}
+
+fn next_id(cfg: &Value) -> String {
+    ('A'..='Z')
+        .map(|c| c.to_string())
+        .chain((1..).map(|i| format!("P{i}")))
+        .find(|id| {
+            !["items", "trash"]
+                .into_iter()
+                .flat_map(|key| list(&cfg["profiles"][key]))
+                .any(|p| p["id"] == id.as_str())
+        })
+        .unwrap()
+}
+
+fn delete_plan(cfg: &Value, id: &str) -> Value {
+    let target = json!(format!("profile:{id}"));
+    let matching_slots = |map: &Value, prefix: &str| -> Vec<String> {
+        map.as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, value)| **value == target)
+            .map(|(key, _)| format!("{prefix}{key}"))
+            .collect()
+    };
+    let mut assigned = Vec::new();
+    for p in list(&cfg["profiles"]["items"]) {
+        let prefix = if p["id"] == cfg["profiles"]["active"] {
+            String::new()
+        } else {
+            format!("{}/", text(&p["id"]))
+        };
+        assigned.extend(matching_slots(&p["physical"], &prefix));
+        assigned.extend(matching_slots(&p["assignments"], &prefix));
+    }
+    let trash = list(&cfg["profiles"]["trash"]);
+    let full = trash.len() >= MAX_TRASH;
+    json!({"assigned": assigned, "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
+}
+
+fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError> {
+    let index = active_index(cfg, id)?;
+    if list(&cfg["profiles"]["items"]).len() <= 1 {
+        return Err(DomainError::rule(
+            Kind::Conflict,
+            "last_profile",
+            "the last remaining profile cannot be deleted",
+        ));
+    }
+    let trash = cfg["profiles"]["trash"].as_array_mut().unwrap();
+    if trash.len() >= MAX_TRASH {
+        if !confirmed {
+            return Err(DomainError::rule(
+                Kind::Conflict,
+                "trash_full",
+                format!("trash holds {MAX_TRASH}; confirm deleting the oldest"),
+            ));
+        }
+        trash.drain(..=trash.len() - MAX_TRASH);
+    }
+    let target = json!(format!("profile:{id}"));
+    let clear = |map: &mut Value| {
+        if let Some(map) = map.as_object_mut() {
+            for action in map.values_mut().filter(|v| **v == target) {
+                *action = json!("none");
+            }
+        }
+    };
+    clear(&mut cfg["input_actions"]);
+    let items = cfg["profiles"]["items"].as_array_mut().unwrap();
+    for p in items.iter_mut() {
+        clear(&mut p["assignments"]);
+        clear(&mut p["physical"]);
+    }
+    let removed = items.remove(index);
+    if cfg["profiles"]["active"] == id {
+        cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
+    }
+    cfg["profiles"]["trash"]
+        .as_array_mut()
+        .unwrap()
+        .push(removed);
+    Ok(())
+}
+
+/// A profile command, already parsed from the request by the HTTP adapter.
+pub enum Command<'a> {
+    /// PUT /api/deck/assignments with the draft body.
+    SaveAssignments(&'a Value),
+    /// POST /api/profiles: a new profile, or a copy of `source` when it is not empty.
+    Create {
+        source: &'a str,
+        name: &'a str,
+    },
+    Switch(&'a str),
+    Rename {
+        id: &'a str,
+        name: &'a str,
+    },
+    DeletePlan(&'a str),
+    Delete {
+        id: &'a str,
+        confirmed: bool,
+    },
+    Get(&'a str),
+    Restore(&'a str),
+    Purge(&'a str),
+}
+
+pub enum Outcome {
+    /// Nothing changed; answer with this value.
+    Read(Value),
+    /// The config may have changed. `save` is false when the command was a no-op
+    /// (switching to the profile that is already active).
+    State { save: bool, created: Option<Value> },
+}
+
+/// Run a command against a candidate config. On error the config may be partly changed,
+/// so callers run it on a copy and keep the copy only on success.
+pub fn execute(
+    cfg: &mut Value,
+    command: Command,
+    extra: bool,
+    rules: &Rules,
+) -> Result<Outcome, DomainError> {
+    let mut created = None;
+    let mut save = true;
+    match command {
+        Command::SaveAssignments(body) => {
+            let pid = body["profile_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| text(&cfg["profiles"]["active"]));
+            let index = active_index(cfg, pid)?;
+            assignments(cfg, index, body, extra, rules)?
+        }
+        Command::Create {
+            source,
+            name: requested,
+        } => {
+            if list(&cfg["profiles"]["items"]).len() >= MAX_ACTIVE {
+                return Err(DomainError::rule(
+                    Kind::Conflict,
+                    "limit",
+                    format!("at most {MAX_ACTIVE} active profiles"),
+                ));
+            }
+            let id = next_id(cfg);
+            let (default, assignments, home_pages, physical) = if source.is_empty() {
+                (id.clone(), json!({}), empty_home(), json!({}))
+            } else {
+                let p = &cfg["profiles"]["items"][active_index(cfg, source)?];
+                (
+                    format!("{} copy", text(&p["name"])),
+                    p["assignments"].clone(),
+                    p["home_pages"].clone(),
+                    p["physical"].clone(),
+                )
+            };
+            let label = name(if requested.is_empty() {
+                &default
+            } else {
+                requested
+            })?;
+            let profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
+            cfg["profiles"]["items"]
+                .as_array_mut()
+                .unwrap()
+                .push(profile.clone());
+            created = Some(profile);
+        }
+        Command::Switch(id) => {
+            active_index(cfg, id)?;
+            save = cfg["profiles"]["active"] != id;
+            cfg["profiles"]["active"] = json!(id);
+        }
+        Command::Rename {
+            id,
+            name: requested,
+        } => {
+            let index = active_index(cfg, id)?;
+            cfg["profiles"]["items"][index]["name"] = json!(name(requested)?);
+        }
+        Command::DeletePlan(id) => {
+            active_index(cfg, id)?;
+            return Ok(Outcome::Read(delete_plan(cfg, id)));
+        }
+        Command::Delete { id, confirmed } => delete(cfg, id, confirmed)?,
+        Command::Get(id) => {
+            let index = active_index(cfg, id)?;
+            return Ok(Outcome::Read(cfg["profiles"]["items"][index].clone()));
+        }
+        Command::Restore(id) => {
+            let index = trash_index(cfg, id)?;
+            if list(&cfg["profiles"]["items"]).len() >= MAX_ACTIVE {
+                return Err(DomainError::rule(
+                    Kind::Conflict,
+                    "limit",
+                    format!("at most {MAX_ACTIVE} active profiles; delete one first"),
+                ));
+            }
+            let profile = cfg["profiles"]["trash"]
+                .as_array_mut()
+                .unwrap()
+                .remove(index);
+            cfg["profiles"]["items"]
+                .as_array_mut()
+                .unwrap()
+                .push(profile);
+        }
+        Command::Purge(id) => {
+            let index = trash_index(cfg, id)?;
+            cfg["profiles"]["trash"]
+                .as_array_mut()
+                .unwrap()
+                .remove(index);
+        }
+    }
+    Ok(Outcome::State { save, created })
+}

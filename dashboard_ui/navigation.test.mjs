@@ -4,7 +4,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
-import { blockedFolder } from "./src/navigation.js";
+import { blockedFolder } from "./src/domain/navigation.js";
 
 const blank = () => Array(10).fill("");
 const disabled = { "btn:10": "none", "btn:11": "volume_down", "btn:12": "none" };
@@ -12,7 +12,7 @@ const disabled = { "btn:10": "none", "btn:11": "volume_down", "btn:12": "none" }
 test("new folders have one movable Up and the screen picker offers all navigation actions", async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
-    const { default: Editor, newFolder } = await vite.ssrLoadModule("/src/FolderEditor.jsx");
+    const { default: Editor, newFolder } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
     const folder = newFolder("개발");
     const page = folder.pages[0];
     assert.deepEqual(page.filter(Boolean), ["up"]);

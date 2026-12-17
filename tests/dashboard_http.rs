@@ -961,3 +961,258 @@ fn folder_move_and_explicit_copy_preserve_slots_and_reject_overflow() {
     assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
     assert_eq!(deck.disk(), persisted);
 }
+
+// Characterization checks added before the dashboard refactor
+// (docs/dashboard-refactoring-plan.md, stage 0). They pin contracts that the
+// other tests exercise but do not assert.
+#[test]
+fn refactor_contracts_body_limit_noop_switch_trash_query_and_failed_profile_write() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+
+    // Bodies above 4 MiB are refused before parsing.
+    let oversized = vec![b' '; 4 * 1024 * 1024 + 1];
+    assert_eq!(
+        request(port, "POST", "/api/profiles", Some(&oversized), 413)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"request too large"})
+    );
+
+    // Re-selecting the active profile changes neither the revision nor the file.
+    let before = get(port, "/api/deck");
+    let bytes = std::fs::read(&deck.config).unwrap();
+    let again = api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
+    assert_eq!(again["revision"], before["revision"]);
+    assert_eq!(std::fs::read(&deck.config).unwrap(), bytes);
+
+    // Fill the trash: B..E active then deleted, then F created and deleted.
+    for _ in 0..4 {
+        api(port, "POST", "/api/profiles", Value::Null, 201);
+    }
+    for id in ["B", "C", "D", "E"] {
+        api(
+            port,
+            "DELETE",
+            &format!("/api/profiles/{id}"),
+            Value::Null,
+            200,
+        );
+    }
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    api(port, "DELETE", "/api/profiles/F", Value::Null, 200);
+    let created = api(port, "POST", "/api/profiles", Value::Null, 201);
+    let id = created["profile"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        get(port, &format!("/api/profiles/{id}/delete-plan"))["trash_full"],
+        true
+    );
+    // The last non-empty confirm_trash_full value decides.
+    assert_eq!(
+        api(
+            port,
+            "DELETE",
+            &format!(
+                "/api/profiles/{id}?confirm_trash_full=1&confirm_trash_full=0&confirm_trash_full="
+            ),
+            Value::Null,
+            409
+        )["error"],
+        "trash_full"
+    );
+    api(
+        port,
+        "DELETE",
+        &format!("/api/profiles/{id}?confirm_trash_full=&confirm_trash_full=1&confirm_trash_full="),
+        Value::Null,
+        200,
+    );
+
+    // A failed profile write answers 500 and leaves the running state intact.
+    let state = get(port, "/api/deck");
+    std::fs::remove_file(&deck.config).unwrap();
+    std::fs::create_dir(&deck.config).unwrap();
+    let error = api(
+        port,
+        "POST",
+        "/api/profiles/A/rename",
+        json!({"name":"Broken"}),
+        500,
+    );
+    assert!(error["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("could not write config: "));
+    assert_eq!(get(port, "/api/deck"), state);
+}
+
+// Every error body the profile and routing code can produce, compared whole. The UI
+// translates these messages by pattern, and the refactor must not change their shape.
+#[test]
+fn refactor_contracts_error_bodies_and_edge_routes() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let blank = || json!(vec![""; 10]);
+    let put = |body: Value, status: u16| api(port, "PUT", "/api/deck/assignments", body, status);
+
+    // 404 bodies differ by endpoint.
+    assert_eq!(
+        api(port, "GET", "/api/profiles/ZZ", Value::Null, 404),
+        json!({"error":"not_found"})
+    );
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/profiles/ZZ/rename",
+            json!({"name":"x"}),
+            404
+        ),
+        json!({"error":"not_found","message":"no profile ZZ"})
+    );
+    assert_eq!(
+        api(port, "POST", "/api/profiles/ZZ/restore", Value::Null, 404),
+        json!({"error":"not_found","message":"no trashed profile ZZ"})
+    );
+    assert_eq!(
+        api(
+            port,
+            "GET",
+            "/api/profiles/ZZ/delete-plan",
+            Value::Null,
+            404
+        ),
+        json!({"error":"not_found","message":"no profile ZZ"})
+    );
+    for (method, path) in [
+        ("GET", "/api/nope"),
+        ("GET", "/api/profilesX"),
+        ("GET", "/api/apps/pick"),
+        ("GET", "/api/deck/nope"),
+        ("POST", "/api/profiles/A/b/c"),
+        ("DELETE", "/api/settings"),
+    ] {
+        assert_eq!(
+            api(port, method, path, Value::Null, 404),
+            json!({"error":"not found"}),
+            "{method} {path}"
+        );
+    }
+    // DELETE /api/settings never reads its body; other API writes reject a bad one first.
+    assert_eq!(
+        request(port, "DELETE", "/api/settings", Some(b"not json"), 404)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"not found"})
+    );
+    for path in ["/api/deck/nope", "/api/apps/pick", "/api/trash/x"] {
+        assert_eq!(
+            request(port, "POST", path, Some(b"not json"), 400)
+                .into_json::<Value>()
+                .unwrap(),
+            json!({"error":"expected a JSON object"}),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        request(port, "PUT", "/api/settings", Some(b"[]"), 400)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"expected {\"values\": {...}}"})
+    );
+
+    // 422 with a single message.
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/profiles/A/rename",
+            json!({"name":"  "}),
+            422
+        ),
+        json!({"error":"empty_name","message":"profile name is empty"})
+    );
+    let mut bad_key = blank();
+    bad_key[0] = json!("bogus");
+    let mut bad_app = blank();
+    bad_app[0] = json!({"type":"app","path":"/nowhere","name":"X","icon":""});
+    let mut bad_name = blank();
+    bad_name[0] = json!({"name":" Work ","pages":[blank()]});
+    for (pages, code, message) in [
+        (json!([]), "invalid_pages", "At least one page is required"),
+        (json!([[""]]), "invalid_page", "Expected ten shortcut slots"),
+        (json!([bad_key]), "invalid_key", "Unknown shortcut"),
+        (
+            json!([bad_app]),
+            "invalid_app",
+            "Invalid application shortcut",
+        ),
+        (
+            json!([bad_name]),
+            "folder_name",
+            "Enter a trimmed folder name",
+        ),
+    ] {
+        assert_eq!(
+            put(json!({"home_pages": pages}), 422),
+            json!({"error":code,"message":message})
+        );
+    }
+    let mut trapped = blank();
+    trapped[0] = json!({"name":"Work","pages":[blank()]});
+    assert_eq!(
+        put(
+            json!({"home_pages":[trapped],"assignments":{"btn:10":"none","btn:11":"none","btn:12":"none"}}),
+            422
+        ),
+        json!({"error":"folder_no_exit","message":"Work page 1 cannot reach Up or Home. Assign an exit before saving."})
+    );
+    assert_eq!(
+        put(json!({"folder_trash":"nope"}), 422),
+        json!({"error":"invalid_trash","message":"Invalid folder trash"})
+    );
+
+    // 422 with per-field errors.
+    assert_eq!(
+        put(json!({"assignments":[]}), 422),
+        json!({"error":"invalid","errors":{"_":"assignments must be objects"}})
+    );
+    assert_eq!(
+        put(
+            json!({"assignments":{
+                "btn:0":{"type":"app","path":"/nowhere"},
+                "btn:1":"",
+                "btn:2":"bogus",
+                "btn:3":"profile:ZZ",
+                "phys:0":"home",
+                "btn:99":"home"
+            }}),
+            422
+        ),
+        json!({"error":"invalid","errors":{
+            "btn:0":"Invalid application shortcut",
+            "btn:1":"action must be a non-empty string",
+            "btn:2":"unknown action: bogus",
+            "btn:3":"unknown profile: ZZ",
+            "phys:0":"not a display button slot",
+            "btn:99":"not a display button slot"
+        }})
+    );
+
+    // 409 limits, with their messages.
+    for _ in 0..4 {
+        api(port, "POST", "/api/profiles", Value::Null, 201);
+    }
+    assert_eq!(
+        api(port, "POST", "/api/profiles", Value::Null, 409),
+        json!({"error":"limit","message":"at most 5 active profiles"})
+    );
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    assert_eq!(
+        api(port, "POST", "/api/profiles/B/restore", Value::Null, 409),
+        json!({"error":"limit","message":"at most 5 active profiles; delete one first"})
+    );
+}

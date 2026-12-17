@@ -1,6 +1,7 @@
 use super::*;
 use crate::{deck::Renderer, Event, Intent};
 use std::sync::{Arc, Mutex};
+use tiny_http::Method;
 
 struct Rig {
     app: App,
@@ -204,7 +205,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
             {"id":"B","assignments":{"btn:5":"volume_up"}}
         ],"trash":[{"id":"C","assignments":{"btn:6":"page:1"}}]}
     });
-    profiles::normalize(&mut cfg);
+    domain::profile::normalize(&mut cfg, &RULES);
     let items = &cfg["profiles"]["items"];
     assert_eq!(items[0]["home_pages"], json!([vec![""; 10]]));
     assert_eq!(
@@ -237,7 +238,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
     );
     app.cfg["profiles"]["active"] = json!("A");
     let expected = app.cfg.clone();
-    profiles::normalize(&mut app.cfg);
+    domain::profile::normalize(&mut app.cfg, &RULES);
     assert_eq!(app.cfg, expected);
     assert_eq!(
         crate::controls::assignment(&app.cfg, "phys:0"),
@@ -257,7 +258,7 @@ fn migration_preserves_every_legacy_input_and_home_slot_on_disk() {
         "home_layout":["limits","","machines","","agents","","summary","","","stocks"],
         "inputs":{}, "input_actions":{}
     });
-    let slots = profiles::slots(true);
+    let slots = domain::layout::slots(true);
     for (i, key) in slots.iter().enumerate() {
         let section = if i % 2 == 0 {
             "inputs"
@@ -624,4 +625,79 @@ fn attached_folder_round_trip() {
     let (mut reopened, _) = connect(&mut app).unwrap();
     assert_eq!(app.shortcuts()[1], "summary");
     check_folder(&show(&app, &mut reopened, (0, 0, 0)), 0);
+}
+
+// Moved from profiles.rs: rule violations go through the same reply mapper as HTTP.
+mod navigation_tests {
+    use super::*;
+    use domain::profile::{execute, Command};
+    fn assignments(cfg: &mut Value, body: &Value, extra: bool) -> Result<(), Reply> {
+        execute(cfg, Command::SaveAssignments(body), extra, &RULES)
+            .map(|_| ())
+            .map_err(|err| adapters::http::reply::error_reply(err, false))
+    }
+
+    #[test]
+    fn navigation_validates_combined_draft_and_all_nested_page_paths() {
+        let blank = json!(vec![""; 10]);
+        let mut pages = json!([blank]);
+        pages[0][0] = json!({"name":"parent","pages":[blank]});
+        let parent = &mut pages[0][0]["pages"][0];
+        parent[9] = json!("up");
+        parent[1] = json!({"name":"child","pages":[blank,blank,blank]});
+        let child = &mut parent[1]["pages"];
+        child[0][1] = json!("home");
+        child[1][2] = json!("page_next");
+        child[2][3] = json!("page_prev");
+        let mut cfg = json!({});
+        domain::profile::normalize(&mut cfg, &RULES);
+        let mut draft = json!({"home_pages":pages,"assignments":{
+            "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:1":"home"
+        }});
+        let original = cfg.clone();
+        let err = assignments(&mut cfg, &draft, false).unwrap_err();
+        assert_eq!(err.status, 422);
+        assert!(String::from_utf8(err.body)
+            .unwrap()
+            .contains("child page 2"));
+        assert_eq!(cfg, original);
+        draft["home_pages"][0][0]["pages"][0][1]["pages"][2][3] = json!("page_next");
+        assert!(assignments(&mut cfg, &draft, false).is_ok());
+        assert!(assignments(&mut cfg, &json!({"home_pages":pages}), false).is_err());
+        for i in 10..14 {
+            for id in ["home", "up"] {
+                draft["home_pages"] = pages.clone();
+                draft["assignments"][format!("btn:{i}")] = json!(id);
+                assert!(assignments(&mut cfg, &draft, false).is_ok());
+                draft["assignments"][format!("btn:{i}")] = json!("none");
+            }
+        }
+        for slot in [
+            "phys:0",
+            "phys:1",
+            "knob:0:press",
+            "knob:1:press",
+            "knob:2:press",
+        ] {
+            for id in ["home", "up"] {
+                let mut cfg = original.clone();
+                draft["global_assignments"] = json!({slot:id});
+                assert!(assignments(&mut cfg, &draft, true).is_ok());
+                let saved = cfg.clone();
+                assert!(
+                    assignments(&mut cfg, &json!({"global_assignments":{slot:"none"}}), true)
+                        .is_err()
+                );
+                assert!(assignments(&mut cfg, &json!({"home_pages":pages}), false).is_err());
+                assert_eq!(cfg, saved);
+            }
+        }
+        assert!(assignments(
+            &mut cfg,
+            &json!({"global_assignments":{"knob:0:left":"home"}}),
+            true
+        )
+        .is_err());
+        assert!(assignments(&mut cfg, &json!({"assignments":{}}), false).is_ok());
+    }
 }

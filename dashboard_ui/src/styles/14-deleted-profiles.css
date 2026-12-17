@@ -1,0 +1,71 @@
+/* ---------- deleted profiles: a panel beside the profile actions ---------- */
+
+.deleted-profiles {
+  position: relative;
+}
+
+.deleted-profiles .count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--raised-2);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.deleted-profiles .btn.is-open {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.deleted-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px 6px;
+  box-shadow: var(--shadow-lg);
+}
+
+.deleted-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.deleted-head .muted {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.deleted-note {
+  margin: 4px 0 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.deleted-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deleted-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .deleted-panel {
+    right: auto;
+    left: 0;
+  }
+}

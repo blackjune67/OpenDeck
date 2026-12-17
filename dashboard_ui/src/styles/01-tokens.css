@@ -1,0 +1,89 @@
+/*
+ * OpenDeck dashboard styles.
+ *
+ * Direction: a calm control panel for a desk device. Deep slate neutrals, one emerald accent
+ * that means "live / apply" (connection lamp, primary action, selection), red only for
+ * destructive actions, amber only for "unsaved". System fonts so the page works offline.
+ * Earlier revisions followed "unslop" by Damir Sokolovsky (https://heydamir.design/unslop, CC BY 4.0).
+ */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0b0d12;
+  --bg-side: #0e1117;
+  --card: #131720;
+  --card-2: #171c27;
+  --raised: #1c2230;
+  --raised-2: #252c3c;
+  --hair: rgba(148, 163, 184, 0.12);
+  --hair-strong: rgba(148, 163, 184, 0.22);
+  --text: #e8ecf3;
+  --text-2: #a7b0c0;
+  --muted: #7d8799;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --overlay: rgba(5, 7, 10, 0.66);
+
+  --accent: #34d399;
+  --accent-hover: #4ee3aa;
+  --accent-soft: rgba(52, 211, 153, 0.12);
+  --accent-ring: rgba(52, 211, 153, 0.45);
+  --on-accent: #052016;
+
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.12);
+  --on-danger: #2a0707;
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+
+  --deck-body: #07080b;
+  --key-face: #141821;
+  --key-face-2: #10131a;
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Pretendard", "Apple SD Gothic Neo", "Inter",
+    "Segoe UI", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Apple SD Gothic Neo", monospace;
+
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t: 220ms;
+
+  --sidebar: 248px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f5f6f8;
+    --bg-side: #eef0f3;
+    --card: #ffffff;
+    --card-2: #fafbfc;
+    --raised: #f1f3f6;
+    --raised-2: #e6e9ee;
+    --hair: rgba(15, 23, 42, 0.08);
+    --hair-strong: rgba(15, 23, 42, 0.16);
+    --text: #0f172a;
+    --text-2: #475569;
+    --muted: #64748b;
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 20px rgba(15, 23, 42, 0.06);
+    --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.18);
+    --overlay: rgba(15, 23, 42, 0.36);
+    --accent: #047857;
+    --accent-hover: #065f46;
+    --accent-soft: rgba(4, 120, 87, 0.1);
+    --accent-ring: rgba(4, 120, 87, 0.4);
+    --on-accent: #ffffff;
+    --danger: #b91c1c;
+    --danger-soft: rgba(185, 28, 28, 0.08);
+    --on-danger: #ffffff;
+    --warn: #b45309;
+    --warn-soft: rgba(180, 83, 9, 0.1);
+    --deck-body: #1a1d24;
+  }
+}
