@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canDrop, displayContext, draftBase, identifyFolders, isDirty, movable, saveBody, setSlot, setSlots, swapKeys, viewOf,
+  canDrop, coveredSlots, displayContext, draftBase, identifyFolders, isDirty, movable, saveBody, setSlot, setSlots, swapKeys, viewOf,
 } from "../src/domain/profileDraft.js";
+import { draftChanges } from "../src/domain/draftChanges.js";
 import { currentRotation, rotationFunctions, split } from "../src/domain/deckSlots.js";
 
 const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
@@ -116,4 +117,36 @@ test("deck slot helpers: action args and knob rotation pairs", () => {
   assert.equal(currentRotation(0, { global: { "knob:0:left": "volume_down", "knob:0:right": "volume_up" } }, fns).kind, "fn");
   assert.equal(currentRotation(0, { global: { "knob:0:left": "solo" } }, fns).kind, "custom");
   assert.equal(currentRotation(0, { global: {} }, fns).kind, "none");
+});
+
+test("profile keys cover home slots 1–10 with something in them, None included", () => {
+  const dev = { name: "Dev", pages: [[]] };
+  const home = ["summary", "", dev, ...Array(7).fill("")];
+  assert.deepEqual(coveredSlots({ "btn:0": "none", "btn:1": "volume_up", "btn:2": { type: "app", name: "Radio" }, "btn:10": "home" }, home).map((c) => c.i), [0, 2]);
+});
+
+test("draftChanges lists functions a save takes away, not moves, swaps or first assignments", () => {
+  const row = (...k) => [...k, ...Array(10 - k.length).fill("")];
+  const app = { type: "app", name: "Chrome", path: "/Applications/Chrome.app" };
+  const dev = { name: "Dev", pages: [row(app, "up")] };
+  const profile = {
+    assignments: { "btn:0": "volume_up", "btn:10": "page_prev" }, physical: { "phys:0": "volume_up", "knob:0:press": "none" },
+    home_pages: [row("", "stocks", dev, "summary")], folder_trash: [],
+  };
+  const kinds = (view) => draftChanges({ assignments: profile.assignments, global: profile.physical, ...view }, profile).map((c) => c.kind + ":" + (c.slot || c.name || JSON.stringify(c.where || c.i)));
+  assert.deepEqual(kinds({}), [], "nothing changed");
+  assert.deepEqual(kinds({ assignments: { ...profile.assignments, "btn:5": "home" } }), [], "first assignment to an empty key");
+  assert.deepEqual(kinds({ assignments: { "btn:0": "page_prev", "btn:10": "volume_up" } }), [], "two keys swapped");
+  assert.deepEqual(kinds({ global: { "phys:0": "volume_up", "knob:0:press": "home" } }), [], "a knob that was off gets an action");
+  assert.deepEqual(kinds({ assignments: { "btn:10": "page_prev" } }), ["assign:btn:0"], "page default clears a function");
+  assert.deepEqual(kinds({ global: { "phys:0": "profile_next" } }), ["assign:phys:0"]);
+  assert.deepEqual(kinds({ pages: [row("", "", dev, "summary", "stocks")] }), [], "a shortcut moved to another slot");
+  assert.deepEqual(kinds({ pages: [row("", "machines", dev, "summary")] }), ['home:{"folders":[],"page":0,"slot":1}']);
+  assert.deepEqual(kinds({ pages: [row("", "stocks", { ...dev, pages: [row("", "up")] }, "summary")] }), ['home:{"folders":["Dev"],"page":0,"slot":0}'], "inside a folder");
+  assert.deepEqual(kinds({ pages: [row("", "stocks", "", "summary", "", "", "", dev)] }), [], "a folder moved");
+  assert.deepEqual(kinds({ assignments: { ...profile.assignments, "btn:2": "none" } }), ["cover:2"], "a key that hides the folder");
+  assert.deepEqual(kinds({ pages: [row("", "stocks", "", "summary")], trash: [{ id: "t1", folder: dev }] }), ["trash:Dev"]);
+  const c = draftChanges({ ...profile, global: profile.physical, pages: [row("", "stocks", "", "summary")], trash: [{ id: "t1", folder: dev }] }, profile)[0];
+  assert.deepEqual([c.folders, c.buttons], [0, 2], "the trash line counts what goes with the folder");
+  assert.deepEqual(kinds({ emptied: [{ id: "t0", folder: dev }] }), ["purge:Dev"]);
 });

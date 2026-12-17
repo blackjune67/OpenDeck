@@ -34,6 +34,16 @@ export function setSlot(base, slot, v) {
 // 노브 회전처럼 여러 물리 입력(knob:/phys:)을 한 번의 편집으로 바꾼다 (되돌리기·저장도 한 번에)
 export const setSlots = (base, updates) => ({ ...base, global: { ...base.global, ...updates } });
 
+// Home slots that a profile key covers. A profile key (assignments["btn:i"], "none" included)
+// wins over the first home page's keys 1–10 on the device, so the folder, app or shortcut
+// under it stays saved but cannot be pressed. Returns [{ i, item, value }].
+export function coveredSlots(assignments, home) {
+  return (home || []).slice(0, 10).flatMap((item, i) => {
+    const value = assignments?.[`btn:${i}`];
+    return item && value ? [{ i, item, value }] : [];
+  });
+}
+
 // The device can change pages before the new screen image arrives. Never
 // expose a feature image as an editable key during that transition.
 export function displayContext({ active, live, screen, editHome }) {

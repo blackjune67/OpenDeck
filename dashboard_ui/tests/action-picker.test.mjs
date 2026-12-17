@@ -60,3 +60,12 @@ test("the assigned action reads as Switch profile in both languages", () => {
   assert.equal(actionName("profile_next", deck, makeT("en")), "Switch profile");
   assert.equal(actionName("profile_next", deck, makeT("ko")), "프로필 전환");
 });
+
+test("None reads as Key off on keys and Not assigned on buttons and knobs; the saved value stays none", () => {
+  assert.deepEqual(options("btn:4", "none").slice(0, 2), [["", "Page default"], ["none", "Key off"]]);
+  assert.deepEqual(options("phys:0", "none").find(([id]) => id === "none"), ["none", "Not assigned"]);
+  assert.deepEqual(options("knob:1:press", "none").find(([id]) => id === "none"), ["none", "Not assigned"]);
+  const ko = makeT("ko");
+  assert.equal(ko("action.keyOff"), "키 끄기");
+  assert.equal(ko("profiles.none"), "지정 안 함");
+});

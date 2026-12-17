@@ -1,6 +1,7 @@
 import React from "react";
 import { IDENTITY, WIDE_KEY } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
+import { Icon } from "../../../shared/ui/Icon.jsx";
 import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import { ActionPicker } from "./ActionPicker.jsx";
@@ -29,7 +30,7 @@ function ClockPicker({ styles, value, onChange }) {
   );
 }
 
-export default function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, screen, onSwap, canDrop, clockStyle, onClockChange }) {
+export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onSwap, canDrop, clockStyle, onClockChange }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
@@ -59,6 +60,7 @@ export default function Inspector({ selected, view, deck, onChange, onChangeMany
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
+      {cover && <p className="cover-warning" role="status"><Icon name="alert" />{cover}</p>}
       {selected === `btn:${WIDE_KEY}` && !valueOf(selected) && deck.clock_styles?.length > 0 && (
         <ClockPicker styles={deck.clock_styles} value={clockStyle} onChange={onClockChange} />
       )}

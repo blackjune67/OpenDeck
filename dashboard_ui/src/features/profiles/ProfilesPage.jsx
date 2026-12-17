@@ -2,6 +2,8 @@ import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
 import { displayContext, saveBody } from "../../domain/profileDraft.js";
+import { draftChanges } from "../../domain/draftChanges.js";
+import { changeText } from "./coverText.js";
 import { sendJson } from "../../shared/api/client.js";
 import { DECK_KEY, useDeck, useDeckScreen } from "../../shared/deck/queries.js";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
@@ -78,6 +80,22 @@ export default function ProfilesPage() {
     return false;
   };
 
+  // 저장하면 기존 기능이 바뀌거나 가려지거나 지워질 때 한 번에 묻는다. 확인하면 저장, 취소하면 초안을 그대로 둔다.
+  // 자리 바꾸기·옮기기처럼 기능이 남아 있는 변경과 빈 칸에 처음 지정하는 경우는 묻지 않는다.
+  const changes = dirty ? draftChanges(view, serverProfile).map((c) => changeText(c, deck, t)) : [];
+  const confirmSave = () => {
+    if (!changes.length) return save();
+    setDialog({
+      title: t("change.title"),
+      body: t("change.intro"),
+      list: changes,
+      buttons: [
+        { label: t("dialog.save"), onClick: async () => { setDialog(null); await save(); } },
+        { label: t("dialog.cancel"), onClick: () => setDialog(null) },
+      ],
+    });
+  };
+
   const selectProfile = (id) => {
     if (id === editId) return;
     setRenaming(false);
@@ -85,6 +103,7 @@ export default function ProfilesPage() {
     setDialog({
       title: t("dialog.unsavedTitle"),
       body: blocked ? t.inputs("home.noExit", extraInputs, blocked) : t("dialog.unsavedBody", { name: serverProfile.name }),
+      list: blocked ? undefined : changes,
       buttons: [
         { label: t("dialog.save"), disabled: !!blocked, onClick: async () => { if (await save()) { setEditId(id); } setDialog(null); } },
         { label: t("dialog.discard"), onClick: () => { discard(); setEditId(id); setDialog(null); } },
@@ -216,11 +235,14 @@ export default function ProfilesPage() {
         </span>
         <span className="action-buttons">
           <button type="button" className="btn" disabled={!dirty || saving} onClick={discard}>{t("profiles.discard")}</button>
-          <button type="button" className="btn btn-primary" disabled={!dirty || saving || !!blocked} onClick={save}><Icon name="check" />{t("profiles.saveApply")}</button>
+          <button type="button" className="btn btn-primary" disabled={!dirty || saving || !!blocked} onClick={confirmSave}><Icon name="check" />{t("profiles.saveApply")}</button>
         </span>
       </div>
 
-      {dialog && <ConfirmDialog title={dialog.title} buttons={dialog.buttons} danger={dialog.danger}><p>{dialog.body}</p></ConfirmDialog>}
+      {dialog && <ConfirmDialog title={dialog.title} buttons={dialog.buttons} danger={dialog.danger}>
+        <p>{dialog.body}</p>
+        {dialog.list?.length > 0 && <ul className="change-list">{dialog.list.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+      </ConfirmDialog>}
     </>
   );
 }

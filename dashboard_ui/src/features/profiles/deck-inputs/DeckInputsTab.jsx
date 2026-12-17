@@ -1,7 +1,8 @@
 import React from "react";
 import { IDENTITY, NONE, WIDE_KEY } from "../../../domain/deckSlots.js";
 import { isFolder, transferKey } from "../../../domain/folderTransfer.js";
-import { canDrop, draftBase, movable, setSlot, setSlots, swapKeys } from "../../../domain/profileDraft.js";
+import { canDrop, coveredSlots, draftBase, movable, setSlot, setSlots, swapKeys } from "../../../domain/profileDraft.js";
+import { coverText } from "../coverText.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
@@ -48,7 +49,8 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
   const keyButton = (i) => {
     const slot = `btn:${i}`;
     const from = iconMap[i]; // 저장 전 미리보기: 옮겨 온 키의 그림을 보여 준다
-    const assigned = view.assignments[slot] === NONE ? t("profiles.none") : actionName(view.assignments[slot], deck, t);
+    const off = view.assignments[slot] === NONE;
+    const assigned = off ? t("action.keyOff") : actionName(view.assignments[slot], deck, t);
     const shortcut = i < 10;
     const label = assigned || (shortcut ? home[i]?.name || (home[i] && t("home." + home[i])) : screenLabel(screen, `btn:${from}`)) || t("profiles.pageDefault");
     // 장치가 지금 이 칸에 보여 주는 그림 (칸 내용이 바뀔 때만 rev 가 바뀌어 다시 받는다)
@@ -73,7 +75,7 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
                       onError={() => setBrokenIcons((b) => ({ ...b, [src]: true }))} />}
         <span className="key-num">{i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
         {assigned
-          ? <Cap value={view.assignments[slot]} deck={deck} />
+          ? off ? <span className="keycap" title={assigned}>{assigned}</span> : <Cap value={view.assignments[slot]} deck={deck} />
           : !icon && <span className="key-default" title={label}>{label}</span>}
       </button>
     );
@@ -133,6 +135,7 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
         </aside>
       ) : (
         <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
+                   cover={(() => { const c = coveredSlots(view.assignments, home).find((x) => `btn:${x.i}` === sel); return c && coverText(c, t); })()}
                  clockStyle={view.clockStyle ?? profile.clock_style}
                  onClockChange={clockStyle => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}

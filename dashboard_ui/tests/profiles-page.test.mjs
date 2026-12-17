@@ -68,6 +68,13 @@ async function setup(t) {
     homeKeys: () => cls("home-key"),
     deckKeys: () => cls("key"),
     saveButton: () => cls("action-bar")[0].findAll((n) => n.type === "button")[1],
+    dialog: () => all((p) => p.role === "dialog")[0],
+    // Save, accepting the "home keys will be hidden" question when a draft covers a home slot.
+    async save() {
+      await act(async () => { await cls("action-bar")[0].findAll((n) => n.type === "button")[1].props.onClick(); });
+      const d = all((p) => p.role === "dialog")[0];
+      if (d) await act(async () => { await d.findAll((n) => n.type === "button")[0].props.onClick(); await new Promise((r) => setTimeout(r, 5)); });
+    },
     discardButton: () => cls("action-bar")[0].findAll((n) => n.type === "button")[0],
   };
 }
@@ -102,7 +109,7 @@ test("feature previews protect all keys while hardware and explicit Home editing
   assert.equal(s.select("btn:0"), undefined);
   assert.equal(s.requests.filter(r => r.method === "PUT").length, 0);
   s.answers.push({ body: deckState() });
-  await s.click(s.saveButton());
+  await s.save();
   assert.deepEqual(s.requests.find(r => r.method === "PUT").body, {
     profile_id: "A", assignments: { "btn:0": "volume_up", "btn:1": "page:2" },
     global_assignments: { "phys:1": "volume_down", "knob:0:press": "up" },
@@ -156,7 +163,7 @@ test("wide clock choices follow the profile draft and never replace a key action
   assert.equal(radio(0).props.checked, true);
   await s.change(radio(3), "matrix");
   s.answers.push({ body: { ...deck, profiles: { ...deck.profiles, items: [profile("A", { clock_style: "matrix" })] } } });
-  await s.click(s.saveButton());
+  await s.save();
   assert.deepEqual(s.requests.find(r => r.method === "PUT").body,
     { profile_id: "A", clock_style: "matrix", global_assignments: {} });
   assert.equal(s.dirty(), false);
@@ -178,7 +185,7 @@ test("both tabs edit one draft and the PUT body carries only what changed", asyn
   assert.ok(fn.findAll((n) => n.type === "option" && n.props.value === "agents").some((o) => [o.props.children].flat().join("") === "Agents (retired)"));
   await s.change(fn, "home");
   s.answers.push({ body: deckState() });
-  await s.click(s.saveButton());
+  await s.save();
   const put = s.requests.find((r) => r.method === "PUT");
   assert.equal(put.url, "api/deck/assignments");
   assert.deepEqual(Object.keys(put.body).sort(), ["assignments", "global_assignments", "home_pages", "profile_id"]);
@@ -199,7 +206,7 @@ test("unchanged parts are omitted: a hardware-only edit sends only the changed g
   await s.click(s.cls("phys")[1]);
   await s.change(s.select("phys:1"), "volume_down");
   s.answers.push({ body: deckState() });
-  await s.click(s.saveButton());
+  await s.save();
   const put = s.requests.find((r) => r.method === "PUT");
   assert.deepEqual(put.body, { profile_id: "A", global_assignments: { "phys:1": "volume_down" } });
 });
@@ -208,7 +215,7 @@ test("a failed save keeps the draft and shows the server's field errors", async 
   const s = await setup(t);
   await s.change(s.select("btn:0"), "home");
   s.answers.push({ status: 422, body: { error: "invalid", errors: { "btn:0": "bad" } } });
-  await s.click(s.saveButton());
+  await s.save();
   assert.equal(s.dirty(), true);
   assert.equal(s.cls("errors").length, 1);
   await s.click(s.discardButton());
@@ -246,9 +253,76 @@ test("dragging one deck key onto another swaps actions and, on home, the shortcu
   await act(async () => { s.deckKeys()[1].props.onDragStart(ev); });
   await act(async () => { s.deckKeys()[3].props.onDrop(ev); });
   s.answers.push({ body: deckState() });
-  await s.click(s.saveButton());
+  await s.save();
   const put = s.requests.find((r) => r.method === "PUT");
   assert.deepEqual(put.body.assignments, { "btn:3": "page:2" });
   // The retired Agents slot stays in the saved layout until it is cleared.
   assert.deepEqual(put.body.home_pages[0].slice(0, 4), ["summary", "machines", "agents", "limits"]);
+});
+
+const text = (n) => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
+
+test("Page default clears a key's profile assignment; None saves a key that is off", async (t) => {
+  const s = await setup(t);
+  s.answers.push({ body: deckState() }, { body: deckState() });
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.deckKeys()[1]);
+  await s.change(s.select("btn:1"), "");
+  assert.equal(s.dirty(), true);
+  await s.save();
+  assert.deepEqual(s.requests.at(-1).body.assignments, {}, "page:2 is removed, not replaced with none");
+  await s.change(s.select("btn:1"), "none");
+  await s.save();
+  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "none" });
+});
+
+test("a profile key that would hide a home folder warns in the inspector and asks before saving", async (t) => {
+  const s = await setup(t);
+  s.answers.push({ body: deckState() });
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.deckKeys()[6]);
+  assert.equal(s.cls("cover-warning").length, 0, "nothing covers the folder yet");
+  await s.change(s.select("btn:6"), "none");
+  assert.match(text(s.one("cover-warning")), /Assigning key 7 hides the ‘Work’ folder/);
+  const before = s.requests.length;
+  await act(async () => { await s.saveButton().props.onClick(); });
+  assert.match(text(s.dialog()), /Existing functions will change.*Assigning key 7 hides the ‘Work’ folder/s);
+  const [saveAnyway, cancel] = s.dialog().findAll((n) => n.type === "button");
+  assert.equal(saveAnyway.children.join(""), "Save");
+  await act(async () => { cancel.props.onClick(); });
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.requests.length, before, "Cancel saves nothing");
+  assert.equal(s.dirty(), true, "and keeps the draft");
+  await act(async () => { await s.saveButton().props.onClick(); });
+  await act(async () => { await s.dialog().findAll((n) => n.type === "button")[0].props.onClick(); await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "page:2", "btn:6": "none" });
+});
+
+test("replacing an existing key function lists it before saving; a first assignment does not ask", async (t) => {
+  const s = await setup(t);
+  s.answers.push({ body: deckState() });
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.deckKeys()[1]);
+  await s.change(s.select("btn:1"), "page:3");
+  await act(async () => { await s.saveButton().props.onClick(); });
+  assert.match(text(s.dialog()), /Key 2: .* → /, "page:2 is replaced");
+  await act(async () => { s.dialog().findAll((n) => n.type === "button")[1].props.onClick(); });
+  await s.change(s.select("btn:1"), "page:2");
+  await s.click(s.deckKeys()[3]);
+  await s.change(s.select("btn:3"), "home");
+  assert.equal(s.cls("cover-warning").length, 1, "the inspector still warns that Machines is hidden");
+  await s.change(s.select("btn:3"), "");
+  await s.click(s.deckKeys()[8]);
+  await s.change(s.select("btn:8"), "home");
+  await act(async () => { await s.saveButton().props.onClick(); });
+  assert.equal(s.dialog(), undefined, "key 9 was empty on home and had no assignment");
+  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "page:2", "btn:8": "home" });
+});
+
+test("trashing a home folder says its contents go to the trash too", async (t) => {
+  const s = await setup(t);
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.ui.root.find((n) => n.type === "button" && n.props.className === "btn btn-sm btn-quiet btn-danger"));
+  await act(async () => { await s.saveButton().props.onClick(); });
+  assert.match(text(s.dialog()), /‘Work’ folder → trash\. Its 0 subfolders and 2 buttons go to the trash/);
 });
