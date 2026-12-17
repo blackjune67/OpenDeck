@@ -33,7 +33,7 @@ function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
   const why = entry.reason ? t(`migration.reason.${entry.reason}`) : "";
   if (!needsChoice(entry)) {
     return <li className={entry.case === "drop" ? "migration-entry is-dropped" : "migration-entry"}>
-      {t(`migration.case.${entry.case}`, { n, value: assigned, item, why })}
+      {t(`migration.case.${entry.case === "drop" && !entry.item ? "drop_empty" : entry.case}`, { n, value: assigned, item, why })}
     </li>;
   }
   const c = choices[entry.key] || {};

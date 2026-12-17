@@ -216,6 +216,7 @@ test("a trashed profile's dead reference is shown as removed and does not block 
   assert.equal(dropped.length, 1);
   assert.match(text(dropped[0]), /removed .*profile that no longer exists|removed \(/);
   assert.match(text(dropped[0]), /backup/);
+  assert.match(text(dropped[0]), /keeps Summary/);
 });
 
 test("format 2: keys an older version wrote back are offered to move again, without 'once' wording", async (t) => {

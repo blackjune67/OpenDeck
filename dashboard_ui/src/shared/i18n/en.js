@@ -334,6 +334,7 @@ export const MESSAGES = {
   "migration.reason.unknown_value": "unknown value",
   "migration.reason.invalid_page": "no such screen",
   "migration.case.drop": "Key {n}: {value} — cannot be moved, so it is removed ({why}). The slot keeps {item}; the removed value stays in the backup file.",
+  "migration.case.drop_empty": "Key {n}: {value} — cannot be moved, so it is removed ({why}). The slot stays empty; the removed value stays in the backup file.",
   "migration.bannerLeftover": "An older version of OpenDeck saved actions on keys 1–10 again. The deck does not use them. Move them into the home layout, or review them.",
   "migration.introLeftover": "Only the key 1–10 actions an older version saved again move into the same slot of home page 1. What is already in the home layout stays.",
   "migration.backupLeftover": "Before moving, the current config file is copied as is into a ‘.backups’ folder next to it.",

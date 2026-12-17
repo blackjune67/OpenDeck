@@ -329,6 +329,7 @@ export const MESSAGES = {
   "migration.held": "{n}번: {value} — 옮길 수 없어요 ({why}).",
   "migration.heldHint": "옮길 수 없는 지정이 있어 적용할 수 없어요. 그 프로필에서 해당 키를 바꾸거나 지운 뒤 다시 열어 주세요.",
   "migration.case.drop": "{n}번: {value} — 옮길 수 없어서 지워요({why}). 이 칸에는 {item}이(가) 그대로 남고, 지운 값은 백업 파일에 남아요.",
+  "migration.case.drop_empty": "{n}번: {value} — 옮길 수 없어서 지워요({why}). 이 칸은 빈칸으로 남고, 지운 값은 백업 파일에 남아요.",
   "migration.bannerLeftover": "이전 버전의 OpenDeck이 키 1–10에 동작을 다시 저장했어요. 기기는 이 동작을 쓰지 않아요. 홈 배치로 옮기거나 확인해 주세요.",
   "migration.introLeftover": "이전 버전이 다시 저장한 키 1–10의 동작만 홈 1페이지의 그 칸으로 옮겨요. 이미 홈 배치에 있는 것은 그대로예요.",
   "migration.backupLeftover": "옮기기 전에 지금 설정 파일을 그 옆의 ‘.backups’ 폴더에 그대로 복사해 둬요.",
