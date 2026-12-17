@@ -1441,3 +1441,36 @@ fn layout_format_2_actions_inside_folders_render_and_run_like_on_home() {
         "an action stays in the folder"
     );
 }
+
+#[test]
+fn layout_format_2_ignores_keys_1_to_10_an_older_version_wrote_back() {
+    let blank = json!(vec![""; 10]);
+    let mut home = blank.clone();
+    home[0] = json!("summary");
+    home[1] = json!("volume_up");
+    let cfg = |assignments: Value| {
+        json!({"layout_format":2,"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[home.clone()],"assignments":assignments}
+        ]}})
+    };
+    let clean = App::new(cfg(json!({})));
+    let mut stale = App::new(cfg(
+        json!({"btn:0":"volume_down","btn:1":"none","btn:2":"page:4"}),
+    ));
+    // Drawn as the layout alone.
+    assert_eq!(render(&stale, 1700000000), render(&clean, 1700000000));
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    // Pressed as the layout: slot 2 runs its own action, slot 3 is empty, slot 1 opens Summary.
+    assert!(matches!(
+        tap(&mut stale, 1).as_slice(),
+        [Intent::System(controls::Job::Volume(1))]
+    ));
+    assert!(tap(&mut stale, 2).is_empty());
+    assert_eq!(stale.nav.page, Page::Home);
+    tap(&mut stale, 0);
+    assert_eq!(stale.nav.page, Page::Summary);
+}

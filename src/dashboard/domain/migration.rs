@@ -27,10 +27,11 @@ pub enum Case {
     Both,
     /// A value that cannot be moved as it is. The user fixes it first; nothing is applied.
     Hold(&'static str),
-    /// A value in a trashed profile that cannot be moved as it is (a profile that no longer
-    /// exists, a screen that does not): the move removes it, shown in the preview, and the
-    /// slot keeps what it holds. The backup keeps the value. A trashed profile cannot be
-    /// fixed without a restore, so it does not hold up the move.
+    /// A value that cannot be moved as it is, where the user has no way to fix it first: in a
+    /// trashed profile (no edits without a restore), or a key an older OpenDeck wrote back
+    /// into a format-2 config (hidden from every editor, unused by the deck). The move
+    /// removes it, shown in the preview; the slot keeps what it holds and the backup keeps
+    /// the value.
     Drop(&'static str),
 }
 
@@ -83,6 +84,9 @@ fn hold_reason(cfg: &Value, value: &Value, rules: &Rules) -> Option<&'static str
 /// Every covered slot of every profile, active and trashed, in profile then slot order. In
 /// format 2 these are only keys an older OpenDeck wrote back (see [`super::format::leftovers`]).
 pub fn entries(cfg: &Value, rules: &Rules) -> Vec<Entry> {
+    if format(cfg) > FORMAT {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for bucket in ["items", "trash"] {
         for p in list(&cfg["profiles"][bucket]) {
@@ -95,7 +99,7 @@ pub fn entries(cfg: &Value, rules: &Rules) -> Vec<Entry> {
                     .then(|| hold_reason(cfg, assigned, rules))
                     .flatten()
                 {
-                    if bucket == "trash" {
+                    if bucket == "trash" || is_current(cfg) {
                         Case::Drop(reason)
                     } else {
                         Case::Hold(reason)
@@ -291,6 +295,13 @@ pub fn apply(
     extra: bool,
     rules: &Rules,
 ) -> Result<Value, DomainError> {
+    if format(cfg) > FORMAT {
+        return Err(DomainError::rule(
+            Kind::Conflict,
+            "format_newer",
+            "this config comes from a newer OpenDeck; it is read only here",
+        ));
+    }
     if is_current(cfg) && super::format::leftovers(cfg) == 0 {
         return Err(DomainError::rule(
             Kind::Conflict,
@@ -756,6 +767,35 @@ mod tests {
         assert_eq!(a["home_pages"][0][6], "volume_down");
         assert_eq!(a["assignments"], json!({"btn:10": "volume_up"}));
         assert_eq!(crate::dashboard::domain::format::leftovers(&next), 0);
+        // Written back over an item the deck shows now: keeping the item moves the value away.
+        let mut over = cfg.clone();
+        over["profiles"]["items"][0]["assignments"]["btn:0"] = json!("profile:B");
+        assert_eq!(cases(&over)[0], ("items:A:0".into(), Case::Both));
+        let keep = resolve(&[("items:A:0", json!({"keep":"item","to":{"page":0,"slot":8}}))]);
+        let next = apply(&over, &basis(&over, false), &keep, false, &RULES).unwrap();
+        let a = &next["profiles"]["items"][0];
+        assert_eq!(a["home_pages"][0][0], "summary");
+        assert_eq!(a["home_pages"][0][8], "profile:B");
+        // A written-back value that cannot move is removed, shown, not held: nothing can fix it.
+        let mut bad = cfg.clone();
+        bad["profiles"]["items"][0]["assignments"]["btn:5"] = json!("page:3");
+        assert_eq!(
+            cases(&bad),
+            vec![
+                ("items:A:4".into(), Case::Move),
+                ("items:A:5".into(), Case::Drop("invalid_page")),
+            ]
+        );
+        let next = apply(&bad, &basis(&bad, false), &Map::new(), false, &RULES).unwrap();
+        assert_eq!(next["profiles"]["items"][0]["home_pages"][0][5], "stocks");
+        assert_eq!(crate::dashboard::domain::format::leftovers(&next), 0);
+        // A newer format is not touched.
+        let mut newer = bad.clone();
+        newer["layout_format"] = json!(3);
+        assert!(entries(&newer, &RULES).is_empty());
+        assert_eq!(crate::dashboard::domain::format::leftovers(&newer), 0);
+        let err = apply(&newer, &basis(&newer, false), &Map::new(), false, &RULES).unwrap_err();
+        assert!(format!("{err:?}").contains("format_newer"));
     }
 
     fn resolve(pairs: &[(&str, Value)]) -> Map<String, Value> {

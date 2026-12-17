@@ -27,7 +27,8 @@ pub fn is_top_key(key: &str) -> bool {
 /// Keys 1–10 left in profile keys of a format-2 config, active and trashed profiles: an
 /// older OpenDeck can write them back. The deck ignores them; they wait for the move.
 pub fn leftovers(cfg: &Value) -> usize {
-    if !is_current(cfg) {
+    // Only this build's format: a newer one is read only and its keys are its own.
+    if format(cfg) != FORMAT {
         return 0;
     }
     ["items", "trash"]
