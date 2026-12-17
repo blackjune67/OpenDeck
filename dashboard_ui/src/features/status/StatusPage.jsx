@@ -52,6 +52,7 @@ export default function StatusPage() {
   return (
     <>
       {head}
+      <div className="status-layout">
       <section className="overview" aria-label={t("status.figures")}>
         <div className={`card hero${on ? " is-on" : ""}`}>
           <div className="hero-top">
@@ -105,6 +106,7 @@ export default function StatusPage() {
           <Icon name="arrowRight" className="shortcut-arrow" />
         </Link>
       </section>
+      </div>
     </>
   );
 }

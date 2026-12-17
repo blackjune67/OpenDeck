@@ -18,7 +18,7 @@
 .field-label {
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .field-hint {
@@ -50,11 +50,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 650;
+  font-weight: 590;
 }
 
 .quick-title .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .quick-desc {
@@ -73,9 +73,9 @@
   padding: 0 16px;
   background: var(--card-2);
   border: 1px solid var(--hair-strong);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 510;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease);
 }
@@ -86,8 +86,8 @@
 
 .chip-btn[aria-pressed=true] {
   background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--indicator);
+  color: var(--accent-text);
 }
 
 .quick-note {
@@ -113,7 +113,7 @@
 .setup-label {
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .setup-items {
@@ -131,7 +131,7 @@
   gap: 4px;
   padding: 3px 10px;
   background: var(--raised);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: 13px;
 }
 
@@ -142,7 +142,7 @@
 
 .setup-items li.is-app {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   padding-right: 4px;
 }
 
@@ -159,7 +159,7 @@
   padding: 0;
   background: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: inherit;
 }
 
@@ -219,9 +219,9 @@
   background: none;
   border: 0;
   border-radius: var(--r-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .transfer-crumb:hover {
@@ -253,7 +253,7 @@
   color: var(--text-2);
   font-family: var(--mono);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 590;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease);
 }
@@ -264,9 +264,9 @@
 }
 
 .transfer-page[aria-current] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
 }
 
 .transfer-page.is-add {
@@ -307,7 +307,7 @@
   overflow: hidden;
   background: linear-gradient(180deg, var(--key-face), var(--key-face-2));
   border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   color: #e3e8f0;
   text-align: center;
   transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease),
@@ -349,7 +349,7 @@
   width: 38px;
   height: 38px;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: var(--r-btn);
 }
 
 .home-key-label {
@@ -357,7 +357,7 @@
   max-width: 100%;
   overflow: hidden;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
   line-height: 1.3;
   overflow-wrap: anywhere;
   -webkit-line-clamp: 2;
@@ -366,11 +366,11 @@
 
 .home-key-flag {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-btn);
   background: rgba(255, 255, 255, 0.08);
   color: #a9b3c4;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 590;
   white-space: nowrap;
 }
 
@@ -390,7 +390,7 @@
 }
 
 .home-key.is-empty .home-key-label {
-  font-weight: 500;
+  font-weight: 510;
 }
 
 .home-key.is-reserved {
@@ -399,15 +399,15 @@
 }
 
 .home-key.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+  border-color: var(--indicator);
+  box-shadow: none;
 }
 
 .home-key.is-drop-target,
 .transfer-page.is-drop-target,
 .transfer-crumb.is-drop-target,
 .transfer-up.is-drop-target {
-  outline: 2px dashed var(--accent);
+  outline: 1px dashed var(--indicator);
   outline-offset: 2px;
   background-color: var(--accent-soft);
 }
@@ -436,7 +436,7 @@
 /* inspector for the selected home slot */
 .home-inspector {
   position: sticky;
-  top: 24px;
+  top: calc(var(--topbar) + 16px);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -525,7 +525,7 @@
 
 .color-swatch:focus-within,
 .file-btn:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -543,8 +543,8 @@
 }
 
 .app-picker-anchor > .btn.is-open {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--indicator);
+  box-shadow: none;
 }
 
 /* The list opens directly under its button (a native select popup can't be placed). */
@@ -603,13 +603,13 @@
 
 .app-menu-item.is-active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .app-menu-name {
   overflow: hidden;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 510;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -697,7 +697,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .bin-row .field-hint {
@@ -742,7 +742,7 @@
   .home-key {
     padding: 18px 2px 4px;
     gap: 2px;
-    border-radius: 8px;
+    border-radius: var(--r-btn);
   }
 
   .home-key-face {

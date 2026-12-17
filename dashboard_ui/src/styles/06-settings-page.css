@@ -14,8 +14,8 @@
 }
 
 .search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text-2);
+  box-shadow: none;
 }
 
 .search input {
@@ -30,11 +30,12 @@
 .dot-count {
   min-width: 20px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--warn-soft);
-  color: var(--warn);
+  border-radius: var(--r-pill);
+  background: var(--fill-4);
+  color: var(--text);
+  font-family: var(--mono);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 590;
   text-align: center;
 }
 
@@ -61,7 +62,7 @@
 }
 
 .group .card-title .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .group-desc {
@@ -131,7 +132,7 @@
 .usage-details dd {
   margin: 3px 0 0;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 510;
   font-variant-numeric: tabular-nums;
 }
 
@@ -205,7 +206,7 @@
 }
 
 .row-name {
-  font-weight: 550;
+  font-weight: 510;
 }
 
 .row-path {
@@ -325,16 +326,16 @@
 }
 
 .row-jump:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .changed-mark {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--warn);
+  color: var(--text-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .row .row-help {
@@ -357,7 +358,7 @@
 }
 
 .row.is-changed {
-  box-shadow: inset 3px 0 0 var(--warn);
+  box-shadow: inset 2px 0 0 var(--indicator);
   margin-left: -20px;
   padding-left: 17px;
 }
@@ -398,22 +399,24 @@
 
 .segmented {
   display: inline-flex;
-  padding: 3px;
+  padding: 2px;
   gap: 2px;
-  border: 1px solid var(--hair-strong);
-  border-radius: var(--r);
-  background: var(--card-2);
+  border: 1px solid var(--fill-4);
+  border-radius: var(--r-btn);
+  background: var(--fill-1);
 }
 
 .segmented button {
   flex: 1;
   min-width: 52px;
-  min-height: 32px;
+  min-height: 30px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 4px;
   background: transparent;
-  color: var(--text-2);
-  font-weight: 600;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 510;
 }
 
 .segmented button:hover:not(:disabled) {
@@ -421,14 +424,12 @@
 }
 
 .segmented button.is-selected {
-  background: var(--card);
-  color: var(--accent);
-  box-shadow: var(--shadow);
-  outline: 1px solid var(--accent-ring);
+  background: var(--raised-2);
+  color: var(--text);
 }
 
 .segmented button:focus-visible {
-  outline: 2px solid var(--accent-ring);
+  outline: 2px solid var(--focus);
 }
 
 /* percent slider */
@@ -441,14 +442,14 @@
 
 .percent input[type=range] {
   flex: 1;
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
 }
 
 .percent-value {
   min-width: 44px;
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 590;
   text-align: right;
 }
 
@@ -476,8 +477,8 @@
 }
 
 .chip-list:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text-2);
+  box-shadow: none;
 }
 
 .chips.is-disabled .chip-list {
@@ -490,7 +491,7 @@
   gap: 4px;
   min-height: 28px;
   padding: 0 4px 0 10px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--raised);
   color: var(--text);
   font-size: 13px;
@@ -577,7 +578,7 @@
   border: 0;
   background: none;
   color: var(--text-2);
-  font-weight: 600;
+  font-weight: 590;
   text-align: left;
 }
 
@@ -621,12 +622,12 @@
 }
 
 .notice.is-info {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: color-mix(in srgb, var(--indicator) 35%, transparent);
   background: var(--accent-soft);
 }
 
 .notice.is-info .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .notice-actions {
@@ -652,4 +653,50 @@
 
 .empty-state .btn {
   margin-left: auto;
+}
+
+/* Wide screens: setting tabs become a sticky list on the left, as in the design (A안). */
+@media (min-width: 981px) {
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+
+  .settings-layout .settings-tabs {
+    position: sticky;
+    top: calc(var(--topbar) + 24px);
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    overflow: visible;
+    border-bottom: 0;
+  }
+
+  .settings-layout .settings-tabs .view-tab {
+    min-height: 34px;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r-btn);
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .settings-layout .settings-tabs .view-tab:hover {
+    background: var(--fill-2);
+    color: var(--text);
+  }
+
+  .settings-layout .settings-tabs .view-tab.is-selected {
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--hair), inset 2px 0 0 var(--indicator);
+  }
+
+  .settings-layout .settings-tabs .dot-count {
+    margin-left: auto;
+  }
 }

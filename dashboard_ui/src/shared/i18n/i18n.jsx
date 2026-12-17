@@ -85,7 +85,7 @@ export const useT = () => React.useContext(LangContext).t;
 export function LangSwitch() {
   const { lang, setLang, t } = useLang();
   return (
-    <div className="lang-switch" role="group" aria-label={t("nav.language")}>
+    <div className="seg lang-switch" role="group" aria-label={t("nav.language")}>
       {LANGS.map((l) => (
         <button key={l.id} type="button" lang={l.id} aria-pressed={lang === l.id}
                 className={lang === l.id ? "is-selected" : ""} onClick={() => setLang(l.id)}>

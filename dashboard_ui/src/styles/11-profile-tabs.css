@@ -8,7 +8,7 @@
   display: flex;
   gap: 4px;
   margin-bottom: 8px;
-  border-bottom: 1px solid var(--hair-strong);
+  border-bottom: 1px solid var(--hair);
 }
 
 .view-tab {
@@ -20,10 +20,10 @@
   margin-bottom: -1px;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--text-2);
-  font-size: 14.5px;
-  font-weight: 600;
+  border-bottom: 1px solid transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 510;
   transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 
@@ -32,8 +32,8 @@
 }
 
 .view-tab.is-selected {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: var(--text);
+  border-bottom-color: var(--text);
 }
 
 .view-desc {

@@ -20,7 +20,7 @@
   padding: 22px;
   background: var(--card);
   border: 1px solid var(--hair-strong);
-  border-radius: var(--r-xl);
+  border-radius: var(--r-card);
   box-shadow: var(--shadow-lg);
   animation: toast-in var(--t) var(--ease);
 }
@@ -31,7 +31,7 @@
 
 .dialog h3 {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 590;
 }
 
 .dialog p {

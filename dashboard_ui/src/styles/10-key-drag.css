@@ -14,9 +14,9 @@
 }
 
 .key.is-drop-target {
-  border-color: var(--accent);
+  border-color: var(--text-2);
   border-style: dashed;
-  box-shadow: 0 0 0 3px var(--accent-ring);
+  box-shadow: none;
   transform: scale(1.03);
 }
 
@@ -45,7 +45,7 @@
   gap: 6px;
   color: var(--text-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .slot-list {
@@ -67,10 +67,10 @@
   height: 40px;
   padding: 0 4px;
   border: 1px solid var(--hair-strong);
-  border-radius: 8px;
+  border-radius: var(--r-btn);
   background: var(--card-2);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 590;
   text-align: center;
 }
 

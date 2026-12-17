@@ -1,184 +1,181 @@
-/* ---------- shell ---------- */
+/* ---------- shell: fixed top bar + centered content ---------- */
 
 .shell {
-  display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   min-height: 100vh;
 }
 
-.sidebar {
+.topbar {
   position: sticky;
   top: 0;
+  z-index: 30;
   display: flex;
-  flex-direction: column;
-  gap: 24px;
-  height: 100vh;
-  padding: 20px 14px;
-  background: var(--bg-side);
-  border-right: 1px solid var(--hair);
+  align-items: center;
+  gap: 28px;
+  height: var(--topbar);
+  padding: 0 32px;
+  background: var(--glass);
+  border-bottom: 1px solid var(--hair);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 .brand {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 12px;
-  padding: 4px 8px;
+  gap: 10px;
 }
 
 .brand-mark {
   display: grid;
-  grid-template-columns: repeat(3, 6px);
-  gap: 3px;
-  padding: 8px;
-  background: linear-gradient(145deg, var(--raised-2), var(--raised));
-  border: 1px solid var(--hair-strong);
-  border-radius: 10px;
+  grid-template-columns: repeat(3, 4px);
+  gap: 2px;
+  padding: 5px;
+  background: var(--raised);
+  border-radius: var(--r-btn);
+  box-shadow: inset 0 0 0 1px var(--hair);
 }
 
 .brand-mark span {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--muted);
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--faint);
 }
 
 .brand-mark span:nth-child(2) {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent-ring);
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
+  background: var(--lime);
+  box-shadow: 0 0 0 0.5px var(--lime-edge);
 }
 
 .brand-name {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.brand-tag {
-  font-size: 12px;
-  color: var(--muted);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 590;
+  letter-spacing: -0.02em;
 }
 
 .nav {
   display: flex;
-  flex-direction: column;
   gap: 2px;
 }
 
 .nav a {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
+  height: 32px;
   padding: 0 12px;
-  border-radius: var(--r);
-  color: var(--text-2);
-  font-weight: 500;
+  border-radius: var(--r-btn);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 510;
+  white-space: nowrap;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 
 .nav a:hover {
-  background: var(--raised);
-  color: var(--text);
+  background: var(--fill-2);
+  color: var(--text-2);
 }
 
 .nav a.is-active {
-  background: var(--accent-soft);
   color: var(--text);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.nav a.is-active .icon {
-  color: var(--accent);
+/* active tab: a 1px line just above the bar's bottom border (inside it, so the narrow
+   layout's horizontal scrolling does not clip it) */
+.nav a.is-active::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: calc((var(--topbar) - 32px) / -2 + 1px);
+  left: 12px;
+  height: 1px;
+  background: var(--indicator);
 }
 
-.sidebar-foot {
+.topbar-right {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: auto;
-}
-
-.device-card {
-  display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  padding: 12px;
-  background: var(--card);
-  border: 1px solid var(--hair);
-  border-radius: var(--r-lg);
+  margin-left: auto;
 }
 
-.device-card.is-on {
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-.device-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.3;
+.device-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--fill-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 510;
+  white-space: nowrap;
 }
 
 .device-model {
-  font-weight: 600;
+  overflow: hidden;
+  color: var(--text);
   font-family: var(--mono);
+  text-overflow: ellipsis;
+}
+
+.device-pill .device-model + .device-state::before {
+  content: "· ";
+  color: var(--faint);
 }
 
 .device-state {
-  font-size: 12px;
   color: var(--muted);
 }
 
 .lamp {
   display: inline-block;
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--muted);
-  opacity: 0.6;
+  background: var(--faint);
 }
 
 .lamp.is-on {
-  background: var(--accent);
-  opacity: 1;
-  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 10px var(--accent-ring);
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
 }
 
-.lang-switch {
-  display: flex;
-  padding: 3px;
-  background: var(--card);
-  border: 1px solid var(--hair);
-  border-radius: var(--r);
+/* segmented control: theme and language */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--fill-1);
+  border-radius: var(--r-btn);
+  box-shadow: inset 0 0 0 1px var(--fill-4);
+  font-size: 12px;
 }
 
-.lang-switch button {
-  flex: 1;
-  min-height: 30px;
+.seg button {
+  min-height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  white-space: nowrap;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 
-.lang-switch button:hover {
+.seg button:hover {
   color: var(--text);
 }
 
-.lang-switch button.is-selected {
+.seg button.is-selected {
   background: var(--raised-2);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 510;
 }
 
 .content {
@@ -186,7 +183,7 @@
 }
 
 .content-inner {
-  max-width: 1240px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 32px 40px 120px;
+  padding: 32px 32px 120px;
 }
