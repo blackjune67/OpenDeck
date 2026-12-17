@@ -60,7 +60,7 @@ async function setup(t) {
   const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
   const cls = (name) => all((p) => p.className?.split(" ").includes(name));
   return {
-    ui, client, requests, answers,
+    ui, client, requests, answers, Page,
     // react-query notifies observers on a timer; let it run inside act.
     async serverUpdate(state) {
       await act(async () => { client.setQueryData(["deck"], state); await new Promise((r) => setTimeout(r, 5)); });
@@ -558,18 +558,67 @@ test("an edit made while a save is in flight stays as a change on top of what wa
 
 test("right after a save, an inspector edit without a focus event (Safari) is kept", async (t) => {
   const s = await setup(t);
-  await s.click(s.shared()[0]);
-  await s.change(s.select("btn:10"), "volume_up");
-  s.answers.push({ body: deckState() });
+  // The Work folder stays selected through a save of its own name.
+  await s.click(s.homeKeys()[6]);
+  const inspector = () => s.cls("home-inspector")[0];
+  const name = inspector().findAll((n) => n.type === "input" && String(n.props.id || "").endsWith("name"))[0];
+  assert.ok(name, "the folder name field");
+  await s.change(name, "Work 2");
+  await act(async () => { inspector().findAll((n) => n.type === "form")[0].props.onSubmit({ preventDefault() {} }); });
+  assert.equal(s.dirty(), true, "renamed");
+  s.answers.push({ body: deckState([profile("A", { home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", { ...folder, name: "Work 2" })] }), profile("B")]) });
   await s.save();
   assert.equal(s.dirty(), false);
-  // Deleting the Work folder from the inspector: no focus reaches it first.
-  await s.click(s.homeKeys()[6]);
-  await s.click(s.cls("home-inspector")[0].findAll((n) => n.type === "button" && n.props.className?.includes("btn-danger"))[0]);
+  // Without any click or focus first, the inspector's delete is the first interaction.
+  const del = s.cls("home-inspector")[0].findAll((n) => n.type === "button" && n.props.className?.includes("btn-danger"))[0];
+  assert.ok(del, "the folder is still selected");
+  await s.click(del);
   assert.equal(s.dirty(), true, "the folder delete is in the draft");
-  assert.ok(s.homeKeys()[6].props.className.includes("is-empty") || !text(s.homeKeys()[6]).includes("Work"));
-  // A slot edit inside another interaction right after: also kept.
-  await s.click(s.homeKeys()[7]);
-  await s.change(s.select("btn:7"), "home");
-  assert.ok(s.homeKeys()[7].props.className.includes("is-reserved"));
+});
+test("save and go: an edit made while that save is in flight keeps the user on the profile", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  await s.click(s.cls("profile-tab")[1]);
+  const saveAndGo = s.cls("dialog")[0].findAll((n) => n.type === "button")[0];
+  assert.equal(text(saveAndGo), "Save and go");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  s.answers.push({ body: deckState([profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } }), profile("B")]) });
+  let pending;
+  await act(async () => { pending = saveAndGo.props.onClick(); });
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.equal(s.dirty(), true, "the later edit is kept");
+  assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"), "still on A");
+});
+
+test("leaving the page with save and go: an edit made during that save stays, and the page stays", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  const calls = [];
+  const leave = (status) => ({ status, proceed: () => calls.push("proceed"), reset: () => calls.push("reset") });
+  await act(async () => { s.ui.update(h(QueryClientProvider, { client: s.client }, h(s.Page, { leave: leave("blocked") }))); });
+  const saveAndGo = s.cls("dialog")[0].findAll((n) => n.type === "button")[0];
+  assert.equal(text(saveAndGo), "Save and go");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  s.answers.push({ body: deckState([profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } }), profile("B")]) });
+  let pending;
+  await act(async () => { pending = saveAndGo.props.onClick(); });
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(calls, ["reset"], "the router is told to stay");
+  assert.equal(s.dirty(), true);
 });

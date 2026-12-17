@@ -140,7 +140,8 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
         rebase(stored, state.profiles.base_tokens?.[editId] ?? null, later);
         setErrors({});
         toast(t("profiles.savedMore"));
-        return true;
+        // Not done: "save and go" stays here, so the later edit is not dropped by leaving.
+        return false;
       }
       end();
       setEditor(after ?? backToDeck());
