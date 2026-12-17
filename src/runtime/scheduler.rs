@@ -93,7 +93,7 @@ impl Redraw {
 
     /// Follow wall time, skipping missed frames after sleep or slow writes.
     pub(super) fn clock_due(&mut self, wall: chrono::DateTime<chrono::Utc>) -> bool {
-        let frame = wall.timestamp_millis() * crate::presentation::clock::FPS / 1000;
+        let frame = wall.timestamp_millis() * crate::presentation::clock::DEVICE_FPS / 1000;
         self.clock_frame.replace(frame) != Some(frame)
     }
 }
@@ -170,10 +170,10 @@ mod tests {
         let mut redraw = Redraw::new();
         let at = |ms| chrono::DateTime::from_timestamp_millis(ms).unwrap();
         assert!(redraw.clock_due(at(0)));
-        assert!(!redraw.clock_due(at(333)));
-        assert!(redraw.clock_due(at(334)));
-        assert!(!redraw.clock_due(at(666)));
-        assert!(redraw.clock_due(at(667)));
+        assert!(!redraw.clock_due(at(66)));
+        assert!(redraw.clock_due(at(67)));
+        assert!(!redraw.clock_due(at(133)));
+        assert!(redraw.clock_due(at(134)));
         assert!(redraw.clock_due(at(60000)));
         assert!(!redraw.clock_due(at(60001)));
         assert!(redraw.clock_due(at(1000)));

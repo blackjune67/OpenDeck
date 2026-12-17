@@ -188,7 +188,11 @@ impl Runtime {
             output.animate_clock(app, wall);
         }
         match output.poll(Instant::now()) {
-            Ok(Some(screen::Sent { frame, icons })) => {
+            Ok(Some(screen::Sent {
+                frame,
+                mut icons,
+                preview,
+            })) => {
                 if debug(&app.cfg) {
                     eprintln!(
                         "screen t={}ms page={} keys={} sent",
@@ -197,9 +201,13 @@ impl Runtime {
                         icons.len()
                     );
                 }
+                if let Some(still) = preview {
+                    icons.insert(13, still);
+                }
                 self.dashboard
                     .screen
                     .publish(frame.page, frame.en, &frame.original, icons);
+                self.dashboard.live.screen_changed();
                 None
             }
             Ok(None) => None,

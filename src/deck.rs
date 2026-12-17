@@ -363,7 +363,7 @@ impl Renderer {
         png(self.wide_image(wide))
     }
 
-    pub(crate) fn wide_image(&self, wide: &Wide) -> RgbImage {
+    fn wide_image(&self, wide: &Wide) -> RgbImage {
         let mut img = RgbImage::from_pixel(458, 196, color("#0d0e14"));
         for shape in &wide.1 {
             shape.draw(&mut img);
@@ -404,16 +404,25 @@ impl Renderer {
 pub type Icons = BTreeMap<u8, Vec<u8>>;
 
 pub fn bundle_icons(rendered: &Icons) -> Result<Vec<u8>> {
+    bundle_entries(rendered.iter().map(|(&slot, data)| (slot, data.as_slice())))
+}
+
+/// Firmware command 0x000d takes the same ZIP format with only the changed slot.
+pub fn bundle_wide(png: &[u8]) -> Result<Vec<u8>> {
+    bundle_entries([(13, png)])
+}
+
+fn bundle_entries<'a>(entries: impl IntoIterator<Item = (u8, &'a [u8])>) -> Result<Vec<u8>> {
     let mut manifest = BTreeMap::new();
     let mut icons = BTreeMap::new();
-    for (&idx, icon) in rendered {
+    for (idx, icon) in entries {
         let name = icon_name(icon);
         let mut entry = json!({"State":0,"ViewParam":[{"Icon":name,"Text":""}]});
         if idx == 13 {
             entry["SmallViewMode"] = json!(2);
         }
         manifest.insert(format!("{}_{}", idx % 5, idx / 5), entry);
-        icons.insert(name, icon.as_slice());
+        icons.insert(name, icon);
     }
     bundle(&manifest, &icons)
 }
@@ -671,6 +680,30 @@ mod tests {
                 action: 3
             })
         );
+    }
+    #[test]
+    fn clock_packet_is_a_single_wide_slot_with_the_original_png() {
+        let renderer = Renderer::new().unwrap();
+        let app = crate::app::App::new(json!({"ui_lang":"ko"}));
+        let (tiles, wide) = crate::presentation::render(&app, 1_800_000_000);
+        let icons = renderer.icons(&tiles, &wide).unwrap();
+        let full = bundle_icons(&icons).unwrap();
+        let partial = bundle_wide(&icons[&13]).unwrap();
+        eprintln!("home: {} bytes, clock: {} bytes", full.len(), partial.len());
+        assert!(partial.len() < full.len());
+        assert!(partial
+            .iter()
+            .skip(1016)
+            .step_by(1024)
+            .all(|b| !matches!(b, 0 | 124)));
+        let mut zip = zip::ZipArchive::new(Cursor::new(partial)).unwrap();
+        let layout: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(layout.as_object().unwrap().len(), 1);
+        assert_eq!(layout["3_2"]["SmallViewMode"], 2);
+        let icon = layout["3_2"]["ViewParam"][0]["Icon"].as_str().unwrap();
+        let mut png = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(icon).unwrap(), &mut png).unwrap();
+        assert!(png == icons[&13]);
     }
     #[test]
     fn firmware_safe_zip_has_button_and_wide_png() {

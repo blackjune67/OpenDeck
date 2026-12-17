@@ -728,7 +728,6 @@ dependencies = [
  "libc",
  "libloading",
  "percent-encoding",
- "png",
  "proc-macro2",
  "regex",
  "serde",

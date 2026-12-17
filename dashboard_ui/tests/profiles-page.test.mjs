@@ -74,6 +74,10 @@ test("wide clock choices follow the profile draft and never replace a key action
   await s.click(s.deckKeys()[13]);
   const radio = i => s.cls("clock-choice")[i].findByType("input");
   assert.equal(s.cls("clock-choice").length, 6);
+  for (const choice of s.cls("clock-choice")) {
+    assert.match(choice.findByType("img").props.src, /^api\/clocks\/en\/\w+\.png$/);
+    assert.equal(choice.findAllByType("source").length, 0);
+  }
   assert.equal(radio(0).props.checked, true);
   await s.change(radio(1), "dial");
   assert.equal(s.dirty(), true);

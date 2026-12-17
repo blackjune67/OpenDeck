@@ -169,16 +169,7 @@ fn clock_faces_are_validated_per_profile_and_previewed_without_hardware() {
         assert!(images.insert(png));
     }
     request(port, "GET", "/api/clocks/en/dial.png", None, 200);
-    let animated = request(port, "GET", "/api/clocks/en/flip.apng", None, 200);
-    assert_eq!(animated.header("Content-Type"), Some("image/apng"));
-    let mut png = Vec::new();
-    animated.into_reader().read_to_end(&mut png).unwrap();
-    let reader = png::Decoder::new(std::io::Cursor::new(png))
-        .read_info()
-        .unwrap();
-    let animation = reader.info().animation_control.unwrap();
-    assert_eq!((animation.num_frames, animation.num_plays), (18, 0));
-    request(port, "GET", "/api/clocks/ko/unknown.apng", None, 404);
+    request(port, "GET", "/api/clocks/en/flip.apng", None, 404);
     request(port, "GET", "/api/clocks/ko/unknown.png", None, 404);
     let path = "/api/deck/assignments";
     let before = deck.disk();
@@ -854,6 +845,18 @@ fn sse_frames_follow_live_changes_saves_and_keepalives() {
         frame(&mut stream),
         json!({"seq":seq+4,"live":model["live"]})
     );
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"clock_style":"flip"}),
+        200,
+    );
+    let mut event = String::new();
+    for _ in 0..3 {
+        stream.read_line(&mut event).unwrap();
+    }
+    assert_eq!(event, "event: assignments\ndata: {}\n\n");
     api(
         port,
         "POST",

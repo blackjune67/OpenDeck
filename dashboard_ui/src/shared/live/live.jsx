@@ -12,10 +12,14 @@ export function LiveProvider({ children }) {
   const [state, setState] = React.useState({ live: null, connected: false });
   React.useEffect(() => {
     const es = new EventSource("api/events");
+    const refreshDeck = () => qc.invalidateQueries({ queryKey: DECK_KEY });
+    const refreshScreen = () => qc.invalidateQueries({ queryKey: SCREEN_KEY });
+    es.addEventListener("assignments", refreshDeck);
+    es.addEventListener("screen", refreshScreen);
     es.addEventListener("state", (e) => {
       setState({ live: JSON.parse(e.data).live, connected: true });
-      qc.invalidateQueries({ queryKey: DECK_KEY });
-      qc.invalidateQueries({ queryKey: SCREEN_KEY }); // 페이지가 바뀌면 '페이지 기본 동작' 글자도 따라간다
+      refreshDeck();
+      refreshScreen();
       qc.invalidateQueries({ queryKey: ["settings"] });
     });
     es.onerror = () => setState((s) => ({ ...s, connected: false }));

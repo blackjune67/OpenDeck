@@ -5,8 +5,8 @@ use crate::deck::{Align::Center, Wide, DIM};
 use crate::{controls, util};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 
-/// The display worker needs a 160 ms rest after every USB transfer.
-pub const FPS: i64 = 3;
+/// Device sampling budget. All movement uses the actual time of the sample.
+pub const DEVICE_FPS: i64 = 15;
 pub const STYLES: &[&str] = &["classic", "dial", "flip", "matrix", "calendar", "progress"];
 
 pub fn face(app: &App, now: chrono::DateTime<chrono::Utc>) -> Wide {
@@ -24,9 +24,9 @@ pub fn face(app: &App, now: chrono::DateTime<chrono::Utc>) -> Wide {
 }
 
 pub fn draw(style: &str, t: NaiveDateTime) -> Wide {
-    let phase = (t.nanosecond() as i64 * FPS / 1_000_000_000) as f32 / FPS as f32;
+    let phase = t.nanosecond() as f32 / 1_000_000_000.;
     let second = t.second() as f32 + phase;
-    let pulse = (second * std::f32::consts::PI).cos();
+    let pulse = (second * std::f32::consts::TAU / 3.).cos();
     let mut w = Wide::default();
     let time = t.format("%H:%M").to_string();
     let date = t.format("%m월 %d일").to_string();
@@ -70,13 +70,14 @@ pub fn draw(style: &str, t: NaiveDateTime) -> Wide {
                     "#1c1a1b",
                     Center,
                 );
-                if value != old && phase < 0.6 {
+                const FLIP_SECONDS: f32 = 0.46;
+                if value != old && phase < FLIP_SECONDS {
                     w.fold_last_line(
                         format!("{old:02}"),
                         x as u32,
                         width as u32,
                         height as u32,
-                        phase > 0.,
+                        phase / FLIP_SECONDS,
                     );
                 }
                 w.stroke((x, 89.), (x + width, 89.), 2., "#15151a");
@@ -108,7 +109,7 @@ pub fn draw(style: &str, t: NaiveDateTime) -> Wide {
             let end = 186. + second * 194. / 60.;
             w.stroke((186., 169.), (380., 169.), 4., "#46232d");
             w.stroke((186., 169.), (end, 169.), 4., "#fd6165");
-            w.dot((end, 169.), 5., "#ff9599");
+            w.dot((end, 169.), 5. + 0.5 * pulse, "#ff9599");
             w.push(
                 format!("{:02}", t.second()),
                 408,
@@ -125,7 +126,7 @@ pub fn draw(style: &str, t: NaiveDateTime) -> Wide {
             for i in 0..24 {
                 let x = 33.5 + 17. * i as f32;
                 let h = if i == t.hour() {
-                    29. + 8. * pulse
+                    30. + 6. * pulse
                 } else if i % 6 == 0 {
                     24.
                 } else {
@@ -215,31 +216,24 @@ fn matrix(w: &mut Wide, t: NaiveDateTime, second: f32) {
             }
         }
     }
+    let pulse = 0.65 + 0.35 * (second * std::f32::consts::PI).cos();
     for y in [67., 105.] {
-        w.dot(
-            (229., y),
-            6.,
-            if t.second().is_multiple_of(2) {
-                "#66ffc5"
-            } else {
-                "#24654f"
-            },
-        );
+        w.light((229., y), 6., "#66ffc5", pulse);
     }
     // A light travels down the row of LEDs once per minute.
     for i in 0..60 {
-        let distance = (second - i as f32).rem_euclid(60.);
-        let (r, fill) = if distance > 59. {
-            (1.6 + (distance - 59.) * 1.4, "#66ffc5")
-        } else if distance < 1. {
-            (3.1 - 0.5 * distance, "#dbfff1")
-        } else if distance < 4. {
-            (2.6, "#66ffc5")
-        } else if distance < 8. {
-            (2., "#378469")
-        } else {
-            (1.6, "#1e4337")
-        };
-        w.dot((37.25 + i as f32 * 6.5, 142.), r, fill);
+        let distance = (second - i as f32 + 30.).rem_euclid(60.) - 30.;
+        let width = if distance < 0. { 1.2 } else { 5. };
+        let intensity = (-(distance / width).powi(2)).exp();
+        let point = (37.25 + i as f32 * 6.5, 142.);
+        w.light(
+            point,
+            1.6 + 1.5 * intensity,
+            "#66ffc5",
+            0.16 + 0.84 * intensity,
+        );
+        if distance.abs() < 2. {
+            w.light(point, 2.9, "#dbfff1", (-distance * distance * 2.).exp());
+        }
     }
 }

@@ -16,6 +16,9 @@ use std::{
 };
 
 const FRAME_GAP: Duration = Duration::from_millis(160);
+// Small clock updates are paced by the wall clock. Still leave the device
+// breathing room if a transfer finishes late.
+const WIDE_GAP: Duration = Duration::from_millis(16);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const RECOVERY: Duration = Duration::from_millis(350);
 
@@ -23,8 +26,10 @@ const RECOVERY: Duration = Duration::from_millis(350);
 pub struct Frame {
     pub page: Page,
     pub en: bool,
-    pub original: Tiles,
-    tiles: Tiles,
+    pub original: Arc<Tiles>,
+    tiles: Arc<Tiles>,
+    // Stable throughout a minute, shared by the device's animation frames.
+    clock_preview: Option<Arc<Wide>>,
     wide: Wide,
 }
 
@@ -35,18 +40,39 @@ impl Frame {
             tiles,
             wide,
         } = presentation::compose(app, now);
+        let clock_preview = app.clock_visible().then(|| {
+            // A settled clock at the start of the minute, including page hints.
+            let minute =
+                chrono::DateTime::from_timestamp(now.timestamp().div_euclid(60) * 60, 999_999_999)
+                    .unwrap_or(now);
+            let mut still = presentation::clock::face(app, minute);
+            crate::locale::render(&mut Tiles::new(), &mut still, app.en());
+            Arc::new(still)
+        });
         Self {
             page: app.nav().page,
             en: app.en(),
-            original,
-            tiles,
+            original: Arc::new(original),
+            tiles: Arc::new(tiles),
+            clock_preview,
             wide,
         }
+    }
+
+    fn only_clock_changed(&self, previous: &Self) -> bool {
+        self.clock_preview.is_some()
+            && self.clock_preview == previous.clock_preview
+            && self.page == previous.page
+            && self.en == previous.en
+            && self.tiles == previous.tiles
+            && self.original == previous.original
+            && self.wide != previous.wide
     }
 }
 
 enum Command {
     Screen(Arc<Frame>),
+    Wide(Arc<Frame>),
     Clock,
     Brightness(u8),
 }
@@ -54,17 +80,19 @@ enum Command {
 pub struct Sent {
     pub frame: Arc<Frame>,
     pub icons: Icons,
+    pub preview: Option<Vec<u8>>,
 }
 
 enum Done {
     Screen(Sent),
+    Animation(Arc<Frame>),
     Clock,
     Brightness(u8),
 }
 
-/// Keep sending complete device manifests, but reuse the unchanged key PNGs.
+/// Reuse the unchanged keys for full writes such as a minute rollover.
 #[derive(Default)]
-struct KeyCache(Option<(Tiles, Icons)>);
+struct KeyCache(Option<(Arc<Tiles>, Icons)>);
 
 impl KeyCache {
     fn render(&mut self, renderer: &Renderer, frame: &Frame) -> Result<Icons> {
@@ -90,13 +118,29 @@ fn write(
     command: Command,
 ) -> Result<Done> {
     match command {
+        Command::Wide(frame) => {
+            let bytes = deck::bundle_wide(&renderer.wide(&frame.wide)?)?;
+            device
+                .send(0x000d, &bytes)
+                .with_context(|| format!("wide clock bytes={}", bytes.len()))?;
+            Ok(Done::Animation(frame))
+        }
         Command::Screen(frame) => {
             let icons = cache.render(renderer, &frame)?;
             let bytes = deck::bundle_icons(&icons)?;
             device
                 .send(1, &bytes)
                 .with_context(|| format!("page={} bytes={}", frame.page.id(), bytes.len()))?;
-            Ok(Done::Screen(Sent { frame, icons }))
+            let preview = frame
+                .clock_preview
+                .as_ref()
+                .map(|wide| renderer.wide(wide))
+                .transpose()?;
+            Ok(Done::Screen(Sent {
+                frame,
+                icons,
+                preview,
+            }))
         }
         Command::Clock => {
             device.keepalive()?;
@@ -115,6 +159,8 @@ pub struct Output {
     tx: SyncSender<Command>,
     rx: Receiver<Result<Done>>,
     busy: bool,
+    writing_wide: bool,
+    partial_enabled: bool,
     wanted: Option<Arc<Frame>>,
     sent: Option<Arc<Frame>>,
     brightness: u8,
@@ -161,6 +207,8 @@ impl Output {
                 tx,
                 rx,
                 busy: false,
+                writing_wide: false,
+                partial_enabled: true,
                 wanted: None,
                 sent: None,
                 brightness,
@@ -202,6 +250,7 @@ impl Output {
 
     fn dispatch(&mut self, cmd: Command) -> Result<()> {
         debug_assert!(!self.busy);
+        self.writing_wide = matches!(cmd, Command::Wide(_));
         if self.tx.try_send(cmd).is_err() {
             bail!("deck writer unavailable");
         }
@@ -220,7 +269,18 @@ impl Output {
             self.dispatch(Command::Clock)?;
         } else if now >= self.next_frame && self.sent != self.wanted {
             if let Some(frame) = &self.wanted {
-                self.dispatch(Command::Screen(frame.clone()))?;
+                // A partial manifest must be relative to the last successful
+                // transmission, never to an intermediate frame we skipped.
+                let partial = self.partial_enabled
+                    && self
+                        .sent
+                        .as_ref()
+                        .is_some_and(|sent| frame.only_clock_changed(sent));
+                self.dispatch(if partial {
+                    Command::Wide(frame.clone())
+                } else {
+                    Command::Screen(frame.clone())
+                })?;
             }
         }
         Ok(())
@@ -235,12 +295,24 @@ impl Output {
                 Err(TryRecvError::Disconnected) => bail!("deck writer stopped"),
             };
             self.busy = false;
+            let wide = std::mem::take(&mut self.writing_wide);
             match result {
+                Ok(Done::Animation(frame)) => {
+                    self.next_frame = now + WIDE_GAP;
+                    self.sent = Some(frame);
+                    self.failures = 0;
+                }
                 Ok(Done::Screen(sent)) => {
                     self.next_frame = now + FRAME_GAP;
+                    let animation_only = self
+                        .sent
+                        .as_ref()
+                        .is_some_and(|previous| sent.frame.only_clock_changed(previous));
                     self.sent = Some(sent.frame.clone());
                     self.failures = 0;
-                    completed = Some(sent);
+                    if !animation_only {
+                        completed = Some(sent);
+                    }
                 }
                 Ok(Done::Clock) => {
                     self.clock_due = now + KEEPALIVE;
@@ -250,10 +322,15 @@ impl Output {
                 }
                 Ok(Done::Brightness(level)) => self.applied = Some(level),
                 Err(error) => {
+                    if wide {
+                        // Probe before resending a complete page, and keep using
+                        // the conservative full-frame path until reconnect.
+                        self.partial_enabled = false;
+                    }
                     let transient = matches!(error.downcast_ref::<hidapi::HidError>(),
                         Some(hidapi::HidError::HidApiError { message })
                         if message.contains("0xE00002BC"));
-                    if !transient || self.failures >= 3 {
+                    if (!transient && !wide) || self.failures >= 3 {
                         return Err(error);
                     }
                     self.failures += 1;
@@ -292,6 +369,7 @@ mod tests {
         Done::Screen(Sent {
             frame,
             icons: Icons::new(),
+            preview: None,
         })
     }
 
@@ -328,6 +406,101 @@ mod tests {
             assert!(after == renderer.icons(&updated.tiles, &updated.wide).unwrap());
             assert!(before.remove(&13) != after.remove(&13), "{style}");
             assert!(before == after);
+        }
+    }
+
+    #[test]
+    fn dashboard_clock_is_stable_until_the_next_minute() {
+        let start = chrono::DateTime::UNIX_EPOCH;
+        for &style in presentation::clock::STYLES {
+            let app = App::new(json!({"profiles":{"active":"A","items":[
+                {"id":"A","clock_style":style}
+            ]}}));
+            let first = Frame::new(&app, start);
+            let later = Frame::new(&app, start + chrono::Duration::milliseconds(59_900));
+            let next = Frame::new(&app, start + chrono::Duration::minutes(1));
+            assert!(later.only_clock_changed(&first), "{style}");
+            assert!(next.clock_preview != later.clock_preview, "{style}");
+            assert!(!next.only_clock_changed(&later), "{style}");
+        }
+    }
+
+    #[test]
+    fn only_successive_clock_ticks_use_the_fast_path() {
+        let (mut out, commands, results) = ready();
+        let mut app = App::new(json!({"ui_lang":"ko"}));
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let mut at = Instant::now();
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        results.send(Ok(screen(&commands, 0))).unwrap();
+        out.poll(at).unwrap();
+
+        out.animate_clock(&app, wall + chrono::Duration::milliseconds(200));
+        out.poll(at + WIDE_GAP).unwrap();
+        assert!(
+            commands.try_recv().is_err(),
+            "rest after the initial full page"
+        );
+        at += FRAME_GAP;
+        out.poll(at).unwrap();
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!("expected a clock-only write")
+        };
+        out.animate_clock(&app, wall + chrono::Duration::milliseconds(267));
+        results.send(Ok(Done::Animation(frame))).unwrap();
+        assert!(
+            out.poll(at).unwrap().is_none(),
+            "clock tick must not publish to the web"
+        );
+        at += WIDE_GAP;
+        out.poll(at).unwrap();
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!("expected the next clock tick")
+        };
+        // A page change while the worker is busy must supersede the pending tick.
+        out.animate_clock(&app, wall + chrono::Duration::milliseconds(334));
+        app.go(Page::Stocks);
+        out.update(&app, wall);
+        results.send(Ok(Done::Animation(frame))).unwrap();
+        assert!(
+            out.poll(at).unwrap().is_none(),
+            "clock tick must not publish to the web"
+        );
+        out.poll(at + WIDE_GAP).unwrap();
+        screen(&commands, 6);
+    }
+
+    #[test]
+    fn failed_clock_write_probes_then_falls_back_to_full_manifests() {
+        let (mut out, commands, results) = ready();
+        let app = App::new(json!({"ui_lang":"en"}));
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let mut at = Instant::now();
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        results.send(Ok(screen(&commands, 0))).unwrap();
+        out.poll(at).unwrap();
+        out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+        at += FRAME_GAP;
+        out.poll(at).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Wide(_))));
+        results
+            .send(Err(anyhow::anyhow!("partial update unsupported")))
+            .unwrap();
+        out.poll(at).unwrap();
+        assert!(commands.try_recv().is_err());
+        at += RECOVERY;
+        out.poll(at).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+        results.send(Ok(Done::Clock)).unwrap();
+        out.poll(at).unwrap();
+        for n in 2..=3 {
+            at += FRAME_GAP;
+            out.animate_clock(&app, wall + chrono::Duration::seconds(n));
+            out.poll(at).unwrap();
+            results.send(Ok(screen(&commands, 0))).unwrap();
+            out.poll(at).unwrap();
         }
     }
 

@@ -1,7 +1,5 @@
 import React from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { readJson } from "../../shared/api/client.js";
 import { useDeck, useDeckScreen } from "../../shared/deck/queries.js";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { actionName, rotationName, slotName } from "../../shared/deck/slotLabels.js";
@@ -10,14 +8,6 @@ import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
 import { PageHead } from "../../shared/ui/PageHead.jsx";
 import { Skeleton } from "../../shared/ui/Skeleton.jsx";
-
-function useStatus() {
-  return useQuery({
-    queryKey: ["status"],
-    queryFn: () => readJson("api/status"),
-    refetchInterval: 2000,
-  });
-}
 
 // D200X 의 물리 버튼 2개와 노브 3개를 실제 기기처럼 한 줄로(버튼 1, 2, 노브 1, 2, 3) 그린다.
 // 각 컨트롤 아래에 지금 활성 프로필에서 맡은 기능을 적는다. 좁으면 줄을 바꾼다.
@@ -75,16 +65,15 @@ function ScreenPreview({ screen }) {
 }
 
 export default function StatusPage() {
-  const { data, isError } = useStatus();
-  const { live } = useLive();
+  const { live, connected } = useLive();
   const t = useT();
-  const { data: deck } = useDeck();
+  const { data: deck, isError } = useDeck();
   const { data: screen } = useDeckScreen();
   const head = <PageHead title={t("status.title")} subtitle={t("status.subtitle")} />;
-  if (isError && !data) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
-  if (!data) return <>{head}<Skeleton /></>;
+  if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
+  if (!deck) return <>{head}<Skeleton /></>;
   const dash = <span className="muted">—</span>;
-  const on = !!live?.connected;
+  const on = connected && !!live?.connected;
   const activeProfile = live && deck ? deck.profiles.items.find((p) => p.id === live.active_profile) : null;
   const activeName = live && deck ? activeProfile?.name ?? live.active_profile : null;
   // 물리 버튼·노브는 연결된 기기가 D200X(extra_inputs)일 때만 그린다. D200 이나 모델을 모를 때는 절대 그리지 않는다.
@@ -107,7 +96,7 @@ export default function StatusPage() {
           <span className="hero-value">{live ? live.model : "—"}</span>
           {live && <ModelHint model={live.model} source={live.model_source} />}
           <span className="hero-foot">
-            {t(data.ok ? "status.serverRunning" : "status.serverError")} · <span className="mono">127.0.0.1</span>
+            {t(connected ? "status.serverRunning" : live ? "status.serverError" : "status.waiting")} · <span className="mono">127.0.0.1</span>
           </span>
         </div>
         <div className="card stat">

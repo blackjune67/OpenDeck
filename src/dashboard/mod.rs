@@ -232,6 +232,7 @@ impl Dashboard {
             Endpoint::Profile(command) => {
                 // A single profile read answers a missing id with a bare code, unlike the commands.
                 let bare_not_found = matches!(command, domain::profile::Command::Get(_));
+                let assignments = matches!(command, domain::profile::Command::SaveAssignments(_));
                 let extra = crate::controls::model(product, &app.cfg);
                 let reply = match service::run_profile_command(
                     &mut self.file,
@@ -247,6 +248,9 @@ impl Dashboard {
                             self.revision += 1;
                             let previous = std::mem::replace(&mut app.cfg, cfg);
                             app.reconcile_view(&previous);
+                            if assignments && previous != app.cfg {
+                                self.live.assignments_changed();
+                            }
                         }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {

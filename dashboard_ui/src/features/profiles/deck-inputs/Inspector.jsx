@@ -15,11 +15,7 @@ function ClockPicker({ styles, value, onChange }) {
       <div className="clock-faces">
         {styles.map(style => (
           <label key={style} className="clock-choice">
-            <picture>
-              <source media="(prefers-reduced-motion: no-preference)" type="image/apng"
-                      srcSet={`api/clocks/${t.lang}/${style}.apng`} />
-              <img src={`api/clocks/${t.lang}/${style}.png`} width="458" height="196" alt="" />
-            </picture>
+            <img src={`api/clocks/${t.lang}/${style}.png`} width="458" height="196" alt="" />
             <span>
               <input type="radio" name="clock-style" value={style} checked={style === current}
                      onChange={() => onChange(style)} />
