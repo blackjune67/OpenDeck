@@ -6,3 +6,4 @@ dashboard_ui/node_modules/
 
 # Local planning notes and work logs
 /docs/
+/.debug-journal.md
