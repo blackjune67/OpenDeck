@@ -1,28 +1,30 @@
 import React from "react";
 import { isDirty, viewOf } from "../../domain/profileDraft.js";
 
-// The profile being edited (editId) and the draft both tabs share. editId is not the
-// device's active profile: it is picked once, and only moves when its profile is gone.
-// A server refetch only replaces deck; the draft is reset by the transitions here and by
-// the page's save, discard and switch commands.
-export function useProfileDraft(deck) {
-  const [editId, setEditId] = React.useState(null);
-  const [draft, setDraft] = React.useState(null); // 저장 전 초안: Save 전에는 장치에 적용되지 않는다
+// ProfileDraft: the edit session of one profile, kept apart from the deck's place (live
+// state) and the edit place (EditorView in ProfilesPage).
+// session = { profileId, origin, token, draft }: the profile as it was when editing began,
+// its save base (base_tokens from the deck read), and the unsaved draft (null until the
+// first change). A refetch never replaces origin or token while there are changes, so a
+// save is checked against what the user started from; without changes the session follows
+// the stored profile. A deleted profile keeps its draft until the user decides.
+export function useProfileDraft(deck, profileId) {
+  const [session, setSession] = React.useState(null);
   const [errors, setErrors] = React.useState({});
-  const profile = deck && deck.profiles.items.find((p) => p.id === editId);
+  const server = (deck && deck.profiles.items.find((p) => p.id === profileId)) || null;
+  const serverToken = deck?.profiles.base_tokens?.[profileId] ?? null;
+  const mine = session?.profileId === profileId ? session : null;
+  const origin = mine?.origin ?? server;
+  const draft = mine?.draft ?? null;
+  const dirty = !!origin && isDirty(draft, origin);
 
-  // 처음 열 때 한 번만 활성 프로필을 편집 대상으로 고른다 (이후 장치가 전환해도 따라가지 않는다)
+  // Without changes, a newer stored profile (another window, the file, a restore) replaces the base.
   React.useEffect(() => {
-    if (deck && editId === null) setEditId(deck.profiles.active);
-  }, [deck, editId]);
-  React.useEffect(() => {
-    if (deck && editId !== null && !profile) {  // 편집 중인 프로필이 삭제된 경우에만 이동
-      setEditId(deck.profiles.items[0].id);
-      setDraft(null);
+    if (mine && !dirty && server && serverToken !== mine.token) {
+      setSession({ profileId, origin: server, token: serverToken, draft: null });
     }
-  }, [deck, editId, profile]);
+  }, [mine, dirty, server, serverToken, profileId]);
 
-  const dirty = !!deck && isDirty(draft, profile);
   React.useEffect(() => {
     if (!dirty) return;
     const h = (e) => { e.preventDefault(); e.returnValue = ""; };
@@ -30,9 +32,24 @@ export function useProfileDraft(deck) {
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty]);
 
+  const fresh = () => ({ profileId, origin: server, token: serverToken, draft: null });
+  const missing = !server && mine
+    ? (deck?.profiles.trash.some((p) => p.id === profileId) ? "trashed" : "deleted")
+    : null;
   return {
-    editId, setEditId, profile, draft, setDraft, errors, setErrors, dirty,
-    view: profile ? viewOf(draft, profile) : null,
-    discard: () => { setDraft(null); setErrors({}); },
+    profile: origin,
+    server,
+    token: mine ? mine.token : serverToken,
+    draft, errors, setErrors, dirty, missing,
+    // Changed elsewhere after this draft began; a save will be refused and compared.
+    stale: dirty && !!server && serverToken !== mine?.token,
+    view: origin ? viewOf(draft, origin) : null,
+    // Pin the base when an interaction starts, before any change.
+    begin: () => { if (!mine && server) setSession(fresh()); },
+    setDraft: (next) => setSession((s) => ({ ...(s?.profileId === profileId ? s : fresh()), draft: next })),
+    // Start over from a newer stored profile (a save conflict), with a draft on top of it.
+    // `id` moves the draft to another profile (a copy of a deleted one).
+    rebase: (latest, token, next, id = profileId) => setSession({ profileId: id, origin: latest, token, draft: next }),
+    end: () => { setSession(null); setErrors({}); },
   };
 }

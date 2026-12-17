@@ -47,7 +47,28 @@ function PlaceInspector({ place, selected, screen, onEditPlace }) {
 // The keys · buttons · knobs tab. It edits the page's shared draft through onDraft;
 // drag state and broken-icon tracking are screen state and stay here.
 // mode and place come from displayContext (domain/deckView.js).
-export default function DeckInputsTab({ deck, screen, place, profile, draft, view, mode, onEditHome, onEditPlace, syncFailed, onRetry, selected, onSelect, onDraft, onNotice }) {
+// The keys of a home location as stored in the draft, read only, when the deck is elsewhere.
+function PlaceKeys({ place, selected, onSelect }) {
+  const t = useT();
+  return (
+    <div className="preview-keys">
+      {IDENTITY.map((i) => {
+        const slot = `btn:${i}`;
+        const label = i < 10 ? (place.row[i] ? itemName(place.row[i], t) : "") : t("profiles.pageDefault");
+        return (
+          <button key={i} type="button" className={`preview-key is-text is-pickable${i === WIDE_KEY ? " is-wide" : ""}${selected === slot ? " is-selected" : ""}`}
+                  aria-label={`${slotName(slot, t)}${label ? ` · ${label}` : ""}`} aria-pressed={selected === slot} onClick={() => onSelect(slot)}>
+            {label && <span className="preview-key-name" title={label}>{label}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// pinned: the editor stays on this place while the deck moves; deckAway: the deck is elsewhere now.
+// onBegin: an interaction starts without a change yet (a drag).
+export default function DeckInputsTab({ deck, screen, place, profile, draft, view, mode, pinned, deckAway, onEditHome, onEditPlace, syncFailed, onRetry, selected, onSelect, onBegin, onDraft, onNotice }) {
   const onHome = mode === "home" || mode === "editHome";
   const t = useT();
   const [drag, setDrag] = React.useState(null); // { from, over }
@@ -99,7 +120,7 @@ export default function DeckInputsTab({ deck, screen, place, profile, draft, vie
               className={`key${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}${canMove ? " is-movable" : ""}${drag?.from === i ? " is-dragging" : ""}${drag && drag.over === i && dropOk ? " is-drop-target" : ""}${drag && !dropOk && drag.from !== i ? " is-drop-blocked" : ""}`}
               aria-label={`${slotName(slot, t)} · ${label}`} aria-pressed={sel === slot} onClick={() => onSelect(slot)}
               draggable={canMove}
-              onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); setDrag({ from: i, over: null }); }}
+              onDragStart={(e) => { onBegin?.(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); setDrag({ from: i, over: null }); }}
               onDragEnter={(e) => { if (dropOk) { e.preventDefault(); setDrag((d) => d && { ...d, over: i }); } }}
               onDragOver={(e) => { if (dropOk) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
               onDragLeave={() => setDrag((d) => (d && d.over === i ? { ...d, over: null } : d))}
@@ -140,8 +161,10 @@ export default function DeckInputsTab({ deck, screen, place, profile, draft, vie
         </div>
         <div className="deck">
           {onHome && <div className="keys">{IDENTITY.map(keyButton)}</div>}
-          {mode === "preview" && (screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t("status.waiting")}</p>)}
-          {mode === "location" && <ScreenPreview screen={screen} selected={sel} onSelect={onSelect} />}
+          {mode === "preview" && (screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t(deckAway ? "profiles.deckAway" : "status.waiting")}</p>)}
+          {mode === "location" && (screen
+            ? <ScreenPreview screen={screen} selected={sel} onSelect={onSelect} />
+            : <PlaceKeys place={place} selected={sel} onSelect={onSelect} />)}
           {mode === "syncing" && <p className="preview-empty" role="status">{t(syncFailed ? "profiles.syncFailed" : "profiles.syncingHint")}</p>}
           {extra && (
             <div className="extras">
@@ -180,6 +203,7 @@ export default function DeckInputsTab({ deck, screen, place, profile, draft, vie
           {extra && <p>{t("profiles.hardwareHint")}</p>}
         </aside>
       ) : (
+        <div className="inspector-focus" onFocusCapture={() => onBegin?.()}>
         <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
                    cover={(() => {
                      const c = coveredSlots(view.assignments, home).find((x) => `btn:${x.i}` === sel);
@@ -195,6 +219,7 @@ export default function DeckInputsTab({ deck, screen, place, profile, draft, vie
                  onClockChange={clockStyle => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}
                  onSwap={swap} canDrop={drop} />
+        </div>
       )}
     </>
   );

@@ -617,3 +617,41 @@
   display: flex;
   gap: 6px;
 }
+
+/* Where the editor is: following the deck or held at a place. */
+.edit-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.draft-missing,
+.draft-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.conflict-head {
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+
+.conflict-mine label {
+  cursor: pointer;
+}
+
+.conflict-both {
+  color: var(--warn, #e0af68);
+  font-weight: 500;
+}
+
+/* Focus inside the inspector holds the edit place; the wrapper takes no layout. */
+.inspector-focus {
+  display: contents;
+}

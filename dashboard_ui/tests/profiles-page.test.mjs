@@ -90,7 +90,6 @@ async function setup(t) {
 test("feature previews protect all keys while hardware and explicit Home editing stay available", async (t) => {
   const s = await setup(t);
   await s.click(s.cls("view-tab")[1]);
-  await s.change(s.select("btn:0"), "home");
   await s.screen(6);
   assert.equal(s.deckKeys().length, 0);
   assert.equal(s.cls("preview-key").length, 14);
@@ -102,19 +101,25 @@ test("feature previews protect all keys while hardware and explicit Home editing
     assert.equal(key.props.onDrop, undefined);
     assert.equal(key.findByType("img").props.draggable, false);
   }
+  // Hardware stays editable on a feature screen; picking it holds the place.
   await s.click(s.cls("phys")[1]);
   await s.change(s.select("phys:1"), "volume_down");
   await s.click(s.cls("knob-dial")[0]);
   await s.change(s.select("knob:0:press"), "up");
   assert.equal(s.cls("preview-key").length, 14);
+  // Edit Home opens the saved first home page while the deck keeps showing the feature.
   await s.click(s.one("switch-deck-view"));
   assert.equal(s.deckKeys().length, 14);
   assert.equal(s.cls("key-icon").length, 0);
   await s.click(s.deckKeys()[0]);
-  assert.equal(s.select("btn:0").props.value, "home");
   await s.change(s.select("btn:0"), "volume_up");
-  await s.click(s.one("switch-deck-view"));
-  assert.equal(s.select("btn:0"), undefined);
+  // Going back to the deck's screen with changes asks first; keep editing stays here.
+  await s.click(s.one("edit-where").findAll((n) => n.type === "button")[0]);
+  const ask = s.dialog();
+  assert.ok(ask);
+  await s.click(ask.findAll((n) => n.type === "button")[2]);
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.select("btn:0").props.value, "volume_up");
   assert.equal(s.requests.filter(r => r.method === "PUT").length, 0);
   s.answers.push({ body: deckState() });
   await s.save();
@@ -122,6 +127,7 @@ test("feature previews protect all keys while hardware and explicit Home editing
     profile_id: "A", assignments: { "btn:0": "volume_up", "btn:1": "page:2" },
     global_assignments: { "phys:1": "volume_down", "knob:0:press": "up" },
   });
+  // Saved on the active profile of a connected deck: back to the deck's screen.
   assert.equal(s.cls("preview-key").length, 14);
   await s.screen(0);
   assert.equal(s.deckKeys().length, 14);
@@ -159,26 +165,33 @@ test("a folder on the deck shows that folder's keys and opens the home editor th
   assert.equal(s.cls("preview-key").length, 14);
   assert.equal(s.cls("is-pickable").length, 14, "the keys can be inspected");
   assert.equal(s.cls("place-keys").length, 1);
+  // Another folder that looks the same is a different place until its own picture arrives.
+  await s.screen(0, place(0, [[0, 6]], 0, "work-again"), { drawn: false });
+  assert.equal(s.cls("place-keys").length, 0);
+  assert.equal(s.cls("preview-key").length, 0);
+  await s.screen(0, place(0, [[0, 6]], 0, "work-again"));
   await s.click(s.cls("preview-key")[9]);
   const text = (node) => typeof node === "string" ? node : (node.children || []).map(text).join("");
   const inspected = text(s.one("place-keys"));
   assert.match(inspected, /10/, "key 10 of the folder");
   assert.match(inspected, /Work/, "named by its place");
   assert.doesNotMatch(inspected, /Quote/, "the folder's own key, not the picture's text");
-  // A save is not offered: nothing changed.
+  // Looking is not a change.
   assert.equal(s.dirty(), false);
   const edit = s.one("place-keys").findAll((n) => n.type === "button")[0];
   await s.click(edit);
   assert.equal(s.cls("view-tab")[0].props["aria-selected"], true, "the home editor opens");
   assert.equal(s.cls("transfer-up").length, 1, "inside the folder, not at the home root");
   assert.ok(s.homeKeys()[9].props.className.includes("is-selected"), "on the inspected key");
-  // Another folder that looks the same is a different place until its own picture arrives.
-  await s.click(s.cls("view-tab")[1]);
-  await s.screen(0, place(0, [[0, 6]], 0, "work-again"), { drawn: false });
-  assert.equal(s.cls("place-keys").length, 0);
-  assert.equal(s.cls("preview-key").length, 0);
-  // Back on the first home page the keys are editable again.
+  // The edit place is held while the deck moves on.
   await s.screen(0, place(0));
+  assert.equal(s.cls("transfer-up").length, 1);
+  await s.click(s.cls("view-tab")[1]);
+  assert.equal(s.cls("place-keys").length, 1, "still the folder, drawn from the layout");
+  assert.equal(s.deckKeys().length, 0);
+  // Going back to the deck: nothing changed, so no question.
+  await s.click(s.one("edit-where").findAll((n) => n.type === "button")[0]);
+  assert.equal(s.dialog(), undefined);
   assert.equal(s.deckKeys().length, 14);
 });
 
@@ -269,14 +282,21 @@ test("a failed save keeps the draft and shows the server's field errors", async 
   assert.equal(s.cls("errors").length, 0);
 });
 
-test("a refetch keeps the draft; deleting the edited profile on the server resets it", async (t) => {
+test("a refetch keeps the draft; deleting the edited profile keeps it too, until the user decides", async (t) => {
   const s = await setup(t);
   await s.click(s.cls("profile-tab")[1]); // edit B, not the device's active A
   await s.change(s.select("btn:0"), "home");
   await s.serverUpdate({ ...deckState(), revision: 2 });
   assert.equal(s.dirty(), true);
   await s.serverUpdate(deckState([profile("A")]));
+  assert.equal(s.dirty(), true, "a deleted profile does not take the draft with it");
+  const missing = s.one("draft-missing");
+  assert.ok(missing);
+  assert.equal(s.select("btn:0").props.value, "home");
+  // Discarding returns to the deck's profile.
+  await s.click(missing.findAll((n) => n.type === "button").at(-1));
   assert.equal(s.dirty(), false);
+  assert.equal(s.cls("draft-missing").length, 0);
   assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"));
 });
 

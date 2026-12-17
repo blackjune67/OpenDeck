@@ -135,6 +135,10 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let p = &cfg["profiles"];
+    let tokens: Map<_, _> = list(&p["items"])
+        .iter()
+        .map(|item| (text(&item["id"]).to_owned(), json!(base_token(item))))
+        .collect();
     json!({
         "slots": allowed,
         "clock_styles": rules.clock_styles,
@@ -142,9 +146,50 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
             json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
         }).collect::<Vec<_>>(),
         "profiles": {"active": p["active"], "items": p["items"], "trash": p["trash"],
-                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH},
+                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH, "base_tokens": tokens},
         "global_assignments": globals,
     })
+}
+
+/// The save base of one profile: a digest of what a layout save can change in it. Only
+/// answered with deck reads, never stored. It changes with any such edit of that profile,
+/// from this dashboard, another window or the file, and not with the active profile,
+/// brightness, other profiles or a rename (a layout save never writes the name). A restart
+/// with an unchanged file keeps it, and so does a profile recreated with identical content:
+/// neither can lose an edit.
+pub fn base_token(profile: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut content = profile.clone();
+    if let Some(map) = content.as_object_mut() {
+        map.remove("name");
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// Refuse a save whose base no longer matches the stored profile: it was changed elsewhere,
+/// moved to the trash, or deleted (and maybe recreated) since the editor read it.
+fn check_base(cfg: &Value, id: &str, token: &str) -> Result<(), DomainError> {
+    let find = |bucket: &str| {
+        list(&cfg["profiles"][bucket])
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+    };
+    let (code, message) = match (find("items"), find("trash")) {
+        (Some(p), _) if base_token(&p) == token => return Ok(()),
+        (Some(_), _) => (
+            "profile_changed",
+            format!("profile {id} changed since it was read"),
+        ),
+        (None, Some(_)) => (
+            "profile_trashed",
+            format!("profile {id} was moved to the trash"),
+        ),
+        (None, None) => ("profile_deleted", format!("profile {id} was deleted")),
+    };
+    Err(DomainError::rule(Kind::Conflict, code, message))
 }
 
 fn active_index(cfg: &Value, id: &str) -> Result<usize, DomainError> {
@@ -311,6 +356,10 @@ pub fn execute(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| text(&cfg["profiles"]["active"]));
+            // Clients from before the token may omit it; they get no concurrent-edit protection.
+            if let Some(token) = body["base_token"].as_str() {
+                check_base(cfg, pid, token)?;
+            }
             let index = active_index(cfg, pid)?;
             assignments(cfg, index, body, extra, rules)?
         }

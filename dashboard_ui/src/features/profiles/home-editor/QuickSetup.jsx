@@ -4,7 +4,7 @@ import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 import { featureSetups, isFeatureSetup, presets, planSetup, addSetup } from "../../../domain/quickSetup.js";
 
-export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate }) {
+export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate, onOpen }) {
   const t = useT();
   const [name, setName] = React.useState("");
   const [app, setApp] = React.useState(null);
@@ -15,7 +15,7 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
   // Feature chips name the key in the current language; folder chips are the folder's name.
   const label = id => isFeatureSetup(id) ? t("home." + id) : id;
   const chip = id => <button key={id} type="button" className="chip-btn" aria-pressed={id === name}
-    onClick={() => { setName(id === name ? "" : id); setApp(null); }}>{label(id)}</button>;
+    onClick={() => { if (id !== name) onOpen?.(); setName(id === name ? "" : id); setApp(null); }}>{label(id)}</button>;
   const close = () => { setName(""); setApp(null); };
   return <div className="quick-setup">
     <div className="quick-head">

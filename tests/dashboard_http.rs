@@ -1559,3 +1559,135 @@ fn codex_status_uses_only_the_session_log_under_home() {
     request(port, "POST", "/api/codex", None, 404);
     request(port, "PUT", "/api/codex", None, 404);
 }
+
+#[test]
+fn stale_save_bases_are_refused_without_touching_the_config() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    let token = |state: &Value, id: &str| state["profiles"]["base_tokens"][id].clone();
+    let first = get(port, "/api/deck");
+    let a = token(&first, "A");
+    assert!(a.is_string());
+    // The token is a response value only: it is not stored anywhere.
+    assert!(!deck.disk().to_string().contains(a.as_str().unwrap()));
+    assert!(first["profiles"]["items"][0].get("base_token").is_none());
+
+    // Switching the active profile or changing the brightness leaves A's base alone.
+    api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_brightness":100}}),
+        200,
+    );
+    assert_eq!(token(&get(port, "/api/deck"), "A"), a);
+
+    // A save from this base succeeds and gives a new base.
+    let saved = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:2":"volume_up"}}),
+        200,
+    );
+    let a2 = token(&saved, "A");
+    assert_ne!(a2, a);
+    assert!(!deck.disk().to_string().contains(a2.as_str().unwrap()));
+    // Renaming does not move the base: a layout save never writes the name.
+    api(
+        port,
+        "POST",
+        "/api/profiles/A/rename",
+        json!({"name":"Renamed"}),
+        200,
+    );
+    assert_eq!(token(&get(port, "/api/deck"), "A"), a2);
+    // Another window still holding the old base cannot overwrite it.
+    let before = deck.disk();
+    let stale = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:3":"volume_down"}}),
+        409,
+    );
+    assert_eq!(stale["error"], "profile_changed");
+    assert_eq!(deck.disk(), before);
+    // B is unaffected by A's edits.
+    let b = token(&saved, "B");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","base_token":b,"assignments":{"btn:2":"volume_up"}}),
+        200,
+    );
+
+    // An edit of the file itself changes the base too.
+    let mut edited = deck.disk();
+    edited["profiles"]["items"][0]["name"] = json!("Edited");
+    edited["profiles"]["items"][0]["assignments"]["btn:5"] = json!("volume_up");
+    std::thread::sleep(Duration::from_millis(1100));
+    std::fs::write(&deck.config, edited.to_string()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while get(port, "/api/deck")["profiles"]["items"][0]["name"] != "Edited" {
+        assert!(Instant::now() < deadline, "the file edit was not picked up");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let refused = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a2,"assignments":{}}),
+        409,
+    );
+    assert_eq!(refused["error"], "profile_changed");
+
+    // Trashed and deleted profiles are told apart from changed ones.
+    let current = token(&get(port, "/api/deck"), "A");
+    api(port, "DELETE", "/api/profiles/A", Value::Null, 200);
+    let trashed = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":current,"assignments":{}}),
+        409,
+    );
+    assert_eq!(trashed["error"], "profile_trashed");
+    api(port, "DELETE", "/api/trash/A", Value::Null, 200);
+    let deleted = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":current,"assignments":{}}),
+        409,
+    );
+    assert_eq!(deleted["error"], "profile_deleted");
+    // A profile created again under the freed id is not the one the old base was read from.
+    let b_old = token(&get(port, "/api/deck"), "B");
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    api(port, "DELETE", "/api/trash/B", Value::Null, 200);
+    let recreated = api(port, "POST", "/api/profiles", Value::Null, 201);
+    assert_eq!(recreated["profile"]["id"], "B");
+    let replaced = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","base_token":b_old,"assignments":{}}),
+        409,
+    );
+    assert_eq!(replaced["error"], "profile_replaced");
+    // Without a token the old behaviour stays (no concurrent-edit protection).
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","assignments":{"btn:4":"volume_up"}}),
+        200,
+    );
+}

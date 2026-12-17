@@ -75,3 +75,14 @@ export function placeInDraft(saved, draft, path, page) {
   if (match.length !== 1 || !Array.isArray(match[0].folder.pages?.[page])) return null;
   return { path: match[0].path, page };
 }
+
+// The nearest existing place: the location itself, else its closest parent folder (on the
+// page that holds it), else the first home page.
+export function nearest(pages, path, page) {
+  if (locate(pages, path, page)) return { path, page };
+  for (let depth = path.length - 1; depth >= 0; depth--) {
+    const up = path.slice(0, depth);
+    if (locate(pages, up, path[depth][0])) return { path: up, page: path[depth][0] };
+  }
+  return { path: [], page: 0 };
+}

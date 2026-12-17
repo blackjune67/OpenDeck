@@ -162,15 +162,28 @@ pub struct Dashboard {
     file: ConfigFile,
     // Counts config changes for the dashboard (saves and external edits). Runtime state, not a rule.
     revision: u64,
+    // Save bases answered to the browser are `{digest}.{session}.{generation}`. The digest
+    // (domain) covers the profile's content; the generation, kept only in memory, tells a
+    // profile recreated under a freed id from the one the browser read. After a restart the
+    // session differs and only the content is compared.
+    session: String,
+    generations: BTreeMap<String, u64>,
+    next_generation: u64,
     pub screen: Screen,
     pub live: web::Live,
 }
 
 impl Dashboard {
     pub fn new(path: PathBuf, cfg: &mut Value) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         let mut dashboard = Self {
             file: ConfigFile::new(path),
             revision: 0,
+            session: format!("{:x}", (nanos as u64) ^ u64::from(std::process::id())),
+            generations: BTreeMap::new(),
+            next_generation: 0,
             screen: Screen::default(),
             live: web::Live::default(),
         };
@@ -216,11 +229,14 @@ impl Dashboard {
 
     pub fn api(
         &mut self,
-        req: ApiRequest,
+        mut req: ApiRequest,
         app: &mut App,
         product: &str,
         connected: bool,
     ) -> (Reply, bool) {
+        if let Err(reply) = self.open_base(&mut req, app) {
+            return (reply, false);
+        }
         match endpoint(&req) {
             Endpoint::Settings => (
                 Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
@@ -282,6 +298,10 @@ impl Dashboard {
                             }
                         }
                         self.sync_view(app, connected);
+                        if let Some(id) = created.as_ref().and_then(|p| p["id"].as_str()) {
+                            self.next_generation += 1;
+                            self.generations.insert(id.to_owned(), self.next_generation);
+                        }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {
                             state["profile"] = created;
@@ -296,6 +316,37 @@ impl Dashboard {
         }
     }
 
+    fn generation(&self, id: &str) -> u64 {
+        self.generations.get(id).copied().unwrap_or(0)
+    }
+
+    /// Turn the browser's save base back into the content digest the rules check, refusing
+    /// a base read from an earlier profile under the same id.
+    fn open_base(&self, req: &mut ApiRequest, app: &App) -> Result<(), Reply> {
+        if req.method != tiny_http::Method::Put || req.path != "/api/deck/assignments" {
+            return Ok(());
+        }
+        let Some(token) = req.body["base_token"].as_str() else {
+            return Ok(());
+        };
+        let parts: Vec<&str> = token.split('.').collect();
+        let [digest, session, generation] = parts.as_slice() else {
+            return Ok(());
+        };
+        let id = req.body["profile_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| app.cfg["profiles"]["active"].as_str().unwrap_or_default());
+        if *session == self.session && *generation != self.generation(id).to_string() {
+            return Err(Reply::json(
+                409,
+                json!({"error": "profile_replaced", "message": format!("profile {id} was deleted and created again")}),
+            ));
+        }
+        req.body["base_token"] = json!(digest);
+        Ok(())
+    }
+
     fn state(&self, app: &App, product: &str, connected: bool) -> Value {
         let live = live_state(app, product, connected);
         let extra = live["model"] == "D200X";
@@ -304,6 +355,12 @@ impl Dashboard {
             json!({"model": live["model"], "source": live["model_source"], "extra_inputs": extra});
         state["live"] = live;
         state["revision"] = json!(self.revision);
+        if let Some(tokens) = state["profiles"]["base_tokens"].as_object_mut() {
+            for (id, token) in tokens.iter_mut() {
+                let digest = token.as_str().unwrap_or_default();
+                *token = json!(format!("{digest}.{}.{}", self.session, self.generation(id)));
+            }
+        }
         state
     }
 }

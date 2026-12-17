@@ -11,7 +11,7 @@ const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
 const work = { name: "Work", restoreId: "w", pages: [row("summary"), row("stocks")] };
 const actions = ["none", "page", "up", "home", "volume_up", "volume_down"].map((id) => ({ id, label: id, prefix: id === "page" }));
 const at = (view_id, folder_path = [], layout_page = 0, page = 0) => ({ profile_id: "A", page, folder_path, layout_page, view_id });
-const liveAt = (view) => ({ active_profile: "A", page: view.page, connected: true, model: "D200", view });
+const liveAt = (view) => ({ active_profile: view.profile_id, page: view.page, connected: true, model: "D200", view });
 const deckState = (view, extra) => ({
   actions, revision: 1, slots: [], global_assignments: {}, live: liveAt(view),
   model: extra ? { model: "D200X", source: "auto", extra_inputs: true } : { model: "D200", source: "auto", extra_inputs: false },
@@ -34,8 +34,15 @@ async function setup(t, { extra = false } = {}) {
   const { default: Page } = await vite.ssrLoadModule("/src/features/profiles/ProfilesPage.jsx");
   const { LiveProvider } = await vite.ssrLoadModule("/src/shared/live/live.jsx");
   // What the server answers to reads; tests move these behind or ahead of the event stream.
-  const server = { deck: deckState(at("v1"), extra), screen: screenAt(at("v1")) };
-  globalThis.fetch = async (url) => {
+  const server = { deck: deckState(at("v1"), extra), screen: screenAt(at("v1")), puts: [], answers: [] };
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === "PUT") {
+      server.puts.push(JSON.parse(init.body));
+      const { status = 200, body = server.deck, lost } = server.answers.shift() || {};
+      if (lost) throw new TypeError("network error"); // the request may still have landed
+      return { ok: status < 300, status, json: async () => body };
+    }
+    if (url === "api/apps/missing") return { ok: true, status: 200, json: async () => [] };
     const body = url.startsWith("api/deck/screen") ? server.screen : url === "api/deck" ? server.deck : {};
     return { ok: true, status: 200, json: async () => body };
   };
@@ -58,6 +65,18 @@ async function setup(t, { extra = false } = {}) {
     async state(view) {
       await act(async () => { source.listeners.state({ data: JSON.stringify({ live: liveAt(view) }) }); await tick(); });
     },
+    async event(name) {
+      await act(async () => { source.listeners[name]({ data: "{}" }); await tick(); await tick(); });
+    },
+    // Move the deck: the event stream first, then the reads catch up.
+    async move(view) {
+      server.deck = { ...server.deck, live: liveAt(view) };
+      server.screen = screenAt(view);
+      await this.state(view);
+      await this.settle();
+    },
+    async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
+    all: (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props)),
     async settle() { await act(async () => { await tick(); await tick(); }); },
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
     text: (node) => { const f = (n) => typeof n === "string" ? n : (n.children || []).map(f).join(""); return f(node); },
@@ -114,4 +133,230 @@ test("the same folder on a D200X keeps its buttons and knobs editable", async (t
   assert.equal(s.cls("extras").length, 1);
   await s.click(s.cls("phys")[0]);
   assert.equal(s.cls("place-keys").length, 0, "the hardware inspector replaces the place one");
+});
+
+const devAndMedia = () => {
+  const dev = { name: "Dev", restoreId: "d", pages: [row({ type: "app", name: "IDEA", path: "/Applications/IDEA.app" })] };
+  const media = { name: "Media", restoreId: "m", pages: [row("media_prev", "media_play", "media_next", "mute")] };
+  return [row(dev, media)];
+};
+const withHome = (state, home_pages, token = "t1", extra = {}) => ({
+  ...state,
+  profiles: {
+    ...state.profiles,
+    items: [{ ...state.profiles.items[0], home_pages, ...extra }],
+    base_tokens: { A: token },
+  },
+});
+const functionSelect = (s) => s.all((p) => p.className === "home-inspector")[0].findAll((n) => n.type === "select")[0];
+const saveButton = (s) => s.cls("action-bar")[0].findAll((n) => n.type === "button")[1];
+const dialogButtons = (s) => s.all((p) => p.role === "dialog")[0]?.findAll((n) => n.type === "button") || [];
+
+test("T04: editing the Dev folder while the deck moves to Media saves Dev only, then follows the deck", async (t) => {
+  const s = await setup(t);
+  const dev = at("d1", [[0, 0]]);
+  s.server.deck = withHome(deckState(dev), devAndMedia());
+  s.server.screen = screenAt(dev);
+  await s.move(dev);
+  // Following: the home editor shows the folder the deck shows.
+  assert.equal(s.cls("transfer-up").length, 1);
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  await s.click(s.cls("home-key")[3]);
+  // The deck moves to Media while the user picks a function for Dev key 4.
+  await s.move(at("m1", [[0, 1]]));
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/, "still the Dev folder");
+  assert.ok(s.cls("home-key")[3].props.className.includes("is-selected"));
+  await s.change(functionSelect(s), "summary");
+  const saved = withHome(s.server.deck, (() => { const h = devAndMedia(); h[0][0].pages[0][3] = "summary"; return h; })(), "t2");
+  s.server.answers.push({ body: saved });
+  s.server.deck = saved;
+  await s.click(saveButton(s));
+  await s.settle();
+  const put = s.server.puts[0];
+  assert.equal(put.profile_id, "A");
+  assert.equal(put.base_token, "t1");
+  assert.equal(put.home_pages[0][0].pages[0][3], "summary", "Dev key 4");
+  assert.deepEqual(put.home_pages[0][1].pages, devAndMedia()[0][1].pages, "Media untouched");
+  // Back with the deck, in Media.
+  assert.match(s.text(s.cls("home-key")[0]), /이전|Previous|prev/i);
+});
+
+test("T06: a save from an old base is refused and compared; the draft survives and can be applied again", async (t) => {
+  const s = await setup(t);
+  const home = at("v1");
+  s.server.deck = withHome(deckState(home), [row()]);
+  await s.move(home);
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.cls("key")[2]);
+  const pick = () => s.all((p) => p["aria-label"] === "btn:2")[0];
+  await s.change(pick(), "volume_up");
+  // Another window saves key 6 meanwhile; this window refetches on the event.
+  const theirs = withHome(s.server.deck, [row()], "t2", { assignments: { "btn:5": "volume_down" } });
+  s.server.deck = theirs;
+  await s.event("assignments");
+  assert.ok(s.cls("draft-stale").length === 1, "told before saving");
+  s.server.answers.push({ status: 409, body: { error: "profile_changed", message: "profile A changed since it was read" } });
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.server.puts[0].base_token, "t1", "the base the draft started from, not the refetched one");
+  assert.ok(s.all((p) => p.role === "dialog").length === 1, "conflict shown");
+  assert.equal(s.cls("action-bar")[0].props.className.includes("is-dirty"), true, "draft kept");
+  // Apply mine again on top of theirs, then save from the new base.
+  await s.click(dialogButtons(s)[0]);
+  const merged = withHome(theirs, [row()], "t3", { assignments: { "btn:5": "volume_down", "btn:2": "volume_up" } });
+  s.server.answers.push({ body: merged });
+  s.server.deck = merged;
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.server.puts[1].base_token, "t2");
+  assert.deepEqual(s.server.puts[1].assignments, { "btn:5": "volume_down", "btn:2": "volume_up" }, "theirs kept, mine added");
+  assert.equal(s.cls("action-bar")[0].props.className.includes("is-dirty"), false);
+});
+
+test("T06: a retry after a lost answer is not saved twice", async (t) => {
+  const s = await setup(t);
+  const home = at("v1");
+  s.server.deck = withHome(deckState(home), [row()]);
+  await s.move(home);
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.cls("key")[2]);
+  await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
+  // The first save landed but its answer was lost.
+  s.server.answers.push({ lost: true });
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.cls("action-bar")[0].props.className.includes("is-dirty"), true, "a failure keeps the draft");
+  s.server.deck = withHome(s.server.deck, [row()], "t2", { assignments: { "btn:2": "volume_up" } });
+  s.server.answers.push({ status: 409, body: { error: "profile_changed" } });
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.server.puts.length, 2);
+  assert.equal(s.all((p) => p.role === "dialog").length, 0, "nothing to resolve");
+  assert.equal(s.cls("action-bar")[0].props.className.includes("is-dirty"), false, "treated as saved");
+});
+
+test("T05: the deck switching profiles mid-edit neither moves the edit nor switches the deck back", async (t) => {
+  const s = await setup(t);
+  const twoProfiles = (state, active) => ({
+    ...state,
+    profiles: {
+      ...state.profiles, active,
+      items: [state.profiles.items[0], { ...state.profiles.items[0], id: "B", name: "PB" }],
+      base_tokens: { A: "a1", B: "b1" },
+    },
+  });
+  const home = at("v1");
+  s.server.deck = twoProfiles(deckState(home), "A");
+  await s.move(home);
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.cls("key")[2]);
+  await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
+  // The deck switches to B.
+  const onB = { ...at("b1"), profile_id: "B" };
+  s.server.deck = twoProfiles(deckState(onB), "B");
+  s.server.screen = screenAt(onB);
+  await s.state(onB);
+  await s.settle();
+  assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"), "still editing A");
+  assert.equal(s.all((p) => p["aria-label"] === "btn:2")[0].props.value, "volume_up");
+  // Discard keeps A as stored, and since A is not on the deck the editor stays on A.
+  await s.click(s.cls("action-bar")[0].findAll((n) => n.type === "button")[0]);
+  assert.equal(s.cls("action-bar")[0].props.className.includes("is-dirty"), false);
+  assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"));
+  assert.equal(s.server.puts.length, 0);
+  // Edit A again and save: A only, and no profile switch is requested.
+  await s.click(s.cls("key")[3]);
+  await s.change(s.all((p) => p["aria-label"] === "btn:3")[0], "volume_down");
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.server.puts.length, 1);
+  assert.equal(s.server.puts[0].profile_id, "A");
+  assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"), "stays on the inactive profile it saved");
+});
+
+test("a held folder that disappears falls back to the nearest place that exists, never a dead end", async (t) => {
+  const s = await setup(t);
+  const home = at("v1");
+  const withB = (state, bHome, tokens) => ({
+    ...state,
+    profiles: { ...state.profiles, items: [state.profiles.items[0], { ...state.profiles.items[0], id: "B", name: "PB", home_pages: bHome }], base_tokens: tokens },
+  });
+  s.server.deck = withB(deckState(home), devAndMedia(), { A: "a1", B: "b1" });
+  await s.move(home);
+  // Edit B (not on the deck): open its Dev folder and change key 4.
+  await s.click(s.cls("profile-tab")[1]);
+  await s.click(s.cls("home-key")[0]);
+  await s.click(s.cls("folder-open")[0]);
+  assert.equal(s.cls("transfer-up").length, 1);
+  await s.click(s.cls("home-key")[3]);
+  await s.change(functionSelect(s), "summary");
+  // Another window removes B's Dev folder meanwhile.
+  s.server.deck = withB(s.server.deck, [row("", devAndMedia()[0][1])], { A: "a1", B: "b2" });
+  await s.event("assignments");
+  assert.equal(s.cls("transfer-up").length, 1, "the draft still has its folder");
+  // Discard: B stays open (it is not on the deck), and the gone folder gives way to home.
+  await s.click(s.cls("action-bar")[0].findAll((n) => n.type === "button")[0]);
+  await s.settle();
+  assert.ok(s.cls("profile-tab")[1].props.className.includes("is-selected"));
+  assert.equal(s.cls("transfer-up").length, 0);
+  assert.equal(s.cls("home-key").length, 10, "an editable page, not the syncing line");
+});
+
+test("a draft whose profile was deleted can be copied to a new profile and saved there", async (t) => {
+  const s = await setup(t);
+  const home = at("v1");
+  const two = (state, items, tokens) => ({ ...state, profiles: { ...state.profiles, items, base_tokens: tokens } });
+  const a = deckState(home).profiles.items[0];
+  const b = { ...a, id: "B", name: "PB" };
+  s.server.deck = two(deckState(home), [a, b], { A: "a1", B: "b1" });
+  await s.move(home);
+  await s.click(s.cls("profile-tab")[1]);
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.cls("key")[2]);
+  await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
+  s.server.deck = two(s.server.deck, [a], { A: "a1" });
+  await s.event("assignments");
+  const banner = s.cls("draft-missing")[0];
+  assert.ok(banner, "the draft is kept and the loss is said");
+  // Copy: the server creates C; the draft moves there.
+  const c = { ...a, id: "C", name: "PC", assignments: {} };
+  const created = { ...two(s.server.deck, [a, c], { A: "a1", C: "c1" }), profile: c };
+  globalThis.fetch = ((inner) => async (url, init = {}) => (init.method === "POST" && url === "api/profiles"
+    ? { ok: true, status: 201, json: async () => created }
+    : inner(url, init)))(globalThis.fetch);
+  s.server.deck = created;
+  await s.click(banner.findAll((n) => n.type === "button")[0]);
+  await s.settle();
+  assert.ok(s.cls("profile-tab")[1].props.className.includes("is-selected"), "editing the copy");
+  assert.equal(s.cls("draft-missing").length, 0);
+  await s.click(saveButton(s));
+  await s.settle();
+  const put = s.server.puts.at(-1);
+  assert.equal(put.profile_id, "C");
+  assert.equal(put.base_token, "c1");
+  assert.equal(put.assignments["btn:2"], "volume_up");
+});
+
+test("a save into a profile created again under the same id keeps the draft, says so, and can copy it", async (t) => {
+  const s = await setup(t);
+  const home = at("v1");
+  const a = deckState(home).profiles.items[0];
+  const b = { ...a, id: "B", name: "PB" };
+  const two = (state, items, tokens) => ({ ...state, profiles: { ...state.profiles, items, base_tokens: tokens } });
+  s.server.deck = two(deckState(home), [a, b], { A: "a1", B: "b1" });
+  await s.move(home);
+  await s.click(s.cls("profile-tab")[1]);
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.cls("key")[2]);
+  await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
+  s.server.answers.push({ status: 409, body: { error: "profile_replaced" } });
+  await s.click(saveButton(s));
+  await s.settle();
+  assert.equal(s.cls("draft-missing").length, 1, "said, with the draft kept");
+  assert.equal(s.all((p) => p["aria-label"] === "btn:2")[0].props.value, "volume_up");
+  // Leaving with Discard ends it; coming back shows a clean profile without the notice.
+  await s.click(s.cls("profile-tab")[0]);
+  await s.click(dialogButtons(s)[1]);
+  await s.click(s.cls("profile-tab")[1]);
+  assert.equal(s.cls("draft-missing").length, 0);
 });

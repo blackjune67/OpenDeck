@@ -7,6 +7,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useBlocker,
 } from "@tanstack/react-router";
 import Layout from "./Layout.jsx";
 import StatusPage from "../features/status/StatusPage.jsx";
@@ -32,10 +33,18 @@ function RouteError({ error, reset }) {
   );
 }
 
+// Leaving the profile screen with unsaved changes asks there first (save / discard / keep).
+// Reload and close keep the browser's own warning (useProfileDraft).
+function ProfilesRoute() {
+  const [dirty, setDirty] = React.useState(false);
+  const leave = useBlocker({ shouldBlockFn: () => dirty, withResolver: true, enableBeforeUnload: false });
+  return <ProfilesPage leave={leave} onDirty={setDirty} />;
+}
+
 const rootRoute = createRootRoute({ component: Layout, errorComponent: RouteError });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: StatusPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
-const profilesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/profiles", component: ProfilesPage });
+const profilesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/profiles", component: ProfilesRoute });
 const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute, profilesRoute, settingsRoute]),
   history: createHashHistory(),

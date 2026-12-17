@@ -201,3 +201,63 @@ test("the deck's folder is found in a draft that moved it, or not at all", () =>
   assert.deepEqual(placeInDraft(saved, moved, [], 1), { path: [], page: 1 }, "a later home page");
   assert.equal(placeInDraft(saved, [row()], [], 1), null);
 });
+
+test("editor places: following reads the deck, pinning holds, relocation follows folder identity", async () => {
+  const { deviceOf, editorPlace, following, pin, openPlace, deckIsThere, relocate } = await import("../src/domain/editorView.js");
+  const view = { profile_id: "A", page: 0, folder_path: [[0, 4]], layout_page: 1, view_id: "x" };
+  const device = deviceOf({ connected: true, active_profile: "A", view });
+  const followed = editorPlace(following, device, "Z");
+  assert.deepEqual([followed.profileId, followed.path, followed.page, followed.feature], ["A", [[0, 4]], 1, null]);
+  assert.equal(editorPlace(following, deviceOf({ connected: false, view }), "Z").profileId, "Z", "no deck: the stored active profile's home");
+  assert.deepEqual(editorPlace(following, deviceOf({ connected: false, active_profile: "B", view }), "Z").path, []);
+  const held = pin(followed, { selected: "btn:3" });
+  assert.equal(held.follow, false);
+  const moved = deviceOf({ connected: true, active_profile: "A", view: { ...view, folder_path: [[0, 5]], view_id: "y" } });
+  assert.equal(editorPlace(held, moved), held, "a pinned place ignores deck moves");
+  assert.equal(deckIsThere(held, device), true);
+  assert.equal(deckIsThere(held, moved), false);
+  const feature = editorPlace(following, deviceOf({ connected: true, active_profile: "A", view: { ...view, page: 6 } }));
+  assert.equal(feature.feature, 6);
+  assert.equal(openPlace(feature, [], 0).feature, null, "browsing leaves the feature screen");
+
+  const work = { name: "Work", restoreId: "w", pages: [row(), row()] };
+  const before = [row("", "", "", "", work)];
+  const editor = openPlace(followed, [[0, 4]], 1, "btn:2");
+  assert.equal(relocate(editor, before, before), editor, "unchanged");
+  const after = [row(work)];
+  assert.deepEqual([relocate(editor, before, after).path, relocate(editor, before, after).selected], [[[0, 0]], null], "moved");
+  assert.deepEqual(relocate(editor, before, [row()]).path, [], "deleted: home");
+  const nested = openPlace(followed, [[0, 4], [1, 0]], 0);
+  const withChild = [row("", "", "", "", { ...work, pages: [row(), row({ name: "Kid", restoreId: "k", pages: [row()] })] })];
+  const childGone = [row("", "", "", "", work)];
+  assert.deepEqual(relocate(nested, withChild, childGone).path, [[0, 4]], "the nearest parent that exists");
+  assert.equal(relocate(following, before, after), following);
+});
+
+test("save conflicts: units, what landed, and applying mine again on the latest", async () => {
+  const { conflict, reapply } = await import("../src/domain/draftConflict.js");
+  const origin = { assignments: { "btn:1": "page:2" }, physical: { "phys:0": "volume_up" }, home_pages: [row("summary")], folder_trash: [] };
+  const latest = { ...origin, assignments: { "btn:1": "page:2", "btn:5": "home" } };
+  const draft = { assignments: { "btn:1": "page:2", "btn:2": "volume_up" }, global: { "phys:0": "mute" }, clockStyle: "dial" };
+  const c = conflict(origin, latest, draft);
+  assert.deepEqual(c.mine, ["key:btn:2", "input:phys:0", "clock"]);
+  assert.deepEqual(c.theirs, ["key:btn:5"]);
+  assert.deepEqual(c.both, []);
+  assert.equal(c.landed, false);
+  const next = reapply(origin, latest, draft, ["key:btn:2", "clock"]);
+  assert.deepEqual(next.assignments, { "btn:1": "page:2", "btn:5": "home", "btn:2": "volume_up" });
+  assert.deepEqual(next.global, origin.physical, "the input change was not chosen");
+  assert.equal(next.clockStyle, "dial");
+  assert.equal(next.pages, undefined, "the home layout stays the latest");
+  // Same key changed on both sides to different values.
+  const clash = conflict(origin, { ...origin, assignments: { "btn:1": "home" } }, { assignments: { "btn:1": "mute" }, global: origin.physical });
+  assert.deepEqual(clash.both, ["key:btn:1"]);
+  // Removing a key is a change too, and reapplying removes it.
+  const removed = reapply(origin, latest, { assignments: {}, global: origin.physical }, ["key:btn:1"]);
+  assert.deepEqual(removed.assignments, { "btn:5": "home" });
+  // Everything of mine already stored: landed.
+  assert.equal(conflict(origin, { ...latest, assignments: { ...latest.assignments, "btn:2": "volume_up" }, physical: { "phys:0": "mute" }, clock_style: "dial" }, draft).landed, true);
+  // Home and trash are whole units.
+  const home = conflict(origin, origin, { assignments: origin.assignments, global: origin.physical, pages: [row("stocks")] });
+  assert.deepEqual(home.mine, ["home"]);
+});

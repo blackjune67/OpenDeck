@@ -76,45 +76,42 @@ function Field({ label, htmlFor, children, hint }) {
   </div>;
 }
 
-export default function FolderEditor({ pages, focus, onFocused, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
+// place/onPlace: the edit place ({ path, page, slot }) owned by the profile screen. Without
+// them the editor keeps its own place (tests and standalone use). onBegin reports the start
+// of an interaction that does not change anything yet (a drag, opening quick setup).
+export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
-  const [path, setPath] = React.useState([]);
-  const [page, setPage] = React.useState(0);
-  const [slot, setSlot] = React.useState(0);
+  const [inner, setInner] = React.useState({ path: [], page: 0, slot: 0 });
+  const here = place ? { ...place, slot: place.slot ?? 0 } : inner;
+  const { path, page, slot } = here;
+  const move = (next) => (place ? onPlace(next) : setInner(next));
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState("");
   const [over, setOver] = React.useState(null); // drop highlight
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
   const current = locate(pages);
   const navigate = (nextPath, nextPage) => {
-    setPath(nextPath);
-    setPage(nextPage);
-    select(0);
-  };
-  const select = i => {
-    setSlot(i);
+    move({ path: nextPath, page: nextPage, slot: 0 });
     setName("");
     setError("");
   };
-  // Discard or a remote edit can remove the folder being viewed.
+  const select = i => {
+    move({ path, page, slot: i });
+    setName("");
+    setError("");
+  };
+  // Discard or a remote edit can remove the folder being viewed. An owned place is
+  // relocated by its owner.
   React.useEffect(() => {
-    if (!current?.[page]) navigate([], 0);
+    if (!place && !current?.[page]) navigate([], 0);
   }, [current, page]);
-  // Open the folder and page the deck shows when asked to ("Edit this location").
-  // focus = { path, page, slot, seq }; a new seq opens it again.
-  React.useEffect(() => {
-    if (!focus) return;
-    setPath(focus.path);
-    setPage(focus.page);
-    select(focus.slot ?? 0);
-    onFocused?.();
-  }, [focus?.seq]);
   const missing = useMissingApps(current?.[page] || []);
   const latest = React.useRef();
   latest.current = current?.[page]?.[slot];
-  if (!current?.[page]) return null;
+  // waiting: the place comes from the deck and the layout read does not match it yet.
+  if (waiting || !current?.[page]) return place ? <p className="preview-empty" role="status">{t("profiles.syncingHint")}</p> : null;
 
   const keys = current[page];
   const key = keys[slot];
@@ -186,7 +183,7 @@ export default function FolderEditor({ pages, focus, onFocused, assignments, ext
   const canMakeFolder = folder(key) || (!key && path.length < 2);
   return (
     <section className="folder-editor" aria-label={t("home.sectionTitle")}>
-      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate }} />
+      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate }} onOpen={onBegin} />
       <div className="home-layout">
         <div className="home-main">
           <div className="home-bar">
@@ -230,6 +227,7 @@ export default function FolderEditor({ pages, focus, onFocused, assignments, ext
                   aria-pressed={slot === i}
                   draggable={!!item && !locked}
                   onDragStart={e => {
+                    onBegin?.();
                     dragged.current = { path, page, slot: i };
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(i));
@@ -247,7 +245,7 @@ export default function FolderEditor({ pages, focus, onFocused, assignments, ext
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
+        <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })} onFocusCapture={() => onBegin?.()}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>

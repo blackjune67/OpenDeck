@@ -92,8 +92,11 @@ export function identifyFolders(pages, newId) {
 
 // The PUT api/deck/assignments body. Fields left undefined are dropped by JSON.stringify:
 // unchanged assignments, untouched home pages and an untouched folder trash are not sent.
-export const saveBody = ({ view, profile, profileId, extra, newId }) => ({
+// `profile` is the profile the draft started from and `baseToken` its save base, so the
+// server refuses the save if the stored profile changed since. The profile is always named.
+export const saveBody = ({ view, profile, profileId, extra, newId, baseToken }) => ({
   profile_id: profileId,
+  base_token: baseToken ?? undefined,
   clock_style: changedClock(view, profile) ? view.clockStyle : undefined,
   assignments: sameJson(view.assignments, profile.assignments) ? undefined : view.assignments,
   home_pages: view.pages && identifyFolders(view.pages, newId),
