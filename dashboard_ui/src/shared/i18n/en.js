@@ -72,6 +72,11 @@ export const MESSAGES = {
   "usage.connect": "Connect",
   "usage.disconnect": "Disconnect",
   "usage.confirm": "{action} {name}",
+  "usage.enabled": "Setting on",
+  "usage.disabled": "Setting off",
+  "usage.connectSetting": "Turn on the {name} setting. {help}",
+  "usage.disconnectSetting": "Turn off the {name} setting. {help}",
+  "usage.saveError": "Could not save the {name} setting. Try again.",
   "codex.connectBody": "OpenDeck will check usage with your Codex sign-in on this Mac and use recent session records if the live lookup fails.",
   "codex.disconnectBody": "OpenDeck will stop checking and displaying Codex usage. You will stay signed in to Codex.",
   "claude.title": "Claude Code usage",
@@ -365,7 +370,7 @@ export const TABS = {
   studio: ["Studio", "Worktrees page and Herdr connection"],
   market: ["Market", "Stocks and sectors on the market page"],
   sound: ["Sound", "Deck sound effects"],
-  integrations: ["Integrations", "Claude Code, Codex and other services"],
+  integrations: ["Integrations", "Service usage and parcel tracking settings"],
 };
 
 // One line of help per setting
@@ -403,7 +408,7 @@ export const HELP = {
   "sound.enabled": "Turns on deck sound effects.",
   "sound.volume": "Sound effect volume.",
   "codex.enabled": "Checks limits using your Codex sign-in on this Mac and falls back to local session records.",
-  "parcels.enabled": "Counts the parcel tracking page in the page total.",
-  "flow.enabled": "Turns on the Flow integration.",
-  "higgsfield.enabled": "Turns on the Higgsfield integration.",
+  "parcels.enabled": "Only the page count on the device changes. Shipment tracking is not yet supported.",
+  "flow.enabled": "OpenDeck only saves this setting. Usage tracking is not yet supported.",
+  "higgsfield.enabled": "OpenDeck only saves this setting. Usage tracking is not yet supported.",
 };

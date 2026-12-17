@@ -72,6 +72,11 @@ export const MESSAGES = {
   "usage.connect": "연동하기",
   "usage.disconnect": "연동 해제",
   "usage.confirm": "{name} {action}",
+  "usage.enabled": "설정 켜짐",
+  "usage.disabled": "설정 꺼짐",
+  "usage.connectSetting": "{name} 연동 설정을 켜요. {help}",
+  "usage.disconnectSetting": "{name} 연동 설정을 꺼요. {help}",
+  "usage.saveError": "{name} 연동 설정을 저장하지 못했어요. 다시 시도해 주세요.",
   "codex.connectBody": "이 Mac에 로그인된 Codex 계정으로 사용량을 조회해요. 실시간 조회가 안 되면 최근 세션 기록을 사용해요.",
   "codex.disconnectBody": "OpenDeck에서 Codex 사용량 조회와 표시를 중단해요. Codex 로그인은 유지돼요.",
   "claude.title": "Claude Code 사용량",
@@ -439,7 +444,7 @@ export const TABS = {
   studio: ["스튜디오", "워크트리 화면과 Herdr 연결"],
   market: ["증시", "증시 화면의 종목과 업종"],
   sound: ["소리", "덱 효과음"],
-  integrations: ["연동 서비스", "Claude Code, Codex와 외부 서비스"],
+  integrations: ["연동 서비스", "서비스별 사용량과 택배 조회 설정"],
 };
 
 // 설정마다 한 줄 도움말
@@ -477,7 +482,7 @@ export const HELP = {
   "sound.enabled": "덱 효과음을 켜요.",
   "sound.volume": "효과음 크기예요.",
   "codex.enabled": "이 Mac의 코덱스 로그인 정보로 한도를 조회해요. 조회가 안 되면 최근 세션 기록을 사용해요.",
-  "parcels.enabled": "택배 조회 페이지를 페이지 수에 포함해요.",
-  "flow.enabled": "Flow 연동을 켜요.",
-  "higgsfield.enabled": "Higgsfield 연동을 켜요.",
+  "parcels.enabled": "기기에 표시되는 전체 페이지 수만 바뀌어요. 배송 조회는 아직 지원하지 않아요.",
+  "flow.enabled": "연동 설정만 저장돼요. 사용량 조회는 아직 지원하지 않아요.",
+  "higgsfield.enabled": "연동 설정만 저장돼요. 사용량 조회는 아직 지원하지 않아요.",
 };

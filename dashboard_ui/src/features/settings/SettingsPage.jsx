@@ -2,7 +2,7 @@ import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import {
-  blockedBy, buildTabs, changedPaths, dashboardChange, draftProblems, matches, placeOf, same, withValue,
+  META, blockedBy, buildTabs, changedPaths, dashboardChange, draftProblems, matches, placeOf, same, withValue,
 } from "../../domain/settingsForm.js";
 import { readJson, requestJson, sendJson } from "../../shared/api/client.js";
 import { makeT, useT } from "../../shared/i18n/i18n.jsx";
@@ -12,9 +12,10 @@ import { PageHead } from "../../shared/ui/PageHead.jsx";
 import { Skeleton } from "../../shared/ui/Skeleton.jsx";
 import { useToast } from "../../shared/ui/Toast.jsx";
 import { SettingRow, controlId } from "./SettingRow.jsx";
-import UsageCard from "./UsageCard.jsx";
+import IntegrationCards from "./IntegrationCards.jsx";
 
 const TAB_KEY = "opendeck.settingsTab";
+const isDraftSetting = (spec) => !META[spec.path]?.connection;
 const readTab = () => { try { return localStorage.getItem(TAB_KEY); } catch { return null; } };
 const writeTab = (id) => { try { localStorage.setItem(TAB_KEY, id); } catch { /* 이번 화면에서만 기억 */ } };
 // Focus an element, or the first control inside it when it is a wrapper (choice rows, lists).
@@ -106,9 +107,8 @@ export function SettingsView({ onUnsaved = () => {} }) {
   if (!data || !base) return <>{head}<Skeleton /></>;
 
   const schema = data.schema;
-  // Usage connections are confirmed separately from the settings draft.
-  const codex = schema.find((s) => s.path === "codex.enabled");
-  const paths = schema.filter((s) => s !== codex).map((s) => s.path);
+  // Connections are confirmed separately from the settings draft.
+  const paths = schema.filter(isDraftSetting).map((s) => s.path);
   const view = (path) => (path in draft ? draft[path] : base[path]);
   const values = { ...base, ...draft };
   const problems = draftProblems(schema, draft);
@@ -132,10 +132,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
   };
   const discard = () => { setDraft({}); setServerErrors({}); setBase(server); setSeenServer(null); };
 
-  const changeCodex = async (enabled) => {
+  const changeConnection = async (path, enabled) => {
     setSaving(true);
     try {
-      const updated = await requestJson("api/settings", { method: "PUT", body: { values: { "codex.enabled": enabled } } });
+      const updated = await requestJson("api/settings", { method: "PUT", body: { values: { [path]: enabled } } });
       await qc.cancelQueries({ queryKey: ["settings"] });
       qc.setQueryData(["settings"], updated);
     } finally {
@@ -198,12 +198,15 @@ export function SettingsView({ onUnsaved = () => {} }) {
   const q = query.trim();
   const found = (spec) => matches(q, spec.path, [t.setting(spec.path), t.help(spec.path), other.setting(spec.path), other.help(spec.path)]);
   const showClaude = q ? matches(q, "claude statusline", [t("claude.title"), other("claude.title"), "클로드"]) : current === "integrations";
-  const showCodex = !!codex && (q ? found(codex) : current === "integrations");
-  const usage = <UsageCard claude={showClaude} codex={showCodex} codexEnabled={server["codex.enabled"]}
-                           saving={saving} onCodexChange={changeCodex} />;
-  const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter((s) => s !== codex && found(s)) })).filter((r) => r.specs.length) : [];
-  const resultCount = results.reduce((n, r) => n + r.specs.length, Number(showClaude) + Number(showCodex));
+  const connections = tabs.find((x) => x.id === "integrations")?.items.filter(
+    (s) => !isDraftSetting(s) && (q ? found(s) : current === "integrations"),
+  ) || [];
+  const integrations = <IntegrationCards claude={showClaude} specs={connections} values={server}
+                                          saving={saving} onChange={changeConnection} />;
+  const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter((s) => isDraftSetting(s) && found(s)) })).filter((r) => r.specs.length) : [];
+  const resultCount = results.reduce((n, r) => n + r.specs.length, Number(showClaude) + connections.length);
   const shown = tabs.find((x) => x.id === current);
+  const items = shown.items.filter(isDraftSetting);
   const openAdv = !!advanced[current] || shown.advanced.some((s) => marked.has(s.path));
   const moveTab = (e, i) => {
     const keys = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
@@ -277,7 +280,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
             ) : (
               <>
                 <p className="results-count">{t("settings.results", { n: resultCount })}</p>
-                {usage}
+                {integrations}
                 {results.map((r) => (
                   <section key={r.tab.id} className="card group" aria-label={t.tab(r.tab.id)}>
                     <header className="group-head">
@@ -292,9 +295,9 @@ export function SettingsView({ onUnsaved = () => {} }) {
         ) : (
           <section id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${current}`} className="settings">
             {t.tabDesc(shown.id) && <p className="view-desc">{t.tabDesc(shown.id)}</p>}
-            {usage}
-            <div className="card group">
-              {shown.items.filter((s) => s !== codex).map((s) => row(s))}
+            {integrations}
+            {(items.length > 0 || shown.advanced.length > 0) && <div className="card group">
+              {items.map((s) => row(s))}
               {shown.advanced.length > 0 && (
                 <div className={`advanced${openAdv ? " is-open" : ""}`}>
                   <button type="button" className="advanced-toggle" aria-expanded={openAdv} aria-controls={`advanced-${shown.id}`}
@@ -308,7 +311,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
           </section>
         )}
 

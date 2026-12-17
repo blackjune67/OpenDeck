@@ -94,7 +94,7 @@ test("Claude usage is searchable, requires confirmation and never saves a settin
   assert.ok(s.dirty());
 });
 
-test("one usage card has identical fields and buttons, and only commits the confirmed connection", async (t) => {
+test("four services share the usage card, parcels stay separate and all actions use the same button", async (t) => {
   store["opendeck.settingsTab"] = "general";
   const s = await setup(t);
   await s.change(s.control("aquarium_fish"), 18);
@@ -105,10 +105,20 @@ test("one usage card has identical fields and buttons, and only commits the conf
   const cards = s.all((p) => p["aria-label"] === "Usage");
   assert.equal(cards.length, 1);
   const rows = cards[0].findAllByProps({ className: "usage-row" });
-  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex"]);
-  for (const r of rows) {
+  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Flow", "Higgsfield"]);
+  const allRows = s.all((p) => p.className === "usage-row");
+  assert.equal(allRows.length, 5);
+  assert.equal(allRows[4].props["aria-label"], "Parcel tracking");
+  assert.deepEqual(s.rowPaths(), []);
+  for (const r of allRows) assert.equal(r.findByType("button").props.className, "btn btn-sm");
+  for (const r of rows.slice(0, 2)) {
     assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
     assert.equal(s.text(r.findByType("button")), "Disconnect");
+  }
+  for (const r of rows.slice(2)) {
+    assert.equal(s.text(r.findByType("button")), "Connect");
+    assert.match(s.text(r), /Usage tracking is not yet supported/);
+    assert.equal(r.findAllByType("dl").length, 0);
   }
   assert.match(s.text(rows[1]), /5h remaining75%Weekly remaining0%/);
   assert.equal(s.control("codex.enabled"), undefined);
@@ -124,6 +134,38 @@ test("one usage card has identical fields and buttons, and only commits the conf
   assert.ok(s.dirty());
   assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
   await s.click(s.tab("general"));
+  assert.equal(s.control("aquarium_fish").props.value, 18);
+});
+
+test("search and confirmation for preferences never request usage or save other edits", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "higgsfield.enabled": true }));
+  await s.change(s.control("aquarium_fish"), 18);
+  const search = s.all((p) => p.type === "search")[0];
+  const state = { "higgsfield.enabled": true };
+  for (const [q, path, next] of [["Flow", "flow.enabled", true], ["higgsfield.enabled", "higgsfield.enabled", false], ["택배", "parcels.enabled", true]]) {
+    await s.change(search, q);
+    const rows = s.all((p) => p.className === "usage-row");
+    assert.equal(rows.length, 1);
+    assert.equal(s.all((p) => p["aria-label"] === "Usage").length, path === "parcels.enabled" ? 0 : 1);
+    assert.deepEqual(s.rowPaths(), []);
+    const button = () => rows[0].findByType("button");
+    assert.equal(s.text(button()), next ? "Connect" : "Disconnect");
+    await s.click(button());
+    await s.click(s.button("Cancel"));
+    assert.equal(s.requests.length, 0);
+    await s.click(button());
+    state[path] = next;
+    s.answers.push({ body: settings(state) });
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    assert.deepEqual(s.requests.splice(0), [{ method: "PUT", url: "api/settings", body: { values: { [path]: next } } }]);
+    assert.equal(s.text(button()), next ? "Disconnect" : "Connect");
+    assert.match(s.text(rows[0]), next ? /Setting on/ : /Setting off/);
+    assert.ok(s.dirty());
+    assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
+  }
+  await s.change(search, "");
   assert.equal(s.control("aquarium_fish").props.value, 18);
 });
 

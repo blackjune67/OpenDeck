@@ -70,10 +70,10 @@ export const META = {
   "sound.enabled": { tab: "sound", inactive: true },
   "sound.volume": { tab: "sound", widget: "percent", dependsOn: "sound.enabled", inactive: true },
 
-  "codex.enabled": { tab: "integrations" },
-  "parcels.enabled": { tab: "integrations" },
-  "flow.enabled": { tab: "integrations", inactive: true },
-  "higgsfield.enabled": { tab: "integrations", inactive: true },
+  "codex.enabled": { tab: "integrations", connection: "usage" },
+  "flow.enabled": { tab: "integrations", connection: "usage", inactive: true },
+  "higgsfield.enabled": { tab: "integrations", connection: "usage", inactive: true },
+  "parcels.enabled": { tab: "integrations", connection: "parcels" },
 };
 
 const ORDER = Object.keys(META);
