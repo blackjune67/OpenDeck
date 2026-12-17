@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OpenDeck</title>
+    <script>
+      // 화면 모드를 첫 그림 전에 정한다 (shared/theme/theme.jsx와 같은 키). 자동이면 OS 설정을 따른다.
+      try {
+        var theme = localStorage.getItem("opendeck.theme");
+        if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

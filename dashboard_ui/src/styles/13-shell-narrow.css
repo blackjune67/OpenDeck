@@ -1,11 +1,23 @@
-/* Narrow screens: the nav gets its own row so no item is cut off behind the device card. */
-@media (max-width: 640px) {
-  .sidebar .brand {
-    flex: 1;
+/* Narrow screens: the top bar scrolls sideways instead of wrapping, so no control is cut off. */
+@media (max-width: 980px) {
+  .topbar {
+    gap: 14px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .sidebar .nav {
-    order: 3;
-    flex: 1 1 100%;
+  .topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .content-inner {
+    padding: 20px 16px 120px;
+  }
+}
+
+@media (max-width: 640px) {
+  .device-pill .device-state {
+    display: none;
   }
 }

@@ -7,7 +7,7 @@
 .deleted-profiles .count {
   min-width: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--raised-2);
   color: var(--text-2);
   font-size: 12px;
@@ -58,7 +58,7 @@
 .deleted-name {
   min-width: 0;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 590;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

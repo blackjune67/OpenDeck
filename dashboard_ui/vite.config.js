@@ -8,6 +8,8 @@ export default defineConfig({
   build: {
     outDir: "../dashboard_dist",
     emptyOutDir: true,
+    // 글꼴(woff2)은 index.css 안에 data URI로 넣는다: Rust 서버는 아래 세 파일만 서빙한다
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? true : undefined),
     // 이름을 고정한다: Rust 서버가 이 파일들을 바이너리에 그대로 넣어 둔다 (src/dashboard/web.rs)
     rollupOptions: { output: { entryFileNames: "assets/index.js", assetFileNames: "assets/index[extname]" } },
   },

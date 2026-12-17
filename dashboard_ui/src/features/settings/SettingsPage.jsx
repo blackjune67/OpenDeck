@@ -256,6 +256,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
           <button type="button" className="btn btn-sm btn-quiet" aria-label={t("toast.close")} onClick={() => setAfterSave(null)}><Icon name="x" /></button>
         </div>
       )}
+      <div className="settings-layout">
       <div className="view-tabs settings-tabs" role="tablist" aria-label={t("settings.tabs")}>
         {tabs.map((x, i) => {
           const n = countIn(x);
@@ -317,6 +318,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
             </div>}
           </section>
         )}
+      </div>
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
