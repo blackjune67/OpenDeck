@@ -98,67 +98,23 @@ impl App {
         !self.nav.page.in_feature_cycle() || self.cfg["feature_page_switching"] == true
     }
 
-    // Keep navigation from the launching layout available on feature screens.
-    pub(crate) fn feature_navigation(&self, i: u8) -> Option<&str> {
-        if self.nav.page == Page::Home || i >= 10 {
-            return None;
-        }
-        if self.nav.folder_path.is_empty()
-            && self.nav.layout_page == 0
-            && controls::assignment(&self.cfg, &format!("btn:{i}")).is_some()
-        {
-            return None;
-        }
-        self.layout_pages()[self.nav.layout_page][i as usize]
-            .as_str()
-            .filter(|id| matches!(*id, "up" | "home" | "page_prev" | "page_next"))
-    }
-
-    // Runtime-only escape for a layout saved with different hardware.
-    // Use the same page graph as the editor, including indirect exits.
+    /// 다른 모델에서 저장한 폴더에 나갈 길이 없으면 홈 키를 임시로 제공한다.
     pub(crate) fn fallback_home(&self) -> Option<u8> {
+        if self.nav.page != Page::Home || self.nav.folder_path.is_empty() {
+            return None;
+        }
         let profile = controls::profile(&self.cfg);
-        let display = &profile["assignments"];
-        let free = |i: u8| display[format!("btn:{i}")].is_null();
-        if self.nav.page == Page::Home && !self.nav.folder_path.is_empty() {
-            let pages = util::list(self.layout_pages());
-            let shared = dashboard::shared_navigation(profile, self.extra_inputs);
-            if dashboard::reachable_exits(pages, &shared).get(self.nav.layout_page) == Some(&false)
-            {
-                let row = &pages[self.nav.layout_page];
-                return (0..10u8)
-                    .rev()
-                    .find(|&i| row[i as usize] == "")
-                    .or_else(|| free(13).then_some(13))
-                    .or(Some(9));
-            }
+        let pages = util::list(self.layout_pages());
+        let shared = dashboard::shared_navigation(profile, self.extra_inputs);
+        if dashboard::reachable_exits(pages, &shared).get(self.nav.layout_page) != Some(&false) {
+            return None;
         }
-        // The stock panel has its own hold-to-go-up gesture. Only an explicit
-        // wide-key assignment can take that exit away.
-        if self.nav.page == Page::Stocks && self.display_binding(13).is_some() {
-            let mut shared = dashboard::shared_navigation(profile, self.extra_inputs);
-            if free(11) {
-                shared[1] = "";
-            }
-            let exit = |id: &str| {
-                matches!(id, "home" | "up" | "page:0")
-                    || (self.paging_enabled() && matches!(id, "page_prev" | "page_next"))
-            };
-            if !shared.into_iter().any(exit)
-                && !(0..10).any(|i| {
-                    self.feature_navigation(i)
-                        .or_else(|| controls::assignment(&self.cfg, &format!("btn:{i}")))
-                        .is_some_and(exit)
-                })
-            {
-                // Every unassigned quote key otherwise opens the same heatmap.
-                return (0..10)
-                    .rev()
-                    .find(|&i| free(i) && self.feature_navigation(i).is_none())
-                    .or_else(|| free(11).then_some(11));
-            }
-        }
-        None
+        let row = &pages[self.nav.layout_page];
+        (0..10u8)
+            .rev()
+            .find(|&i| row[i as usize] == "")
+            .or_else(|| profile["assignments"]["btn:13"].is_null().then_some(13))
+            .or(Some(9))
     }
 
     pub(in crate::app) fn step_page(&mut self, d: i8) -> Vec<Intent> {

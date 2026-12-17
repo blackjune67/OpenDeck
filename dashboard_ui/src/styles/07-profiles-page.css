@@ -127,6 +127,27 @@
   font-weight: 590;
 }
 
+.deck-heading {
+  align-items: center;
+}
+
+.protected-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.protected-keys p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--text-2);
+  word-break: keep-all;
+}
+
+.deck .preview-keys {
+  max-width: 720px;
+}
+
 .section-label .muted {
   font-weight: 400;
   font-size: 13px;

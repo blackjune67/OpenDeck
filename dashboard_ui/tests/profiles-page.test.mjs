@@ -52,6 +52,13 @@ async function setup(t) {
     async serverUpdate(state) {
       await act(async () => { client.setQueryData(["deck"], state); await new Promise((r) => setTimeout(r, 5)); });
     },
+    async screen(page) {
+      const keys = Array.from({ length: 14 }, (_, i) => ({ slot: `btn:${i}`, icon: true, title: `Quote ${i}`, rev: page }));
+      await act(async () => {
+        client.setQueryData(["deck-screen"], { page, page_name: page === 6 ? "Stocks" : null, keys });
+        await new Promise((r) => setTimeout(r, 5));
+      });
+    },
     cls,
     one: (name) => cls(name)[0],
     select: (label) => all((p) => p["aria-label"] === label)[0],
@@ -64,6 +71,63 @@ async function setup(t) {
     discardButton: () => cls("action-bar")[0].findAll((n) => n.type === "button")[0],
   };
 }
+
+test("feature previews protect all keys while hardware and explicit Home editing stay available", async (t) => {
+  const s = await setup(t);
+  await s.click(s.cls("view-tab")[1]);
+  await s.change(s.select("btn:0"), "home");
+  await s.screen(6);
+  assert.equal(s.deckKeys().length, 0);
+  assert.equal(s.cls("preview-key").length, 14);
+  assert.equal(s.cls("protected-keys").length, 1);
+  assert.equal(s.select("btn:0"), undefined);
+  assert.equal(s.cls("swap").length, 0);
+  for (const key of s.cls("preview-key")) {
+    assert.equal(key.props.onClick, undefined);
+    assert.equal(key.props.onDrop, undefined);
+    assert.equal(key.findByType("img").props.draggable, false);
+  }
+  await s.click(s.cls("phys")[1]);
+  await s.change(s.select("phys:1"), "volume_down");
+  await s.click(s.cls("knob-dial")[0]);
+  await s.change(s.select("knob:0:press"), "up");
+  assert.equal(s.cls("preview-key").length, 14);
+  await s.click(s.one("switch-deck-view"));
+  assert.equal(s.deckKeys().length, 14);
+  assert.equal(s.cls("key-icon").length, 0);
+  await s.click(s.deckKeys()[0]);
+  assert.equal(s.select("btn:0").props.value, "home");
+  await s.change(s.select("btn:0"), "volume_up");
+  await s.click(s.one("switch-deck-view"));
+  assert.equal(s.select("btn:0"), undefined);
+  assert.equal(s.requests.filter(r => r.method === "PUT").length, 0);
+  s.answers.push({ body: deckState() });
+  await s.click(s.saveButton());
+  assert.deepEqual(s.requests.find(r => r.method === "PUT").body, {
+    profile_id: "A", assignments: { "btn:0": "volume_up", "btn:1": "page:2" },
+    global_assignments: { "phys:1": "volume_down", "knob:0:press": "up" },
+  });
+  assert.equal(s.cls("preview-key").length, 14);
+  await s.screen(0);
+  assert.equal(s.deckKeys().length, 14);
+  assert.equal(s.cls("switch-deck-view").length, 0);
+});
+
+test("D200 feature screens stay read-only and inactive profiles never show their icons", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate({ ...deckState(), model: { model: "D200", source: "manual", extra_inputs: false } });
+  await s.click(s.cls("view-tab")[1]);
+  for (const page of [1, 2, 4, 6, 17]) {
+    await s.screen(page);
+    assert.equal(s.cls("preview-key").length, 14);
+    assert.equal(s.deckKeys().length, 0);
+    assert.equal(s.cls("extras").length, 0);
+  }
+  await s.click(s.cls("profile-tab")[1]);
+  assert.equal(s.deckKeys().length, 14);
+  assert.equal(s.cls("key-icon").length, 0);
+  assert.equal(s.dirty(), false);
+});
 
 test("wide clock choices follow the profile draft and never replace a key action", async (t) => {
   const s = await setup(t);

@@ -51,6 +51,7 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 | Stocks | Market heatmap and portfolio |
 | Device detail | CPU, memory, disk and Mole cleanup for one machine |
 
+- Summary, Limits, Machines, Device detail and Stocks each control all 14 display keys. In **Profiles & inputs**, choose **Edit Home** to change Home keys without leaving the current screen on the deck. D200X physical buttons and knobs keep their profile actions on every screen.
 - By default, Previous and Next keep you on the current Summary, Machines or Stocks screen. To move directly between them, turn on **Settings → Device → Switch screens with Previous and Next** and save. Home and folder paging work either way.
 - Hold the center key to cycle brightness through 20, 50, 80 and 100.
 - On Stocks, tap the wide key to cycle through the same six views as the center key.

@@ -156,6 +156,37 @@ fn missing_config_uses_defaults() {
 }
 
 #[test]
+fn all_ten_quotes_survive_home_assignments_and_navigation_shortcuts() {
+    let s = Sandbox::new();
+    let quotes: Vec<_> = (1..=10)
+        .map(|i| json!({"name":format!("Q{i}"),"code":i.to_string(),"price":"100","change":1.0}))
+        .collect();
+    let market = s.file("market.json", &json!({"quotes":quotes}).to_string());
+    for assignments in [
+        json!({}),
+        json!({"btn:7":"none","btn:8":"none","btn:11":"volume_up"}),
+    ] {
+        let config = json!({"ui_lang":"ko","profiles":{"active":"A","items":[{
+            "id":"A","assignments":assignments,
+            "home_pages":[["summary","stocks","machines","","","","","page_next","up",""]]
+        }]}});
+        let cfg = s.file("config.json", &config.to_string());
+        let shot = s.snapshot(&[
+            "--config",
+            path(&cfg),
+            "--snapshot",
+            "6",
+            "--fixture",
+            path(&market),
+        ]);
+        for (i, quote) in quotes.iter().enumerate() {
+            assert_eq!(shot["keys"][i]["header"], quote["name"]);
+        }
+        assert_eq!(shot["keys"][11]["title"], "보기");
+    }
+}
+
+#[test]
 fn snapshots_render_fixtures_in_both_languages() {
     let s = Sandbox::new();
     let ko = s.file("ko.json", r#"{"ui_lang":"ko"}"#);

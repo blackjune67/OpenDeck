@@ -429,6 +429,10 @@ fn attached_folder_round_trip() {
 
     fn press(app: &mut App, index: u8) {
         for action in [1, 0] {
+            // The wide key returns to the launching folder on a long press.
+            if index == 13 && action == 0 {
+                std::thread::sleep(Duration::from_millis(810));
+            }
             app.handle(
                 Event {
                     index,
@@ -533,7 +537,7 @@ fn attached_folder_round_trip() {
             "--input-type=module",
             "-e",
             r#"
-        import {addSetup,blankPage} from './dashboard_ui/src/quickSetup.js';
+        import {addSetup,blankPage} from './dashboard_ui/src/domain/quickSetup.js';
         console.log(JSON.stringify(addSetup([blankPage(),blankPage()],{},'개발')));
     "#,
         ])
@@ -562,16 +566,12 @@ fn attached_folder_round_trip() {
         (8, (2, 1, 0)),
         (8, (2, 0, 0)),
         (1, (2, 0, 1)),
-        (9, (2, 0, 0)),
+        (13, (2, 0, 0)),
         (9, (1, 0, 0)),
-        (1, (1, 0, 3)),
-        (13, (1, 0, 16)),
-        (9, (1, 0, 3)),
-        (9, (1, 0, 0)),
-        (2, (1, 0, 4)),
+        (1, (1, 0, 4)),
         (0, (1, 0, 17)),
-        (9, (1, 0, 4)),
-        (9, (1, 0, 0)),
+        (10, (1, 0, 4)),
+        (13, (1, 0, 0)),
         (3, (2, 0, 0)),
         (8, (2, 1, 0)),
         (7, (0, 0, 0)),
@@ -656,14 +656,22 @@ mod navigation_tests {
             {"id":"A","physical":{"knob:0:press":"profile:B","phys:1":"profile:B"},"assignments":{"btn:1":"profile:B"}},
             {"id":"B","physical":{"knob:2:press":"profile:B"},"assignments":{}}
         ]}});
-        let plan = |extra: bool| match execute(&mut cfg.clone(), Command::DeletePlan("B"), extra, &RULES) {
+        let plan = |extra: bool| match execute(
+            &mut cfg.clone(),
+            Command::DeletePlan("B"),
+            extra,
+            &RULES,
+        ) {
             Ok(domain::profile::Outcome::Read(value)) => value["assigned"].clone(),
             _ => panic!("delete plan is a read"),
         };
         // D200: no physical buttons or knobs, so none are named
         assert_eq!(plan(false), json!(["btn:1"]));
         // D200X: the same slots plus the physical ones, other profiles prefixed with their id
-        assert_eq!(plan(true), json!(["knob:0:press", "phys:1", "btn:1", "B/knob:2:press"]));
+        assert_eq!(
+            plan(true),
+            json!(["knob:0:press", "phys:1", "btn:1", "B/knob:2:press"])
+        );
     }
 
     #[test]

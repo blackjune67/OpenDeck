@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canDrop, draftBase, identifyFolders, isDirty, saveBody, setSlot, setSlots, swapKeys, viewOf,
+  canDrop, displayContext, draftBase, identifyFolders, isDirty, movable, saveBody, setSlot, setSlots, swapKeys, viewOf,
 } from "../src/domain/profileDraft.js";
 import { currentRotation, rotationFunctions, split } from "../src/domain/deckSlots.js";
 
@@ -37,7 +37,22 @@ test("dirty: an untouched trash or pages field does not count, an emptied trash 
   assert.ok(isDirty({ ...base, trash: [{ name: "x" }] }, profile));
 });
 
-test("canDrop keeps its grouping: the home branch is OR-ed after the set-key checks", () => {
+test("only Home is editable, including when device state and the last screen arrive separately", () => {
+  const home = { page: 0 };
+  const hidden = { mode: "home", screen: null };
+  assert.deepEqual(displayContext({ active: true, live: home, screen: home }), { mode: "home", screen: home });
+  for (const page of [1, 2, 4, 6, 17]) {
+    const ctx = { active: true, live: { page, connected: true }, screen: { page } };
+    assert.deepEqual(displayContext(ctx), { mode: "preview", screen: ctx.screen });
+    assert.deepEqual(displayContext({ ...ctx, screen: home }), { mode: "preview", screen: null });
+    assert.deepEqual(displayContext({ ...ctx, live: home }), { mode: "preview", screen: null });
+    assert.deepEqual(displayContext({ ...ctx, editHome: true }), { mode: "editHome", screen: null });
+    assert.deepEqual(displayContext({ ...ctx, active: false }), hidden);
+    assert.deepEqual(displayContext({ ...ctx, live: { page, connected: false } }), hidden);
+  }
+});
+
+test("only the home editor accepts key drags and swaps", () => {
   const view = { assignments: { "btn:1": "page:2", "btn:4": { type: "app" } }, global: {} };
   const home = profile.home_pages[0];
   const ctx = { view, onHome: true, home };
@@ -60,8 +75,8 @@ test("swapping on the home page swaps shortcuts and the icon preview order too",
   assert.deepEqual(next.iconMap.slice(0, 4), [0, 3, 2, 1]);
   assert.equal(swapKeys(draftBase(null, profile), ctx, 2, 4), null, "two empty keys do not swap");
   const off = swapKeys(draftBase(null, profile), { ...ctx, onHome: false }, 1, 3);
-  assert.equal(off.pages, undefined);
-  assert.equal(off.iconMap, undefined);
+  assert.equal(off, null);
+  assert.equal(movable({ ...ctx, onHome: false }, 1), false);
 });
 
 test("save body: unchanged parts are left out; preview state never leaks", () => {

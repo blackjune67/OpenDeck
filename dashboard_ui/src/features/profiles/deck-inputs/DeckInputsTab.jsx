@@ -5,15 +5,15 @@ import { canDrop, draftBase, movable, setSlot, setSlots, swapKeys } from "../../
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
+import ScreenPreview from "../../../shared/deck/ScreenPreview.jsx";
 import { Cap } from "./Cap.jsx";
 import Inspector from "./Inspector.jsx";
 import { Knob } from "./Knob.jsx";
 
 // The keys · buttons · knobs tab. It edits the page's shared draft through onDraft;
 // drag state and broken-icon tracking are screen state and stay here.
-// onHome: the deck shows the home page for this profile (or it is not the device's profile).
-// isActive: this profile is the one on the device, so its drawn icons can be shown.
-export default function DeckInputsTab({ deck, screen, profile, draft, view, onHome, isActive, selected, onSelect, onDraft, onNotice }) {
+export default function DeckInputsTab({ deck, screen, profile, draft, view, mode, onEditHome, selected, onSelect, onDraft, onNotice }) {
+  const onHome = mode !== "preview";
   const t = useT();
   const [drag, setDrag] = React.useState(null); // { from, over }
   const [brokenIcons, setBrokenIcons] = React.useState({}); // 못 받은 그림 주소 → 글자 칸으로
@@ -22,7 +22,7 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
   const pages = view.pages || profile.home_pages;
   const home = pages[0];
   const ctx = { view, onHome, home, pages };
-  const iconMap = onHome && view.iconMap ? view.iconMap : IDENTITY;
+  const iconMap = view.iconMap ?? IDENTITY;
   const drop = (a, b) => canDrop(ctx, a, b);
   const base = () => draftBase(draft, profile);
 
@@ -34,7 +34,7 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
   };
   const dropKey = (from, to) => {
     if (!drop(from, to)) return;
-    if (onHome && isFolder(home[to]) && !view.assignments[`btn:${to}`]) {
+    if (isFolder(home[to]) && !view.assignments[`btn:${to}`]) {
       if (view.assignments[`btn:${from}`]) return onNotice(t.inputs("home.assigned", extra));
       const result = transferKey(pages, [], 0, from, to);
       if (result?.error) return onNotice(t(result.error));
@@ -49,12 +49,12 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
     const slot = `btn:${i}`;
     const from = iconMap[i]; // 저장 전 미리보기: 옮겨 온 키의 그림을 보여 준다
     const assigned = view.assignments[slot] === NONE ? t("profiles.none") : actionName(view.assignments[slot], deck, t);
-    const shortcut = onHome && i < 10;
+    const shortcut = i < 10;
     const label = assigned || (shortcut ? home[i]?.name || (home[i] && t("home." + home[i])) : screenLabel(screen, `btn:${from}`)) || t("profiles.pageDefault");
     // 장치가 지금 이 칸에 보여 주는 그림 (칸 내용이 바뀔 때만 rev 가 바뀌어 다시 받는다)
     const k = screen?.keys?.find((x) => x.slot === `btn:${from}`);
     const appIcon = view.assignments[slot]?.icon || (shortcut && !assigned && home[i]?.type === "app" && home[i].icon);
-    const src = appIcon ? "data:image/png;base64," + appIcon : isActive && (!shortcut || k?.title === label) && k?.icon ? `api/deck/screen/icon/${from}.png?rev=${k.rev}` : null;
+    const src = appIcon ? "data:image/png;base64," + appIcon : (!shortcut || k?.title === label) && k?.icon ? `api/deck/screen/icon/${from}.png?rev=${k.rev}` : null;
     const icon = src && !brokenIcons[src];
     const canMove = movable(ctx, i);
     const dropOk = drag && drop(drag.from, i);
@@ -82,12 +82,21 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
   return (
     <>
       <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: profile.name })}>
-        <div className="section-label">
-          <span>{t(onHome ? "profiles.homeKeys" : "profiles.displayKeys", { name: profile.name })}</span>
-          <span className="drag-hint"><Icon name="move" />{t(onHome ? "profiles.dragHintHome" : "profiles.dragHint")}</span>
+        <div className="section-label deck-heading">
+          {onHome
+            ? <span>{t("profiles.homeKeys", { name: profile.name })}</span>
+            : <span className="protected-label"><Icon name="lock" />{t("profiles.previewTitle", { page: screen?.page_name || t("profiles.featureScreen") })}</span>}
+          {mode !== "home" && (
+            <button type="button" className="btn btn-sm switch-deck-view" onClick={() => onEditHome(!onHome)}>
+              <Icon name={onHome ? "activity" : "home"} />{t(onHome ? "profiles.showLive" : "profiles.editHome")}
+            </button>
+          )}
+          {onHome && <span className="drag-hint"><Icon name="move" />{t("profiles.dragHintHome")}</span>}
         </div>
         <div className="deck">
-          <div className="keys">{Array.from({ length: 14 }, (_, i) => keyButton(i))}</div>
+          {onHome
+            ? <div className="keys">{IDENTITY.map(keyButton)}</div>
+            : screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t("status.waiting")}</p>}
           {extra && (
             <div className="extras">
               <div className="extras-group">
@@ -116,11 +125,19 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
         </div>
         {!extra && <p className="deck-note">{t("profiles.d200xOnly")}</p>}
       </section>
-      <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
+      {!onHome && sel.startsWith("btn:") ? (
+        <aside className="card inspector protected-keys">
+          <h2 className="inspector-title">{t("profiles.protectedTitle")}</h2>
+          <p>{t("profiles.protectedHint")}</p>
+          {extra && <p>{t("profiles.hardwareHint")}</p>}
+        </aside>
+      ) : (
+        <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
                  clockStyle={view.clockStyle ?? profile.clock_style}
                  onClockChange={clockStyle => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}
                  onSwap={swap} canDrop={drop} />
+      )}
     </>
   );
 }
