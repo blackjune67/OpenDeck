@@ -33,8 +33,8 @@ export const setSlots = (base, updates) => ({ ...base, global: { ...base.global,
 
 // ---- 키 끌어 옮기기: 두 키의 지정 기능을 맞바꾼다. 덱이 홈 화면이면 홈 바로 가기 자리도 함께 ----
 // ctx = { view, onHome, home } where home is the first home page row.
-// Moved verbatim: the home-layout branch is joined to the earlier conditions by a separate ||
-// (docs/dashboard-refactoring-plan.md §5). Whether that is intended is a separate question.
+// Moved verbatim: the home-layout branch is joined to the earlier conditions by a separate ||.
+// Whether that is intended is a separate question.
 export const canDrop = ({ view, onHome, home }, a, b) =>
   !(a === WIDE_KEY && view.assignments[`btn:${b}`]?.type === "app") &&
   !(b === WIDE_KEY && view.assignments[`btn:${a}`]?.type === "app") &&

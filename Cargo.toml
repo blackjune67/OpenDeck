@@ -29,3 +29,6 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [dev-dependencies]
 # Architecture rules for src/dashboard (tests/architecture.rs). Pinned: 0.x API.
 archunit = "=0.0.9"
+# Reads source files as Rust syntax for the path rules in the same test.
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }

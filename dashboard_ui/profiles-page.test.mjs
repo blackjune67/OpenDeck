@@ -1,5 +1,5 @@
 // Characterization of the profile screen's draft behaviour, written before it was split
-// up (docs/dashboard-refactoring-plan.md, stage 2b). Both tabs edit one draft; the
+// up. Both tabs edit one draft; the
 // PUT body omits unchanged parts; failures keep the draft; refetches do not reset it.
 import assert from "node:assert/strict";
 import test from "node:test";

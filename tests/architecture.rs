@@ -1,5 +1,4 @@
 //! Architecture rules for `src/dashboard`, checked with ArchUnitRust (crate `archunit`).
-//! See docs/dashboard-refactoring-plan.md §3.
 //!
 //! - `domain` is pure: it depends on no other file of the crate and on no crate but `std`
 //!   and `serde_json`, and it does no I/O.
@@ -7,39 +6,56 @@
 //!   crate and I/O limits, and knows nothing of HTTP (`Reply`, `ApiRequest`, `tiny_http`).
 //!
 //! ArchUnitRust follows `use` trees, `super::`/`crate::` paths and fully qualified calls, but
-//! only resolves dependencies to crate names, so `std::fs` and `std` look the same to it. A
-//! text rule (comments removed) covers the I/O parts of `std` and macros that print.
-//! Not seen: names produced by macros, and code reached through a re-export of another
-//! module's items under a local name.
+//! only resolves dependencies to crate names, so `std::fs` and `std` look the same to it. The
+//! I/O and HTTP rules therefore read each file as Rust syntax (`syn`) and check every path it
+//! names: `use` trees with groups and renames, paths in code and types, macro names, and paths
+//! written inside macro arguments. Spacing and comments do not matter, and string contents are
+//! not paths. Not seen: names produced by macros, items reached through a glob import, and
+//! code reached through a re-export of another module's items under a local name.
 //!
 //! Every rule is also run against a small fixture crate, once clean and once per planted
 //! violation, so a rule that silently stops matching fails this test.
 
 use archunit::{pattern, project_files_in, Checkable, FileInfo, ImportKind};
+use proc_macro2::{TokenStream, TokenTree};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use syn::visit::{self, Visit};
 
 const DOMAIN: &str = "src/dashboard/domain/**";
 const APPLICATION: &str = "src/dashboard/application/**";
 
-// What pure code must not mention (after comments are removed).
-const DOMAIN_TEXT_BANS: &[&str] = &[
-    "std::fs",
-    "std::io",
-    "std::net",
-    "std::process",
-    "std::thread",
-    "std::env",
-    "SystemTime",
-    "Instant",
-    "print!",
-    "println!",
-    "eprintln!",
-    "eprint!",
-    "dbg!",
-];
+/// Paths a file must not name.
+struct Bans {
+    /// Matched from the start of a path, segment by segment: `std::fs` bans `std::fs` and
+    /// `std::fs::read`, not `std::fsx`.
+    prefixes: &'static [&'static str],
+    /// Matched against any segment, for types that may be reached by any route.
+    names: &'static [&'static str],
+    /// Macro names, matched against the last segment of a macro path.
+    macros: &'static [&'static str],
+}
 
-// What use cases must not mention, in addition to the domain bans.
-const APPLICATION_TEXT_BANS: &[&str] = &["Reply", "ApiRequest", "tiny_http", "anyhow"];
+// I/O, clocks and printing: what pure code must not use.
+const DOMAIN_BANS: Bans = Bans {
+    prefixes: &[
+        "std::fs",
+        "std::io",
+        "std::net",
+        "std::process",
+        "std::thread",
+        "std::env",
+    ],
+    names: &["SystemTime", "Instant"],
+    macros: &["print", "println", "eprint", "eprintln", "dbg"],
+};
+
+// What use cases must not use, in addition to the domain bans.
+const APPLICATION_BANS: Bans = Bans {
+    prefixes: &["tiny_http", "anyhow"],
+    names: &["Reply", "ApiRequest"],
+    macros: &[],
+};
 
 type Check = fn(&Path) -> Result<usize, String>;
 
@@ -47,42 +63,171 @@ fn count(result: archunit::CheckResult) -> Result<usize, String> {
     result.map(|v| v.len()).map_err(|e| e.to_string())
 }
 
-// The code a text rule looks at: comments removed and string literals emptied.
-// Raw strings (r"…") and char literals are not parsed; the dashboard domain does not use
-// raw strings, and a quote in a char literal would only make the check stricter.
-fn without_comments(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
-    let mut rest = source;
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix("//") {
-            rest = after.find('\n').map_or("", |i| &after[i..]);
-        } else if let Some(after) = rest.strip_prefix("/*") {
-            rest = after.find("*/").map_or("", |i| &after[i + 2..]);
-        } else if rest.starts_with('"') {
-            // Drop string contents: text in a literal is data, and a "//" in one is not a comment.
-            let end = rest[1..]
-                .char_indices()
-                .scan(false, |escaped, (i, c)| {
-                    let done = !*escaped && c == '"';
-                    *escaped = !*escaped && c == '\\';
-                    Some((i, done))
-                })
-                .find(|&(_, done)| done)
-                .map_or(rest.len(), |(i, _)| i + 2);
-            out.push_str("\"\"");
-            rest = &rest[end..];
-        } else {
-            let c = rest.chars().next().unwrap();
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
-        }
-    }
-    out
+/// One path a file names, as segments. A macro call is marked so that a function that
+/// happens to share a macro's name is not taken for it.
+#[derive(Debug, PartialEq)]
+struct Named {
+    segments: Vec<String>,
+    from_use: bool,
+    macro_call: bool,
 }
 
-fn no_banned_text(file: &FileInfo, bans: &[&str]) -> bool {
-    let code = without_comments(&file.content);
-    bans.iter().all(|ban| !code.contains(ban))
+#[derive(Default)]
+struct Collector {
+    named: Vec<Named>,
+    // Local names a `use` renamed (`use std::io as sio;`), with the index of their path.
+    renames: Vec<(String, usize)>,
+}
+
+impl Collector {
+    fn push(&mut self, segments: Vec<String>, from_use: bool, macro_call: bool) {
+        if !segments.is_empty() {
+            self.named.push(Named {
+                segments,
+                from_use,
+                macro_call,
+            });
+        }
+    }
+
+    fn use_tree(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
+        match tree {
+            syn::UseTree::Path(p) => {
+                prefix.push(p.ident.to_string());
+                self.use_tree(prefix, &p.tree);
+                prefix.pop();
+            }
+            syn::UseTree::Name(n) if n.ident == "self" => self.push(prefix.clone(), true, false),
+            syn::UseTree::Name(n) => {
+                let mut full = prefix.clone();
+                full.push(n.ident.to_string());
+                self.push(full, true, false);
+            }
+            syn::UseTree::Rename(r) => {
+                let mut full = prefix.clone();
+                if r.ident != "self" {
+                    full.push(r.ident.to_string());
+                }
+                self.push(full, true, false);
+                // Remember the local name, so later uses of it expand to the full path.
+                self.renames
+                    .push((r.rename.to_string(), self.named.len() - 1));
+            }
+            syn::UseTree::Glob(_) => self.push(prefix.clone(), true, false),
+            syn::UseTree::Group(g) => {
+                for tree in &g.items {
+                    self.use_tree(prefix, tree);
+                }
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Collector {
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        self.use_tree(&mut Vec::new(), &item.tree);
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        let segments = path.segments.iter().map(|s| s.ident.to_string()).collect();
+        self.push(segments, false, false);
+        visit::visit_path(self, path);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        let segments = mac
+            .path
+            .segments
+            .iter()
+            .map(|s| s.ident.to_string())
+            .collect();
+        self.push(segments, false, true);
+        // Macro arguments are not parsed as Rust; read the paths written in their tokens.
+        let mut run = Vec::new();
+        self.macro_tokens(mac.tokens.clone(), &mut run);
+        self.push(run, false, false);
+    }
+}
+
+impl Collector {
+    // Collects `a::b::c` runs of identifiers joined by `::`, at any nesting depth.
+    fn macro_tokens(&mut self, tokens: TokenStream, run: &mut Vec<String>) {
+        let mut colons = 0;
+        for token in tokens {
+            match token {
+                TokenTree::Ident(ident) => {
+                    if colons != 2 {
+                        self.push(std::mem::take(run), false, false);
+                    }
+                    run.push(ident.to_string());
+                    colons = 0;
+                }
+                TokenTree::Punct(p) if p.as_char() == ':' && colons < 2 => colons += 1,
+                TokenTree::Group(group) => {
+                    self.push(std::mem::take(run), false, false);
+                    let mut inner = Vec::new();
+                    self.macro_tokens(group.stream(), &mut inner);
+                    self.push(inner, false, false);
+                    colons = 0;
+                }
+                _ => {
+                    self.push(std::mem::take(run), false, false);
+                    colons = 0;
+                }
+            }
+        }
+    }
+}
+
+/// Every path `source` names. A path that starts with a name brought in by `use` is
+/// expanded to the full path: after `use std::time;`, `time::Instant` reads as
+/// `std::time::Instant`.
+fn named_paths(source: &str) -> Result<Vec<Named>, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut collector = Collector::default();
+    collector.visit_file(&file);
+    let mut local: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for named in collector.named.iter().filter(|n| n.from_use) {
+        let last = named.segments.last().unwrap();
+        if last != "*" {
+            local.insert(last.clone(), named.segments.clone());
+        }
+    }
+    for (name, index) in &collector.renames {
+        local.insert(name.clone(), collector.named[*index].segments.clone());
+    }
+    for named in collector.named.iter_mut().filter(|n| !n.from_use) {
+        if let Some(full) = local.get(&named.segments[0]) {
+            named.segments.splice(0..1, full.iter().cloned());
+        }
+    }
+    Ok(collector.named)
+}
+
+/// The banned paths `source` names, as `a::b` (macros as `name!`).
+fn banned_paths(source: &str, bans: &[&Bans]) -> Result<Vec<String>, String> {
+    let starts_with = |segments: &[String], prefix: &str| {
+        let prefix: Vec<_> = prefix.split("::").collect();
+        segments.len() >= prefix.len() && segments.iter().zip(&prefix).all(|(a, b)| a == b)
+    };
+    Ok(named_paths(source)?
+        .into_iter()
+        .filter(|n| {
+            bans.iter().any(|b| {
+                if n.macro_call {
+                    return b.macros.iter().any(|m| n.segments.last().unwrap() == m);
+                }
+                b.prefixes.iter().any(|p| starts_with(&n.segments, p))
+                    || n.segments.iter().any(|s| b.names.contains(&s.as_str()))
+            })
+        })
+        .map(|n| n.segments.join("::") + if n.macro_call { "!" } else { "" })
+        .collect())
+}
+
+// A file that does not parse fails the rule.
+fn follows(file: &FileInfo, bans: &[&Bans]) -> bool {
+    banned_paths(&file.content, bans).is_ok_and(|found| found.is_empty())
 }
 
 fn rules() -> Vec<(&'static str, Check)> {
@@ -112,10 +257,7 @@ fn rules() -> Vec<(&'static str, Check)> {
                 project_files_in(root)
                     .in_path(DOMAIN)
                     .should()
-                    .adhere_to(
-                        |f| no_banned_text(f, DOMAIN_TEXT_BANS),
-                        "uses I/O or printing",
-                    )
+                    .adhere_to(|f| follows(f, &[&DOMAIN_BANS]), "uses I/O or printing")
                     .check(),
             )
         }),
@@ -150,10 +292,7 @@ fn rules() -> Vec<(&'static str, Check)> {
                         .in_path(APPLICATION)
                         .should()
                         .adhere_to(
-                            |f| {
-                                no_banned_text(f, DOMAIN_TEXT_BANS)
-                                    && no_banned_text(f, APPLICATION_TEXT_BANS)
-                            },
+                            |f| follows(f, &[&DOMAIN_BANS, &APPLICATION_BANS]),
                             "uses I/O or HTTP types",
                         )
                         .check(),
@@ -191,9 +330,42 @@ fn dashboard_source_follows_every_architecture_rule() {
 }
 
 #[test]
-fn comment_stripping_keeps_code_and_strings() {
-    let code = without_comments("a // std::fs\n/* std::io */ b \"// x \\\" println!\" c");
-    assert_eq!(code, "a \n b \"\" c");
+fn path_rules_read_use_groups_spacing_renames_and_macro_arguments() {
+    let source = r#"
+use std::{collections::BTreeMap, fs::{self, read}, io as sio};
+use std::time;
+// std::net in a comment is not code
+fn f(_: BTreeMap<u8, u8>) {
+    let _ = "std::process in a string is data";
+    let _ = std :: env :: var("x");
+    let _ = time::Instant::now();
+    let _ = sio::stdin();
+    let _ = format!("{:?}", std::thread::current());
+    println!("x");
+}
+fn println() {}
+fn g() { println(); }
+"#;
+    let found = banned_paths(source, &[&DOMAIN_BANS]).unwrap();
+    assert_eq!(
+        found,
+        [
+            "std::fs",
+            "std::fs::read",
+            "std::io",
+            "std::env::var",
+            "std::time::Instant::now",
+            "std::io::stdin",
+            "std::thread::current",
+            "println!",
+        ]
+    );
+    let allowed = "use std::{collections::BTreeSet, fmt::Write};\nfn f(_: std::collections::BTreeMap<u8, u8>) {}\n";
+    assert_eq!(
+        banned_paths(allowed, &[&DOMAIN_BANS]).unwrap(),
+        Vec::<String>::new()
+    );
+    assert!(banned_paths("fn (", &[&DOMAIN_BANS]).is_err());
 }
 
 // ---- fixture crate: clean, then one planted violation per rule ----
@@ -220,7 +392,10 @@ const CLEAN: &[(&str, &str)] = &[
         "use super::b::B;\nuse serde_json::Value;\n// std::fs is fine in a comment\npub fn a(_: Value, _: B) -> std::collections::BTreeMap<u8, u8> { Default::default() }\n",
     ),
     ("src/dashboard/domain/b.rs", "pub struct B;\n"),
-    ("src/dashboard/domain/c.rs", "pub fn c() -> &'static str { \"println!\" }\n"),
+    (
+        "src/dashboard/domain/c.rs",
+        "use std::{collections::BTreeSet, fmt};\npub fn c(_: BTreeSet<u8>, _: fmt::Error) -> &'static str { \"println! std::fs\" }\n",
+    ),
 ];
 
 const PLANTED: &[(&str, &str, &str)] = &[
@@ -248,6 +423,26 @@ const PLANTED: &[(&str, &str, &str)] = &[
         "domain does no I/O and prints nothing",
         "src/dashboard/domain/c.rs",
         "pub fn c() { println!(\"x\"); }\n",
+    ),
+    (
+        "domain does no I/O and prints nothing",
+        "src/dashboard/domain/c.rs",
+        "use std::{collections::BTreeMap, fs};\npub fn c(_: BTreeMap<u8, u8>) { let _ = fs::read(\"x\"); }\n",
+    ),
+    (
+        "domain does no I/O and prints nothing",
+        "src/dashboard/domain/c.rs",
+        "pub fn c() { let _ = std :: io :: stdin(); }\n",
+    ),
+    (
+        "domain does no I/O and prints nothing",
+        "src/dashboard/domain/c.rs",
+        "use std::time as clock;\npub fn c() { let _ = clock::SystemTime::now(); }\n",
+    ),
+    (
+        "domain does no I/O and prints nothing",
+        "src/dashboard/domain/c.rs",
+        "pub fn c() -> String { format!(\"{:?}\", std::env::args()) }\n",
     ),
     (
         "domain and application files have no cycles",

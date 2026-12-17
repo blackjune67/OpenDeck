@@ -1,4 +1,4 @@
-// Architecture tests (docs/dashboard-refactoring-plan.md §3, "경계 검증").
+// Architecture tests:
 // 1. the layer table itself, allowed and forbidden cases;
 // 2. every rule against the real src/;
 // 3. every rule against a small fixture project, once clean and once with a planted

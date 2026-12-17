@@ -962,8 +962,7 @@ fn folder_move_and_explicit_copy_preserve_slots_and_reject_overflow() {
     assert_eq!(deck.disk(), persisted);
 }
 
-// Characterization checks added before the dashboard refactor
-// (docs/dashboard-refactoring-plan.md, stage 0). They pin contracts that the
+// Characterization checks added before the dashboard refactor. They pin contracts that the
 // other tests exercise but do not assert.
 #[test]
 fn refactor_contracts_body_limit_noop_switch_trash_query_and_failed_profile_write() {

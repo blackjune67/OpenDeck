@@ -1,5 +1,5 @@
 // Architecture rules for dashboard_ui/src, checked with ArchUnitTS (npm "archunit").
-// See docs/dashboard-refactoring-plan.md §3 and architecture.test.mjs.
+// See architecture.test.mjs.
 //
 // Layers: app → features → shared → domain. Inside features, each top-level feature only
 // imports itself; inside profiles, the two tabs (deck-inputs, home-editor) do not import
