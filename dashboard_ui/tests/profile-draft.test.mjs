@@ -333,6 +333,28 @@ test("save conflicts: a folder delete or restore takes its home layout and trash
   assert.deepEqual(unrelated.mine, ["home", "trash"]);
   assert.deepEqual(unrelated.linked, []);
 
+  // The other way: Work was deleted elsewhere. My unrelated layout edit, taken alone, would
+  // put Work back while the latest trash also holds it; mine comes as a whole instead.
+  const gone = { ...origin, home_pages: [row("summary")], folder_trash: [theirsEntry] };
+  const myEdit = { assignments: {}, global: {}, pages: [row("stocks", work)] };
+  const other = conflict(origin, gone, myEdit);
+  assert.deepEqual(other.mine, ["home"]);
+  assert.deepEqual(other.linked, [["home", "trash"]]);
+  const whole = reapply(origin, gone, myEdit, ["home"]);
+  assert.deepEqual(whole.pages, [row("stocks", work)]);
+  assert.deepEqual(whole.trash, [], "Work is in the layout only");
+  // My permanent delete of an old trash entry, next to Work deleted elsewhere: Work is kept
+  // somewhere, not lost.
+  const old = { id: "old", parentId: null, page: 0, slot: 9, folder: { name: "Old", pages: [row()] } };
+  const withOld = { ...origin, folder_trash: [old] };
+  const goneToo = { ...withOld, home_pages: [row("summary")], folder_trash: [old, theirsEntry] };
+  const purge = { assignments: {}, global: {}, trash: [] };
+  const purged = reapply(withOld, goneToo, purge, ["trash"]);
+  const count = (v) => JSON.stringify(v ?? null).split('"restoreId":"w"').length - 1;
+  assert.equal(count(purged.pages ?? goneToo.home_pages) + count(purged.trash ?? goneToo.folder_trash), 1, "Work exactly once");
+  // Neither side moved a folder: nothing is linked.
+  assert.deepEqual(conflict(origin, latest, myEdit).linked, []);
+
   // The dialog turns the two on and off together.
   const { createElement: h } = await import("react");
   const { act, create } = await import("react-test-renderer");

@@ -60,9 +60,11 @@ function restoreIds(v, out = new Set()) {
   return out;
 }
 
-// Did the draft move a folder between the layout and the folder trash (a delete or a
-// restore)? Then its home layout and its trash are one change: taking only one would leave
-// the folder in neither place, or in both.
+// Did a side move a folder between the layout and the folder trash (a delete or a restore)?
+// Then the home layout and the trash are one change: taking mine for one and the latest for
+// the other would leave the folder in neither place, or in both. It counts for either side:
+// a folder deleted elsewhere is in the latest trash and not in its layout, so my layout with
+// the latest trash would hold it twice.
 function movesFolders(start, edit) {
   const before = new Set((start.trash || []).map((e) => e.id));
   const after = new Set((edit.trash || []).map((e) => e.id));
@@ -88,7 +90,9 @@ export function conflict(origin, latest, draft) {
   const theirs = unitsBetween(start, now);
   const both = mine.filter((id) => theirs.includes(id) && !sameJson(value(edit, id), value(now, id)));
   const landed = mine.every((id) => sameJson(value(edit, id), value(now, id)));
-  const linked = movesFolders(start, edit) ? LINKED.filter((g) => g.every((id) => mine.includes(id))) : [];
+  const linked = movesFolders(start, edit) || movesFolders(start, now)
+    ? LINKED.filter((g) => g.some((id) => mine.includes(id)))
+    : [];
   return { mine, theirs, both, landed, linked };
 }
 
@@ -103,7 +107,8 @@ export function withLinked(chosen, linked = []) {
 // Units linked by a folder delete or restore are applied together (see conflict).
 export function reapply(origin, latest, draft, picked) {
   const edit = filled(draft, origin);
-  const linked = movesFolders(asDraft(origin), edit) ? LINKED : [];
+  const start = asDraft(origin);
+  const linked = movesFolders(start, edit) || movesFolders(start, asDraft(latest)) ? LINKED : [];
   const chosen = withLinked(picked, linked);
   const next = { assignments: { ...(latest.assignments || {}) }, global: { ...(latest.physical || {}) } };
   for (const id of chosen) {
