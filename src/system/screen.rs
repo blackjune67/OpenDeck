@@ -28,7 +28,6 @@ pub struct Frame {
     /// 이 프레임을 만들 때의 위치. 전송이 끝난 뒤의 탐색 상태가 아니다.
     pub view: Option<View>,
     pub en: bool,
-    pub original: Arc<Tiles>,
     tiles: Arc<Tiles>,
     // Stable throughout a minute, shared by the device's animation frames.
     clock_preview: Option<Arc<Wide>>,
@@ -37,11 +36,7 @@ pub struct Frame {
 
 impl Frame {
     fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
-        let presentation::Composed {
-            original,
-            tiles,
-            wide,
-        } = presentation::compose(app, now);
+        let presentation::Composed { tiles, wide } = presentation::compose(app, now);
         let clock_preview = app.clock_visible().then(|| {
             // A settled clock at the start of the minute.
             let minute =
@@ -55,11 +50,15 @@ impl Frame {
             page: app.nav().page,
             view: app.view().cloned(),
             en: app.en(),
-            original: Arc::new(original),
             tiles: Arc::new(tiles),
             clock_preview,
             wide,
         }
+    }
+
+    /// The tiles sent to the device: key assignments drawn over the base screen.
+    pub fn tiles(&self) -> &Tiles {
+        &self.tiles
     }
 
     fn only_clock_changed(&self, previous: &Self) -> bool {
@@ -69,7 +68,6 @@ impl Frame {
             && self.view == previous.view
             && self.en == previous.en
             && self.tiles == previous.tiles
-            && self.original == previous.original
             && self.wide != previous.wide
     }
 }

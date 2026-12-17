@@ -210,7 +210,7 @@ impl Runtime {
                     frame.page,
                     frame.view.as_ref(),
                     frame.en,
-                    &frame.original,
+                    frame.tiles(),
                     icons,
                 );
                 self.dashboard.live.screen_changed();

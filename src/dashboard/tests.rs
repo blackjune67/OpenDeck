@@ -98,16 +98,13 @@ fn http_assignments_drive_input_and_current_icons() {
     let draw = Renderer::new().unwrap();
     let render = || {
         let mut rig = rig.lock().unwrap();
-        let (mut original, mut original_wide) =
-            presentation::layout::page(&rig.app, chrono::DateTime::UNIX_EPOCH);
-        crate::locale::render(&mut original, &mut original_wide, true);
         let (sent, wide) = presentation::render(&rig.app, 0);
         let icons = draw.icons(&sent, &wide).unwrap();
         let page = rig.app.nav().page;
         let view = rig.app.view().cloned();
         rig.dashboard
             .screen
-            .publish(page, view.as_ref(), true, &original, icons);
+            .publish(page, view.as_ref(), true, &sent, icons);
     };
     let icon = |i: u8| {
         use std::io::Read;
@@ -172,11 +169,35 @@ fn http_assignments_drive_input_and_current_icons() {
     assert_eq!(screen["page"], 0);
     assert_eq!(screen["rev"], 2);
     assert_eq!(screen["keys"].as_array().unwrap().len(), 14);
-    assert_eq!(screen["keys"][0]["title"], "Summary");
+    // The names are those of the drawn keys: key 1 is covered by its assignment.
+    assert_eq!(screen["keys"][0]["title"], "Go to page 4");
+    let wide_before = screen["keys"][10].clone();
     assert_eq!(screen["keys"][0]["image"], false);
     assert_eq!(screen["keys"][0]["icon"], true);
     assert_eq!(screen["keys"][0]["rev"], 2);
     assert_eq!(screen["keys"][13]["rev"], 1);
+    // A shared key (11) covered by an action: its text follows its picture, not the ◀ below.
+    request(
+        &base,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"assignments":{"btn:0":"page:4","btn:10":"volume_up"}}),
+        200,
+    );
+    render();
+    let screen = request(&base, "GET", "/api/deck/screen", Value::Null, 200);
+    let covered = &screen["keys"][10];
+    assert_ne!(
+        covered["title"], wide_before["title"],
+        "{covered} vs {wide_before}"
+    );
+    let (sent, _) = presentation::render(&rig.lock().unwrap().app, 0);
+    let drawn = crate::presentation::keys::screen_keys(&sent);
+    for i in 0..14 {
+        for part in ["header", "title", "sub"] {
+            assert_eq!(screen["keys"][i][part], drawn[i][part], "key {i} {part}");
+        }
+    }
     {
         let app = &mut rig.lock().unwrap().app;
         assert!(matches!(
@@ -204,7 +225,7 @@ fn http_assignments_drive_input_and_current_icons() {
     let disk = crate::config::load_config(&dir.path().join("config.json")).unwrap();
     assert_eq!(
         disk["profiles"]["items"][0]["assignments"],
-        json!({"btn:0":"page:4"})
+        json!({"btn:0":"page:4","btn:10":"volume_up"})
     );
     assert_eq!(
         disk["profiles"]["items"][0]["physical"]["knob:0:left"],
