@@ -6,7 +6,6 @@ use crate::system::{apps, controls};
 
 pub(super) fn inputs(app: &App, tiles: &mut Tiles, wide: &mut Wide) {
     let en = app.en();
-    controls::overlays(tiles, &app.cfg, app.local_shortcuts());
     for i in 0..14 {
         match app.display_binding(i) {
             Some(Binding::App(assigned)) => {
@@ -20,6 +19,8 @@ pub(super) fn inputs(app: &App, tiles: &mut Tiles, wide: &mut Wide) {
                     tiles.insert(i, nav);
                 } else if id == "none" {
                     tiles.insert(i, deck::Tile::default());
+                } else {
+                    tiles.insert(i, controls::action_tile(&app.cfg, id));
                 }
             }
             None => {}

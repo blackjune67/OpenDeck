@@ -536,6 +536,7 @@ mod tests {
         app.message("Notification", vec![], 10);
         unchanged(&app);
         app.go(Page::Summary);
+        app.go(Page::Home);
         for action in ["up", "none", "volume_up"] {
             app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!(action);
             unchanged(&app);

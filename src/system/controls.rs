@@ -1,7 +1,7 @@
 //! Native media, volume, brightness, and input controls.
 
 use crate::{
-    deck::{tile, Event, Tiles},
+    deck::{tile, Event, Tile},
     util::{list, output, run, text},
 };
 use serde_json::Value;
@@ -249,40 +249,34 @@ pub fn media_label(id: &str, en: bool) -> Option<&'static str> {
     Some(if en { action_spec(id)?.1 } else { ko })
 }
 
-pub fn overlays(tiles: &mut Tiles, cfg: &Value, local_shortcuts: bool) {
-    let first = if local_shortcuts { 10 } else { 0 };
-    for i in first..14 {
-        let Some(a) = assignment(cfg, &format!("btn:{i}")).filter(|s| *s != "none") else {
-            continue;
-        };
-        let (base, arg) = a.split_once(':').unwrap_or((a, ""));
-        let icon = [
-            ("device_brightness", "DECK"),
-            ("brightness", "BRIGHT"),
-            ("volume", "VOLUME"),
-            ("profile", "PROFILE"),
-            ("refresh", "REFRESH"),
-            ("media", "MEDIA"),
-            ("page", "PAGE"),
-        ]
-        .into_iter()
-        .find(|(p, _)| base.starts_with(p))
-        .map_or("ACTION", |(_, i)| i);
-        let label = action_spec(a).map_or(a, |spec| spec.1);
-        let title = match base {
-            "page" if !arg.is_empty() => format!("Go to page {arg}"),
-            "profile" => profiles(cfg)
-                .iter()
-                .find(|p| p["id"] == arg)
-                .map_or(arg, |p| text(&p["name"]))
-                .into(),
-            _ => label.into(),
-        };
-        let mut t = tile(icon, title, "", "#7aa2f7");
-        t.bg = "#1a1b26".into();
-        t.raw_header = true;
-        tiles.insert(i, t);
-    }
+pub fn action_tile(cfg: &Value, a: &str) -> Tile {
+    let (base, arg) = a.split_once(':').unwrap_or((a, ""));
+    let icon = [
+        ("device_brightness", "DECK"),
+        ("brightness", "BRIGHT"),
+        ("volume", "VOLUME"),
+        ("profile", "PROFILE"),
+        ("refresh", "REFRESH"),
+        ("media", "MEDIA"),
+        ("page", "PAGE"),
+    ]
+    .into_iter()
+    .find(|(p, _)| base.starts_with(p))
+    .map_or("ACTION", |(_, i)| i);
+    let label = action_spec(a).map_or(a, |spec| spec.1);
+    let title = match base {
+        "page" if !arg.is_empty() => format!("Go to page {arg}"),
+        "profile" => profiles(cfg)
+            .iter()
+            .find(|p| p["id"] == arg)
+            .map_or(arg, |p| text(&p["name"]))
+            .into(),
+        _ => label.into(),
+    };
+    let mut t = tile(icon, title, "", "#7aa2f7");
+    t.bg = "#1a1b26".into();
+    t.raw_header = true;
+    t
 }
 #[derive(Default)]
 struct Pending {
@@ -779,18 +773,18 @@ mod tests {
         assert_eq!(level_index(&config), 1);
         assert!(model("ulanzi", &config));
         assert!(!model("D200", &config));
-        let mut p = crate::deck::blank();
-        p.insert(1, tile("Original", "tile", "", crate::deck::DIM));
-        overlays(&mut p, &config, false);
+        let display = |slot| action_tile(&config, assignment(&config, slot).unwrap());
+        let brightness = display("btn:0");
+        let deck = display("btn:2");
         assert_eq!(
-            (&*p[&0].header, &*p[&0].title),
+            (&*brightness.header, &*brightness.title),
             ("BRIGHT", "Screen brightness down")
         );
         assert_eq!(
-            (&*p[&2].header, &*p[&2].title),
+            (&*deck.header, &*deck.title),
             ("DECK", "Device brightness up")
         );
-        assert_eq!(p[&1].header, "Original");
+        assert_eq!(assignment(&config, "btn:1"), Some("none"));
         for (index, encoder, action_code, key) in [
             (15, false, 1, "phys:0"),
             (17, true, 3, "knob:0:right"),

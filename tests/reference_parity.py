@@ -13,7 +13,6 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-import button_overlay
 import dashboard
 import i18n
 import market
@@ -45,7 +44,6 @@ def market_keys(binary, config, fixture):
             "input_actions": {"btn:2": "volume_up", "btn:4": "media_next", "btn:7": "none"},
         }
         config.write_text(json.dumps(settings))
-        names = {"volume_up": "Volume up", "media_next": "Next track"}
         indices = [market.Index("KOSPI", "2,500.00", 0.12, "OPEN"), market.Index("KOSDAQ", "789.30", -1.2, "CLOSE")]
         with patch.object(i18n, "LANG", lang):
             for i, (view, quotes) in enumerate(zip(market.VIEWS, by_view)):
@@ -58,7 +56,6 @@ def market_keys(binary, config, fixture):
                     nxt = market.VIEW_LABEL[market.VIEWS[(i + 1) % 6]]
                     # OpenDeck has no agent or worktree pages, so it counts seven pages.
                     expected = {**pages.page_market(view, rows), **pages.nav(6, 7, 50, ("보기", f"→ {nxt}"))}
-                    expected = button_overlay.overlay_assignments(expected, settings["input_actions"], names.__getitem__)
                     native = snapshot(binary, config, fixture, 6, view)
                     assert native["keys"] == dashboard.screen_keys(expected), (lang, view, native["keys"], dashboard.screen_keys(expected))
                     wide = [row[0] for row in native["wide"]]
@@ -176,7 +173,7 @@ def main(binary):
         invalid_args(binary)
         if "--live" in sys.argv[2:]:
             local_mole(binary, config)
-    print("Reference key parity passed for six market views, missing data, overlays, and both LLM pages in Korean and English.")
+    print("Reference key parity passed for six market views, missing data, protected keys, and both LLM pages in Korean and English.")
 
 
 if __name__ == "__main__":

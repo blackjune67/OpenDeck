@@ -86,12 +86,13 @@ fn wide_style_and_hold_leave_dedicated_panels_and_overrides_intact() {
     app.toast = None;
     app.handle(button(13, 0), false);
     assert_eq!(app.nav.page, Page::Summary);
+    app.go(Page::Home);
     for action in ["none", "volume_up"] {
         app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!(action);
         let intents = app.handle(button(13, 1), false);
         assert_eq!(intents.len(), usize::from(action == "volume_up"));
         assert!(app.handle(button(13, 0), false).is_empty());
-        assert_eq!(app.nav.page, Page::Summary);
+        assert_eq!(app.nav.page, Page::Home);
     }
 }
 
@@ -121,6 +122,38 @@ fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
         .push(json!(["up", "", "", "", "", "", "", "", "", ""]));
     app.press(0, Duration::ZERO);
     assert_eq!(app.fallback_home(), None);
+}
+
+#[test]
+fn feature_screens_own_all_display_keys_without_changing_the_profile() {
+    let mut app = folder_app();
+    let profile = &mut app.cfg["profiles"]["items"][0];
+    profile["home_pages"][0][8] = json!("up");
+    for i in 0..14 {
+        profile["assignments"][format!("btn:{i}")] = match i {
+            7 | 8 => json!("none"),
+            10..=12 => json!({"type":"app","name":"Example","path":"/Applications/Example.app"}),
+            _ => json!("volume_up"),
+        };
+    }
+    let saved = app.cfg.clone();
+    let home = render(&app, 0);
+    for page in Page::ALL.into_iter().filter(|p| *p != Page::Home) {
+        app.go(page);
+        let mut expected = crate::presentation::layout::page(&app, chrono::DateTime::UNIX_EPOCH);
+        crate::locale::render(&mut expected.0, &mut expected.1, app.en());
+        assert_eq!(render(&app, 0), expected, "{page:?}");
+        for i in 0..14 {
+            assert!(app.display_binding(i).is_none(), "{page:?} key {i}");
+        }
+    }
+    app.go(Page::Home);
+    assert_eq!(app.cfg, saved);
+    assert_eq!(render(&app, 0), home);
+    assert!(matches!(
+        app.handle(button(11, 1), false).as_slice(),
+        [Intent::LaunchApp(_)]
+    ));
 }
 
 #[test]
@@ -156,15 +189,17 @@ fn market_retains_view_switching_and_has_an_escape() {
     assert_eq!(app.nav.folder_path, [(0, 0)]);
     app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!("volume_up");
     app.go(Page::Stocks);
-    assert_eq!(render(&app, 0).0[&9].sub, "Home");
+    assert_eq!(app.fallback_home(), None);
+    assert!(app.handle(button(13, 1), false).is_empty());
+    assert!(matches!(
+        app.handle(button(13, 0), false).as_slice(),
+        [Intent::Refresh(Feed::Market(3))]
+    ));
+    app.press(13, LONG);
     assert!(matches!(
         app.handle(button(13, 1), false).as_slice(),
         [Intent::System(controls::Job::Volume(1))]
     ));
-    app.handle(button(13, 0), false);
-    assert_eq!(app.nav.page, Page::Stocks);
-    app.cfg["profiles"]["items"][0]["assignments"]["btn:10"] = json!("up");
-    assert_eq!(app.fallback_home(), None);
 }
 
 #[test]
@@ -228,8 +263,12 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
     app.cfg["profiles"]["items"][0]["home_pages"] =
         json!([["", "", "", "", "", "", "", "", "", "page_next"]]);
     app.go(Page::Stocks);
-    assert_eq!(app.fallback_home(), Some(8));
+    assert_eq!(app.fallback_home(), None);
     app.handle(button(9, 1), false);
+    assert!(matches!(
+        app.handle(button(9, 0), false).as_slice(),
+        [Intent::OpenHeatTab]
+    ));
     assert_eq!(app.nav.page, Page::Stocks);
     app.cfg["feature_page_switching"] = json!(true);
     assert_eq!(app.fallback_home(), None);
@@ -358,7 +397,7 @@ fn navigation_all_display_keys_physical_buttons_and_knob_presses() {
                     controls::navigation(action, false).unwrap().sub
                 );
             }
-            if action == "up" {
+            if action == "up" && index >= 15 {
                 app.go(Page::Summary);
                 tap(&mut app);
                 assert_eq!(
@@ -587,12 +626,13 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
     ));
     let (_, wide) = render(&app, 0);
     assert_eq!(wide.0[0].0, "CLAUDE · Limits");
-    for page in [Page::Summary, Page::Home] {
-        app.handle(button(9, 1), false);
-        app.handle(button(9, 0), false);
-        assert_eq!(app.nav.page, page);
-        assert_eq!(app.nav.folder_path, [(0, 0)]);
-    }
+    // 기능 화면의 뒤로 키와 시계 길게 누르기로 원래 폴더까지 돌아온다.
+    app.handle(button(10, 1), false);
+    app.handle(button(10, 0), false);
+    assert_eq!(app.nav.page, Page::Summary);
+    app.press(13, LONG);
+    assert_eq!(app.nav.page, Page::Home);
+    assert_eq!(app.nav.folder_path, [(0, 0)]);
     app.press(1, Duration::ZERO);
     assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Limits, None));
     app.navigate(Action::Up);
@@ -657,7 +697,7 @@ fn page_six_tile_actions_and_center_wrap() {
 }
 
 #[test]
-fn physical_button_rotation_and_assigned_display_do_not_run_page_action() {
+fn legacy_display_actions_are_home_only_but_hardware_bindings_remain_active() {
     let mut app = App::new(json!({"ui_lang":"ko","input_actions":{
         "btn:11":"volume_up","btn:0":"none","knob:1:left":"brightness_down","phys:1":"media_play_pause"
     }}));
@@ -667,14 +707,17 @@ fn physical_button_rotation_and_assigned_display_do_not_run_page_action() {
         encoder,
         action,
     };
+    assert!(app.handle(ev(11, false, 1), false).is_empty());
     assert!(matches!(
-        app.handle(ev(11, false, 1), false).as_slice(),
-        [Intent::System(controls::Job::Volume(1))]
+        app.handle(ev(11, false, 0), false).as_slice(),
+        [Intent::Refresh(Feed::Market(1))]
     ));
-    assert!(app.handle(ev(11, false, 0), false).is_empty());
     assert!(app.handle(ev(0, false, 1), false).is_empty());
-    assert!(app.handle(ev(0, false, 0), false).is_empty());
-    assert_eq!(app.nav.view, 0);
+    assert!(matches!(
+        app.handle(ev(0, false, 0), false).as_slice(),
+        [Intent::OpenHeatTab]
+    ));
+    assert_eq!(app.nav.view, 1);
     assert!(matches!(
         app.handle(ev(18, true, 2), true).as_slice(),
         [Intent::System(controls::Job::Brightness(-1))]
@@ -792,7 +835,7 @@ fn feature_switching_is_opt_in_and_keeps_the_launching_folder() {
     assert_eq!(app.nav.page, Page::Stocks);
     tap(&mut app, 10);
     assert_eq!(app.nav.page, Page::Machines);
-    tap(&mut app, 9);
+    app.press(13, LONG);
     assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 1));
     assert_eq!(app.nav.folder_path, [(0, 0)]);
     tap(&mut app, 10);
@@ -800,7 +843,7 @@ fn feature_switching_is_opt_in_and_keeps_the_launching_folder() {
 }
 
 #[test]
-fn feature_switching_covers_assigned_inputs_without_disabling_other_actions() {
+fn feature_switching_covers_physical_inputs_and_ignores_home_overrides() {
     let mut app = folder_app();
     let profile = &mut app.cfg["profiles"]["items"][0];
     profile["home_pages"][0][1] = json!("page_next");
@@ -809,7 +852,7 @@ fn feature_switching_covers_assigned_inputs_without_disabling_other_actions() {
     profile["physical"]["knob:0:press"] = json!("page_prev");
     app.cfg["feature_page_switching"] = json!(false);
     app.go(Page::Machines);
-    for index in [1, 10, 15, 17] {
+    for index in [10, 12, 15, 17] {
         if index < 14 {
             assert_eq!(render(&app, 0).0[&index], deck::Tile::default());
         }
@@ -827,10 +870,6 @@ fn feature_switching_covers_assigned_inputs_without_disabling_other_actions() {
             assert_eq!(app.nav.page, Page::Machines);
         }
     }
-    assert!(matches!(
-        app.handle(button(12, 1), true).as_slice(),
-        [Intent::System(controls::Job::Volume(1))]
-    ));
     app.cfg["feature_page_switching"] = json!(true);
     app.handle(button(15, 1), true);
     assert_eq!(app.nav.page, Page::Stocks);

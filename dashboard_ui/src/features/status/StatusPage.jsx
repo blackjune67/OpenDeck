@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { useDeck, useDeckScreen } from "../../shared/deck/queries.js";
+import ScreenPreview from "../../shared/deck/ScreenPreview.jsx";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { actionName, rotationName, slotName } from "../../shared/deck/slotLabels.js";
 import { useLive } from "../../shared/live/live.jsx";
@@ -41,25 +42,6 @@ function DeckControls({ deck, physical }) {
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-function ScreenPreview({ screen }) {
-  const t = useT();
-  const keys = screen?.keys || [];
-  if (!keys.some((k) => k.icon)) return <p className="preview-empty">{t("status.noScreen")}</p>;
-  return (
-    <div className="preview-keys">
-      {Array.from({ length: 14 }, (_, i) => {
-        const k = keys.find((x) => x.slot === `btn:${i}`);
-        return (
-          <span key={i} className={`preview-key${i === 13 ? " is-wide" : ""}`}>
-            {k?.icon && <img src={`api/deck/screen/icon/${i}.png?rev=${k.rev}`} alt="" draggable={false}
-                             onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />}
-          </span>
-        );
-      })}
     </div>
   );
 }

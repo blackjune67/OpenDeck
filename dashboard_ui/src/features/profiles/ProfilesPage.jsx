@@ -1,7 +1,7 @@
 import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
-import { saveBody } from "../../domain/profileDraft.js";
+import { displayContext, saveBody } from "../../domain/profileDraft.js";
 import { sendJson } from "../../shared/api/client.js";
 import { DECK_KEY, useDeck, useDeckScreen } from "../../shared/deck/queries.js";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
@@ -44,6 +44,13 @@ export default function ProfilesPage() {
   const [tab, setTab] = React.useState(() => sessionStorage.getItem("opendeck.profileTab") || "home");
   const pickTab = (id) => { setTab(id); sessionStorage.setItem("opendeck.profileTab", id); };
 
+  const [editHome, setEditHome] = React.useState(false);
+  const activeId = live?.active_profile ?? deck?.profiles.active;
+  const display = displayContext({ active: editId === activeId, live: live ?? deck?.live, screen, editHome });
+  React.useEffect(() => {
+    if (display.mode === "home") setEditHome(false);
+  }, [display.mode]);
+
   // D200X(extra_inputs === true)일 때만 버튼·노브를 말한다. 모델을 아직 모르면 키만.
   const extraInputs = deck?.model?.extra_inputs === true;
   const head = <PageHead title={t("profiles.title")} />;
@@ -51,8 +58,6 @@ export default function ProfilesPage() {
   if (!deck || !serverProfile) return <>{head}<Skeleton /></>;
   const refresh = (state) => qc.setQueryData(DECK_KEY, state);
   const extra = deck.model.extra_inputs;
-  const activeId = live?.active_profile ?? deck.profiles.active;
-  const onHome = editId !== activeId || !screen?.page;
   const pages = view.pages || serverProfile.home_pages;
 
   const blocked = blockedFolder(view.pages || serverProfile.home_pages, view.assignments, view.global, extra);
@@ -183,7 +188,7 @@ export default function ProfilesPage() {
       <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>
       <FolderEditor key={editId} pages={pages} assignments={view.assignments} extraInputs={extraInputs}
                     assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
-                    onEditKey={i => { setSelected(`btn:${i}`); pickTab("inputs"); }}
+                    onEditKey={i => { setEditHome(display.mode !== "home"); setSelected(`btn:${i}`); pickTab("inputs"); }}
                     saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
                     emptied={view.emptied || []} onTrash={change => setDraft({ ...view, ...change })}
                     quickPages={view.quickPages}
@@ -193,8 +198,8 @@ export default function ProfilesPage() {
                     })} />
       </div>
       <div role="tabpanel" id="panel-inputs" aria-labelledby="tab-inputs" hidden={tab !== "inputs"} className="editor">
-        <DeckInputsTab deck={deck} screen={screen} profile={serverProfile} draft={draft} view={view}
-                       onHome={onHome} isActive={editId === activeId} selected={selected} onSelect={setSelected}
+        <DeckInputsTab key={`${editId}-${display.mode}`} deck={deck} profile={serverProfile} draft={draft} view={view}
+                       mode={display.mode} screen={display.screen} onEditHome={setEditHome} selected={selected} onSelect={setSelected}
                        onDraft={setDraft} onNotice={setNotice} />
       </div>
 
