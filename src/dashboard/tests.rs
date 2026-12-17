@@ -104,7 +104,7 @@ fn http_assignments_drive_input_and_current_icons() {
         let view = rig.app.view().cloned();
         rig.dashboard
             .screen
-            .publish(page, view.as_ref(), true, &sent, icons);
+            .publish(page, view.as_ref(), true, &sent, &wide, icons);
     };
     let icon = |i: u8| {
         use std::io::Read;
@@ -181,7 +181,7 @@ fn http_assignments_drive_input_and_current_icons() {
         &base,
         "PUT",
         "/api/deck/assignments",
-        json!({"assignments":{"btn:0":"page:4","btn:10":"volume_up"}}),
+        json!({"assignments":{"btn:0":"page:4","btn:10":"volume_up","btn:13":"home"}}),
         200,
     );
     render();
@@ -191,13 +191,21 @@ fn http_assignments_drive_input_and_current_icons() {
         covered["title"], wide_before["title"],
         "{covered} vs {wide_before}"
     );
-    let (sent, _) = presentation::render(&rig.lock().unwrap().app, 0);
-    let drawn = crate::presentation::keys::screen_keys(&sent);
+    let (sent, wide) = presentation::render(&rig.lock().unwrap().app, 0);
+    let drawn = crate::presentation::keys::drawn_keys(&sent, &wide);
     for i in 0..14 {
         for part in ["header", "title", "sub"] {
             assert_eq!(screen["keys"][i][part], drawn[i][part], "key {i} {part}");
         }
     }
+    // The wide key's picture is the wide frame: its name is the text drawn there.
+    let first = wide
+        .0
+        .iter()
+        .map(|l| l.0.trim())
+        .find(|t| !t.is_empty())
+        .unwrap();
+    assert_eq!(screen["keys"][13]["title"], first);
     {
         let app = &mut rig.lock().unwrap().app;
         assert!(matches!(
@@ -225,7 +233,7 @@ fn http_assignments_drive_input_and_current_icons() {
     let disk = crate::config::load_config(&dir.path().join("config.json")).unwrap();
     assert_eq!(
         disk["profiles"]["items"][0]["assignments"],
-        json!({"btn:0":"page:4","btn:10":"volume_up"})
+        json!({"btn:0":"page:4","btn:10":"volume_up","btn:13":"home"})
     );
     assert_eq!(
         disk["profiles"]["items"][0]["physical"]["knob:0:left"],
@@ -834,7 +842,14 @@ fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
     ];
     let mut screen = Screen::default();
     for page in Page::ALL {
-        screen.publish(page, None, true, &deck::Tiles::new(), BTreeMap::new());
+        screen.publish(
+            page,
+            None,
+            true,
+            &deck::Tiles::new(),
+            &deck::Wide::default(),
+            BTreeMap::new(),
+        );
         let state = screen.state();
         assert_eq!(state["page"], json!(page.id()), "{page:?}");
         let name = names.iter().find(|(p, _)| *p == page).map(|(_, n)| *n);
@@ -901,6 +916,7 @@ fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
         view.as_ref(),
         true,
         &deck::Tiles::new(),
+        &deck::Wide::default(),
         BTreeMap::new(),
     );
     assert_eq!(dashboard.screen.state()["view"], live);

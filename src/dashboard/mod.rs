@@ -102,6 +102,7 @@ impl Screen {
         view: Option<&crate::app::View>,
         en: bool,
         drawn: &deck::Tiles,
+        wide: &deck::Wide,
         icons: BTreeMap<u8, Vec<u8>>,
     ) {
         self.revision += 1;
@@ -123,7 +124,7 @@ impl Screen {
         };
         // The names come from the tiles the pictures were drawn from, covers included, so a
         // key's text never names something other than its picture.
-        self.keys = crate::presentation::keys::screen_keys(drawn);
+        self.keys = crate::presentation::keys::drawn_keys(drawn, wide);
         for (i, key) in self.keys.iter_mut().enumerate() {
             let icon = icons.get(&(i as u8));
             if icon != self.icons.get(&(i as u8)) || self.key_revs[i] == 0 {

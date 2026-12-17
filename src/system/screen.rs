@@ -61,6 +61,11 @@ impl Frame {
         &self.tiles
     }
 
+    /// The wide key's picture as sent to the device.
+    pub fn wide(&self) -> &Wide {
+        &self.wide
+    }
+
     fn only_clock_changed(&self, previous: &Self) -> bool {
         self.clock_preview.is_some()
             && self.clock_preview == previous.clock_preview

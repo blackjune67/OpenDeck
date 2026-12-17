@@ -211,6 +211,7 @@ impl Runtime {
                     frame.view.as_ref(),
                     frame.en,
                     frame.tiles(),
+                    frame.wide(),
                     icons,
                 );
                 self.dashboard.live.screen_changed();
