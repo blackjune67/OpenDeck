@@ -76,7 +76,7 @@ function Field({ label, htmlFor, children, hint }) {
   </div>;
 }
 
-export default function FolderEditor({ pages, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
+export default function FolderEditor({ pages, focus, onFocused, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -102,6 +102,15 @@ export default function FolderEditor({ pages, assignments, extraInputs, assignme
   React.useEffect(() => {
     if (!current?.[page]) navigate([], 0);
   }, [current, page]);
+  // Open the folder and page the deck shows when asked to ("Edit this location").
+  // focus = { path, page, slot, seq }; a new seq opens it again.
+  React.useEffect(() => {
+    if (!focus) return;
+    setPath(focus.path);
+    setPage(focus.page);
+    select(focus.slot ?? 0);
+    onFocused?.();
+  }, [focus?.seq]);
   const missing = useMissingApps(current?.[page] || []);
   const latest = React.useRef();
   latest.current = current?.[page]?.[slot];

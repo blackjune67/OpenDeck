@@ -12,10 +12,43 @@ import { Cap } from "./Cap.jsx";
 import Inspector from "./Inspector.jsx";
 import { Knob } from "./Knob.jsx";
 
+// "Home 〉 Dev · page 2": where a home location is, for headings and the inspector.
+export const placeText = (place, t) =>
+  [t("home.root"), ...place.names].join(" 〉 ") + (place.pageCount > 1 ? ` · ${t("profiles.onPage", { page: place.page + 1 })}` : "");
+
+// What a home slot holds, as a short name.
+function itemName(item, t) {
+  if (!item) return t("home.empty");
+  if (typeof item === "string") return t("home." + item);
+  return item.name;
+}
+
+// The key inspector for a home location other than the first home page. The keys are shown
+// as the deck drew them; editing opens the home editor at the same folder and page.
+function PlaceInspector({ place, selected, screen, onEditPlace }) {
+  const t = useT();
+  const i = Number(selected.split(":")[1]);
+  const where = placeText(place, t);
+  const shared = i >= 10;
+  return (
+    <aside className="card inspector place-keys">
+      <h2 className="inspector-title">{t("profiles.placeKey", { n: i + 1, place: where })}</h2>
+      <p className="place-scope">{t(shared ? "profiles.placeShared" : "profiles.placeOnly")}</p>
+      <p><span className="muted">{t("profiles.placeNow")}</span> {shared ? screenLabel(screen, selected) || t("profiles.pageDefault") : itemName(place.row[i], t)}</p>
+      {!shared && (
+        <button type="button" className="btn btn-primary" onClick={() => onEditPlace(place, i)}>
+          <Icon name="pencil" />{t("profiles.editHere")}
+        </button>
+      )}
+    </aside>
+  );
+}
+
 // The keys · buttons · knobs tab. It edits the page's shared draft through onDraft;
 // drag state and broken-icon tracking are screen state and stay here.
-export default function DeckInputsTab({ deck, screen, profile, draft, view, mode, onEditHome, selected, onSelect, onDraft, onNotice }) {
-  const onHome = mode !== "preview";
+// mode and place come from displayContext (domain/deckView.js).
+export default function DeckInputsTab({ deck, screen, place, profile, draft, view, mode, onEditHome, onEditPlace, syncFailed, onRetry, selected, onSelect, onDraft, onNotice }) {
+  const onHome = mode === "home" || mode === "editHome";
   const t = useT();
   const [drag, setDrag] = React.useState(null); // { from, over }
   const [brokenIcons, setBrokenIcons] = React.useState({}); // 못 받은 그림 주소 → 글자 칸으로
@@ -86,10 +119,19 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
     <>
       <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: profile.name })}>
         <div className="section-label deck-heading">
-          {onHome
-            ? <span>{t("profiles.homeKeys", { name: profile.name })}</span>
-            : <span className="protected-label"><Icon name="lock" />{t("profiles.previewTitle", { page: screen?.page_name || t("profiles.featureScreen") })}</span>}
-          {mode !== "home" && (
+          {onHome && <span>{t("profiles.homeKeys", { name: profile.name })}</span>}
+          {mode === "preview" && <span className="protected-label"><Icon name="lock" />{t("profiles.previewTitle", { page: screen?.page_name || t("profiles.featureScreen") })}</span>}
+          {mode === "location" && <span className="protected-label"><Icon name="folder" />{t("profiles.placeTitle", { place: placeText(place, t) })}</span>}
+          {mode === "syncing" && <span className="protected-label" role="status"><Icon name="rotateCw" />{t("profiles.syncing")}</span>}
+          {mode === "location" && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => onEditPlace(place, sel.startsWith("btn:") && Number(sel.split(":")[1]) < 10 ? Number(sel.split(":")[1]) : 0)}>
+              <Icon name="pencil" />{t("profiles.editHere")}
+            </button>
+          )}
+          {mode === "syncing" && (
+            <button type="button" className="btn btn-sm" onClick={onRetry}><Icon name="rotateCw" />{t("profiles.syncRetry")}</button>
+          )}
+          {mode !== "home" && (mode !== "syncing" || syncFailed) && (
             <button type="button" className="btn btn-sm switch-deck-view" onClick={() => onEditHome(!onHome)}>
               <Icon name={onHome ? "activity" : "home"} />{t(onHome ? "profiles.showLive" : "profiles.editHome")}
             </button>
@@ -97,9 +139,10 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
           {onHome && <span className="drag-hint"><Icon name="move" />{t("profiles.dragHintHome")}</span>}
         </div>
         <div className="deck">
-          {onHome
-            ? <div className="keys">{IDENTITY.map(keyButton)}</div>
-            : screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t("status.waiting")}</p>}
+          {onHome && <div className="keys">{IDENTITY.map(keyButton)}</div>}
+          {mode === "preview" && (screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t("status.waiting")}</p>)}
+          {mode === "location" && <ScreenPreview screen={screen} selected={sel} onSelect={onSelect} />}
+          {mode === "syncing" && <p className="preview-empty" role="status">{t(syncFailed ? "profiles.syncFailed" : "profiles.syncingHint")}</p>}
           {extra && (
             <div className="extras">
               <div className="extras-group">
@@ -128,10 +171,12 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
         </div>
         {!extra && <p className="deck-note">{t("profiles.d200xOnly")}</p>}
       </section>
-      {!onHome && sel.startsWith("btn:") ? (
+      {mode === "location" && sel.startsWith("btn:") ? (
+        <PlaceInspector place={place} selected={sel} screen={screen} onEditPlace={onEditPlace} />
+      ) : !onHome && sel.startsWith("btn:") ? (
         <aside className="card inspector protected-keys">
-          <h2 className="inspector-title">{t("profiles.protectedTitle")}</h2>
-          <p>{t("profiles.protectedHint")}</p>
+          <h2 className="inspector-title">{t(mode === "syncing" ? "profiles.syncing" : "profiles.protectedTitle")}</h2>
+          <p>{t(mode === "syncing" ? "profiles.syncingKeys" : "profiles.protectedHint")}</p>
           {extra && <p>{t("profiles.hardwareHint")}</p>}
         </aside>
       ) : (

@@ -13,6 +13,8 @@ pub struct ApiRequest {
     pub(crate) path: String,
     pub(crate) body: Value,
     pub(crate) confirm_trash_full: bool,
+    /// `?rev=` of a screen icon request: the key revision the browser expects.
+    pub(crate) rev: Option<u64>,
 }
 
 /// How the web thread handles a request, before any body is read.
@@ -104,6 +106,14 @@ pub fn confirm_trash_full(query: &str) -> bool {
         .filter(|(key, val)| key == "confirm_trash_full" && !val.is_empty())
         .last()
         .is_some_and(|(_, val)| matches!(val.as_ref(), "1" | "true"))
+}
+
+/// `rev`: the last value that parses as a key revision.
+pub fn icon_rev(query: &str) -> Option<u64> {
+    form_urlencoded::parse(query.as_bytes())
+        .filter(|(key, _)| key == "rev")
+        .last()
+        .and_then(|(_, val)| val.parse().ok())
 }
 
 /// What the runtime runs for a request.

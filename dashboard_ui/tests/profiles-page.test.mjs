@@ -18,8 +18,12 @@ const profile = (id, extra = {}) => ({
   id, name: `P${id}`, assignments: { "btn:1": "page:2" }, physical: { "phys:0": "volume_up" },
   home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", folder)], ...extra,
 });
+// The deck's live place, as the server reports it with every deck read (null: no deck).
+let live = null;
+const place = (page, folder_path = [], layout_page = 0, view_id = `v${page}`) =>
+  ({ profile_id: "A", page, folder_path, layout_page, view_id });
 const deckState = (items = [profile("A"), profile("B")]) => ({
-  actions, revision: 1, slots: [], global_assignments: {}, live: null,
+  actions, revision: 1, slots: [], global_assignments: {}, live,
   model: { model: "D200X", source: "manual", extra_inputs: true },
   profiles: { active: "A", items, trash: [], max_active: 5, max_trash: 5 },
 });
@@ -28,6 +32,7 @@ globalThis.sessionStorage = { store: {}, getItem(k) { return this.store[k] ?? nu
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
 
 async function setup(t) {
+  live = null;
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
   t.after(() => vite.close());
   const { default: Page } = await vite.ssrLoadModule(PAGE);
@@ -52,10 +57,13 @@ async function setup(t) {
     async serverUpdate(state) {
       await act(async () => { client.setQueryData(["deck"], state); await new Promise((r) => setTimeout(r, 5)); });
     },
-    async screen(page) {
+    // The deck moves to `page` (or a home location) and finishes drawing it.
+    async screen(page, view = place(page), { drawn = true } = {}) {
       const keys = Array.from({ length: 14 }, (_, i) => ({ slot: `btn:${i}`, icon: true, title: `Quote ${i}`, rev: page }));
+      live = { active_profile: "A", page, connected: true, view };
       await act(async () => {
-        client.setQueryData(["deck-screen"], { page, page_name: page === 6 ? "Stocks" : null, keys });
+        client.setQueryData(["deck"], { ...client.getQueryData(["deck"]), live });
+        if (drawn) client.setQueryData(["deck-screen"], { page, page_name: page === 6 ? "Stocks" : null, keys, view });
         await new Promise((r) => setTimeout(r, 5));
       });
     },
@@ -134,6 +142,44 @@ test("D200 feature screens stay read-only and inactive profiles never show their
   assert.equal(s.deckKeys().length, 14);
   assert.equal(s.cls("key-icon").length, 0);
   assert.equal(s.dirty(), false);
+});
+
+test("a folder on the deck shows that folder's keys and opens the home editor there", async (t) => {
+  const s = await setup(t);
+  await s.click(s.cls("view-tab")[1]);
+  // The deck opens the Work folder (home slot 7). Its picture is still the home page.
+  const work = place(0, [[0, 6]], 0, "work");
+  await s.screen(0, work, { drawn: false });
+  assert.equal(s.deckKeys().length, 0, "never the first home page's keys");
+  assert.equal(s.cls("preview-key").length, 0, "nor a picture from another place");
+  assert.equal(s.cls("place-keys").length, 0);
+  assert.ok(s.cls("protected-keys").length === 1, "screen keys wait for the sync");
+  await s.screen(0, work);
+  assert.equal(s.deckKeys().length, 0);
+  assert.equal(s.cls("preview-key").length, 14);
+  assert.equal(s.cls("is-pickable").length, 14, "the keys can be inspected");
+  assert.equal(s.cls("place-keys").length, 1);
+  await s.click(s.cls("preview-key")[9]);
+  const text = (node) => typeof node === "string" ? node : (node.children || []).map(text).join("");
+  const inspected = text(s.one("place-keys"));
+  assert.match(inspected, /10/, "key 10 of the folder");
+  assert.match(inspected, /Work/, "named by its place");
+  assert.doesNotMatch(inspected, /Quote/, "the folder's own key, not the picture's text");
+  // A save is not offered: nothing changed.
+  assert.equal(s.dirty(), false);
+  const edit = s.one("place-keys").findAll((n) => n.type === "button")[0];
+  await s.click(edit);
+  assert.equal(s.cls("view-tab")[0].props["aria-selected"], true, "the home editor opens");
+  assert.equal(s.cls("transfer-up").length, 1, "inside the folder, not at the home root");
+  assert.ok(s.homeKeys()[9].props.className.includes("is-selected"), "on the inspected key");
+  // Another folder that looks the same is a different place until its own picture arrives.
+  await s.click(s.cls("view-tab")[1]);
+  await s.screen(0, place(0, [[0, 6]], 0, "work-again"), { drawn: false });
+  assert.equal(s.cls("place-keys").length, 0);
+  assert.equal(s.cls("preview-key").length, 0);
+  // Back on the first home page the keys are editable again.
+  await s.screen(0, place(0));
+  assert.equal(s.deckKeys().length, 14);
 });
 
 test("wide clock choices follow the profile draft and never replace a key action", async (t) => {

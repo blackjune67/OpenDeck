@@ -113,7 +113,11 @@ fn an_unassigned_wide_key_hold_leaves_a_folder_without_a_fallback_home() {
         assert!(app.nav.folder_path.is_empty());
         app.press(0, Duration::ZERO);
         app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!("none");
-        assert_eq!(app.fallback_home(), Some(9), "covering the wide key brings back the fallback");
+        assert_eq!(
+            app.fallback_home(),
+            Some(9),
+            "covering the wide key brings back the fallback"
+        );
         assert!(!app.clock_visible());
     }
 }
@@ -489,7 +493,10 @@ fn quick_setup_folder_keys_render_and_dispatch() {
         (8, "소리 끄기", 7),
     ] {
         assert_eq!(tiles[&i].title, label);
-        assert!(tiles[&i].header.is_empty(), "no MEDIA caption above {label}");
+        assert!(
+            tiles[&i].header.is_empty(),
+            "no MEDIA caption above {label}"
+        );
         assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
             [Intent::System(controls::Job::Media(k))] if *k == code));
     }
@@ -1171,7 +1178,14 @@ fn knob_press_app(ids: &[&str], active: &str, action: &str) -> App {
 }
 
 fn knob_press(app: &mut App) -> Vec<Intent> {
-    app.handle(Event { index: 17, encoder: true, action: 1 }, true)
+    app.handle(
+        Event {
+            index: 17,
+            encoder: true,
+            action: 1,
+        },
+        true,
+    )
 }
 
 #[test]
@@ -1196,20 +1210,139 @@ fn saved_switch_to_one_profile_keys_still_work() {
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:C");
     assert!(matches!(knob_press(&mut app).as_slice(), [Intent::Profile(id)] if id == "C"));
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:Z");
-    assert!(knob_press(&mut app).is_empty(), "a deleted profile is ignored");
-    assert_eq!(controls::action("profile_next", true), None, "never on a knob turn");
-    assert_eq!(controls::action("profile_next", false), Some(controls::Action::ProfileNext));
+    assert!(
+        knob_press(&mut app).is_empty(),
+        "a deleted profile is ignored"
+    );
+    assert_eq!(
+        controls::action("profile_next", true),
+        None,
+        "never on a knob turn"
+    );
+    assert_eq!(
+        controls::action("profile_next", false),
+        Some(controls::Action::ProfileNext)
+    );
 }
 
 #[test]
 fn profile_key_tiles_follow_the_deck_language() {
-    for (lang, volume, mute) in [("ko", "음량 올리기", "소리 끄기"), ("en", "Volume up", "Mute")] {
-        let app = App::new(json!({"ui_lang":lang,"profiles":{"active":"A","items":[{"id":"A",
+    for (lang, volume, mute) in [
+        ("ko", "음량 올리기", "소리 끄기"),
+        ("en", "Volume up", "Mute"),
+    ] {
+        let app = App::new(
+            json!({"ui_lang":lang,"profiles":{"active":"A","items":[{"id":"A",
             "home_pages":[["","","","","","","","","",""]],
-            "assignments":{"btn:0":"volume_up","btn:1":"media_mute"}}]}}));
+            "assignments":{"btn:0":"volume_up","btn:1":"media_mute"}}]}}),
+        );
         let tiles = render(&app, 1700000000).0;
         assert_eq!(tiles[&0].title, volume, "{lang}");
-        assert_eq!(tiles[&0].header, if lang == "ko" { "음량" } else { "VOLUME" });
-        assert_eq!((tiles[&1].header.as_str(), tiles[&1].title.as_str()), ("", mute), "{lang}");
+        assert_eq!(
+            tiles[&0].header,
+            if lang == "ko" { "음량" } else { "VOLUME" }
+        );
+        assert_eq!(
+            (tiles[&1].header.as_str(), tiles[&1].title.as_str()),
+            ("", mute),
+            "{lang}"
+        );
     }
+}
+
+#[test]
+fn view_ids_follow_the_location_not_the_picture() {
+    let blank = json!(vec![""; 10]);
+    let mut inner = blank.clone();
+    inner[0] = json!("stocks");
+    let mut home = blank.clone();
+    // Two folders that draw the same keys inside.
+    home[0] = json!({"name":"Dev","pages":[inner.clone()]});
+    home[1] = json!({"name":"Media","pages":[inner]});
+    let mut app = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+        {"id":"A","home_pages":[home, blank]},
+        {"id":"B","home_pages":[["media_next","","","","","","","","",""]]}
+    ]}}));
+    let id = |app: &App| app.view().unwrap().view_id.clone();
+
+    assert!(app.view().is_none(), "nothing before the first sync");
+    app.sync_view(true, 0);
+    let root = id(&app);
+    app.sync_view(true, 0);
+    assert_eq!(id(&app), root, "an unchanged location keeps its id");
+    let v = app.view().unwrap();
+    assert_eq!(
+        (v.profile_id.as_str(), v.page, v.layout_page),
+        ("A", Page::Home, 0)
+    );
+    assert!(v.folder_path.is_empty());
+    assert_eq!(
+        v.to_json(),
+        json!({"profile_id":"A","page":0,"folder_path":[],"layout_page":0,"view_id":root})
+    );
+
+    app.press(0, Duration::ZERO);
+    app.sync_view(true, 0);
+    let dev = id(&app);
+    assert_ne!(dev, root);
+    assert_eq!(app.view().unwrap().folder_path, [(0, 0)]);
+    assert_eq!(
+        app.view().unwrap().to_json()["folder_path"],
+        json!([[0, 0]])
+    );
+
+    app.reset_home();
+    app.press(1, Duration::ZERO);
+    app.sync_view(true, 0);
+    let media = id(&app);
+    assert_ne!(media, dev, "same picture, different folder");
+    assert_eq!(app.view().unwrap().folder_path, [(0, 1)]);
+
+    app.reset_home();
+    app.press(0, Duration::ZERO);
+    app.sync_view(true, 0);
+    assert_eq!(app.view().unwrap().folder_path, [(0, 0)]);
+    assert_ne!(
+        id(&app),
+        dev,
+        "a return is told apart from the earlier visit"
+    );
+
+    // The second home page.
+    app.reset_home();
+    app.step_page(1);
+    app.sync_view(true, 0);
+    assert_eq!(app.view().unwrap().layout_page, 1);
+    let second = id(&app);
+
+    // Config revisions that leave the shown layout alone keep the id.
+    app.cfg["device_brightness"] = json!(20);
+    app.sync_view(true, 1);
+    assert_eq!(id(&app), second);
+    // A saved layout change on the same location gets a new one.
+    app.cfg["profiles"]["items"][0]["home_pages"][1][0] = json!("summary");
+    app.sync_view(true, 2);
+    let changed = id(&app);
+    assert_ne!(changed, second);
+    assert_eq!(app.view().unwrap().layout_page, 1);
+
+    // A model change can change what the deck draws.
+    app.set_extra_inputs(true);
+    app.sync_view(true, 2);
+    assert_ne!(id(&app), changed);
+
+    app.sync_view(false, 2);
+    assert!(app.view().is_none(), "no location while disconnected");
+    app.sync_view(true, 2);
+    let reconnected = id(&app);
+    assert_ne!(reconnected, changed);
+
+    let previous = app.cfg.clone();
+    app.cfg["profiles"]["active"] = json!("B");
+    app.reconcile_view(&previous);
+    app.sync_view(true, 3);
+    let v = app.view().unwrap();
+    assert_eq!(v.profile_id, "B");
+    assert!(v.folder_path.is_empty());
+    assert_ne!(v.view_id, reconnected);
 }

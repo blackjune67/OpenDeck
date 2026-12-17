@@ -29,7 +29,7 @@ const IDLE_WAIT: Duration = Duration::from_millis(40);
 pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
     let (requests, incoming) = mpsc::sync_channel(REQUEST_QUEUE);
-    dashboard.publish(&app, "", false);
+    dashboard.publish(&mut app, "", false);
     let _web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
         let (reply, response) = channel();
         if requests.try_send((request, reply)).is_err() {
@@ -87,7 +87,8 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         if let Some(err) = device_error {
             link.disconnect(&mut rt, &mut app, err, Instant::now());
         }
-        rt.dashboard.publish(&app, &link.product, rt.deck.is_some());
+        rt.dashboard
+            .publish(&mut app, &link.product, rt.deck.is_some());
         for (sender, result) in replies {
             let _ = sender.send(result);
         }
@@ -178,6 +179,7 @@ impl Runtime {
         if app.expire_toast() {
             *dirty = true;
         }
+        self.dashboard.sync_view(app, true);
         let output = &mut self.deck.as_mut()?.output;
         let clock_due = redraw.clock_due(wall);
         if *dirty {
@@ -204,9 +206,13 @@ impl Runtime {
                 if let Some(still) = preview {
                     icons.insert(13, still);
                 }
-                self.dashboard
-                    .screen
-                    .publish(frame.page, frame.en, &frame.original, icons);
+                self.dashboard.screen.publish(
+                    frame.page,
+                    frame.view.as_ref(),
+                    frame.en,
+                    &frame.original,
+                    icons,
+                );
                 self.dashboard.live.screen_changed();
                 None
             }

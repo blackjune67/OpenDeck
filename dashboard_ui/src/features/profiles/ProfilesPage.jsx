@@ -2,10 +2,11 @@ import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
 import { displayContext, saveBody } from "../../domain/profileDraft.js";
+import { placeInDraft } from "../../domain/deckView.js";
 import { draftChanges } from "../../domain/draftChanges.js";
 import { changeText } from "./coverText.js";
 import { sendJson } from "../../shared/api/client.js";
-import { DECK_KEY, useDeck, useDeckScreen } from "../../shared/deck/queries.js";
+import { DECK_KEY, useDeck, useSyncedScreen } from "../../shared/deck/queries.js";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { useLive } from "../../shared/live/live.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
@@ -33,8 +34,9 @@ export default function ProfilesPage() {
   const toast = useToast();
   const { live } = useLive();
   const { data: deck, isError } = useDeck();
-  // 장치가 지금 보여 주는 페이지의 원래 버튼 글자 (읽기 전용). live.jsx 가 장치 상태가 바뀔 때마다 다시 읽게 한다
-  const { data: screen } = useDeckScreen();
+  // 장치가 지금 보여 주는 화면(읽기 전용)과, 그 화면이 기기의 현재 위치(live.view)와 같은지.
+  // live.jsx 가 장치 상태가 바뀔 때마다 다시 읽게 하고, 어긋나면 몇 번 더 읽는다.
+  const { screen, syncing, failed: syncFailed, retry: retrySync } = useSyncedScreen(live ?? deck?.live);
   const { editId, setEditId, profile: serverProfile, draft, setDraft, errors, setErrors, dirty, view, discard } = useProfileDraft(deck);
   const [renaming, setRenaming] = React.useState(false); // 편집 중인 프로필 탭을 그 자리에서 이름 입력칸으로
   const [nameDraft, setNameDraft] = React.useState("");
@@ -47,8 +49,13 @@ export default function ProfilesPage() {
   const pickTab = (id) => { setTab(id); sessionStorage.setItem("opendeck.profileTab", id); };
 
   const [editHome, setEditHome] = React.useState(false);
+  // 홈 편집기를 기기의 폴더·페이지에서 열 때의 목적지 { path, page, slot, seq }
+  const [focus, setFocus] = React.useState(null);
   const activeId = live?.active_profile ?? deck?.profiles.active;
-  const display = displayContext({ active: editId === activeId, live: live ?? deck?.live, screen, editHome });
+  const display = displayContext({
+    active: editId === activeId, live: live ?? deck?.live, screen, editHome,
+    pages: serverProfile?.home_pages, deckView: deck?.live?.view,
+  });
   React.useEffect(() => {
     if (display.mode === "home") setEditHome(false);
   }, [display.mode]);
@@ -165,7 +172,7 @@ export default function ProfilesPage() {
       <PageHead title={t("profiles.title")}>
         <div className="page-meta">
           <span className="chip"><Icon name="cpu" />{deck.model.model}<span className="muted">{t.option("model_source", deck.model.source)}</span></span>
-          {live && screen?.page_name && <span className="chip"><Icon name="hash" />{t("deck.pageChip", { name: screen.page_name })}</span>}
+          {live && !syncing && screen?.page_name && <span className="chip"><Icon name="hash" />{t("deck.pageChip", { name: screen.page_name })}</span>}
           {live && (
             <span className={`chip${live.connected ? " is-on" : ""}`}>
               <span className={`lamp${live.connected ? " is-on" : ""}`} aria-hidden="true" />
@@ -205,7 +212,7 @@ export default function ProfilesPage() {
       <p className="view-desc">{tab === "home" ? t("profiles.tabHomeDesc") : t.inputs("profiles.tabInputsDesc", extraInputs)}</p>
 
       <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>
-      <FolderEditor key={editId} pages={pages} assignments={view.assignments} extraInputs={extraInputs}
+      <FolderEditor key={editId} pages={pages} focus={focus?.profileId === editId ? focus : null} onFocused={() => setFocus(null)} assignments={view.assignments} extraInputs={extraInputs}
                     assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
                     onEditKey={i => { setEditHome(display.mode !== "home"); setSelected(`btn:${i}`); pickTab("inputs"); }}
                     saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
@@ -218,7 +225,15 @@ export default function ProfilesPage() {
       </div>
       <div role="tabpanel" id="panel-inputs" aria-labelledby="tab-inputs" hidden={tab !== "inputs"} className="editor">
         <DeckInputsTab key={`${editId}-${display.mode}`} deck={deck} profile={serverProfile} draft={draft} view={view}
-                       mode={display.mode} screen={display.screen} onEditHome={setEditHome} selected={selected} onSelect={setSelected}
+                       mode={display.mode} screen={display.screen} place={display.place} onEditHome={setEditHome}
+                       onEditPlace={(place, slot) => {
+                         // 기기 좌표는 저장된 배치 기준이다. 초안에서 폴더를 옮겼으면 같은 폴더를 찾아 연다.
+                         const target = placeInDraft(serverProfile.home_pages, pages, place.path, place.page);
+                         if (!target) return setNotice(t("profiles.placeMissing"));
+                         setFocus({ profileId: editId, ...target, slot, seq: Date.now() });
+                         pickTab("home");
+                       }}
+                       syncFailed={syncFailed} onRetry={retrySync} selected={selected} onSelect={setSelected}
                        onDraft={setDraft} onNotice={setNotice} />
       </div>
 

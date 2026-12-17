@@ -4,6 +4,7 @@ import {
   canDrop, coveredSlots, displayContext, draftBase, identifyFolders, isDirty, movable, saveBody, setSlot, setSlots, swapKeys, viewOf,
 } from "../src/domain/profileDraft.js";
 import { draftChanges } from "../src/domain/draftChanges.js";
+import { isRootHome, locate, placeInDraft, sameView } from "../src/domain/deckView.js";
 import { currentRotation, rotationFunctions, split } from "../src/domain/deckSlots.js";
 
 const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
@@ -38,19 +39,53 @@ test("dirty: an untouched trash or pages field does not count, an emptied trash 
   assert.ok(isDirty({ ...base, trash: [{ name: "x" }] }, profile));
 });
 
-test("only Home is editable, including when device state and the last screen arrive separately", () => {
-  const home = { page: 0 };
+test("only the deck's own place is editable, including when device state and the last screen arrive separately", () => {
+  const at = (page, folder_path = [], layout_page = 0, view_id = `v${page}`) =>
+    ({ profile_id: "A", page, folder_path, layout_page, view_id });
+  const live = (view) => ({ page: view.page, connected: true, view });
+  const pages = profile.home_pages;
+  const ctx = (view, screenView = view, extra = {}) =>
+    ({ active: true, live: live(view), screen: { page: view.page, view: screenView }, pages, deckView: view, ...extra });
   const hidden = { mode: "home", screen: null };
-  assert.deepEqual(displayContext({ active: true, live: home, screen: home }), { mode: "home", screen: home });
+  const home = at(0);
+  assert.deepEqual(displayContext(ctx(home)), { mode: "home", screen: { page: 0, view: home } });
+  // The deck is home but its picture is still the previous place: edit the home, without that picture.
+  assert.deepEqual(displayContext(ctx(home, at(6))), { mode: "home", screen: null });
   for (const page of [1, 2, 4, 6, 17]) {
-    const ctx = { active: true, live: { page, connected: true }, screen: { page } };
-    assert.deepEqual(displayContext(ctx), { mode: "preview", screen: ctx.screen });
-    assert.deepEqual(displayContext({ ...ctx, screen: home }), { mode: "preview", screen: null });
-    assert.deepEqual(displayContext({ ...ctx, live: home }), { mode: "preview", screen: null });
-    assert.deepEqual(displayContext({ ...ctx, editHome: true }), { mode: "editHome", screen: null });
-    assert.deepEqual(displayContext({ ...ctx, active: false }), hidden);
-    assert.deepEqual(displayContext({ ...ctx, live: { page, connected: false } }), hidden);
+    const view = at(page);
+    assert.deepEqual(displayContext(ctx(view)), { mode: "preview", screen: { page, view } });
+    assert.deepEqual(displayContext(ctx(view, home)), { mode: "syncing", screen: null }, "a home picture is not a feature screen");
+    assert.deepEqual(displayContext({ ...ctx(view), screen: null }), { mode: "syncing", screen: null });
+    assert.deepEqual(displayContext(ctx(view, view, { editHome: true })), { mode: "editHome", screen: null });
+    assert.deepEqual(displayContext(ctx(view, view, { active: false })), hidden);
+    assert.deepEqual(displayContext({ ...ctx(view), live: { ...live(view), connected: false } }), hidden);
   }
+  assert.deepEqual(displayContext({ active: true, live: { page: 6, connected: true }, screen: { page: 6 } }), hidden,
+    "without a place there is nothing live to show");
+});
+
+test("folders and later home pages open where the deck is, never on the first home page", () => {
+  const work = { name: "Work", pages: [row("summary"), row("", "stocks")] };
+  const pages = [row("", "", "", "", work), row("machines")];
+  const at = (folder_path, layout_page, view_id) => ({ profile_id: "A", page: 0, folder_path, layout_page, view_id });
+  const show = (view, screenView = view, deckView = view) =>
+    displayContext({ active: true, live: { page: 0, connected: true, view }, screen: { view: screenView }, pages, deckView });
+  const second = show(at([[0, 4]], 1, "a"));
+  assert.equal(second.mode, "location");
+  assert.deepEqual(second.place, { path: [[0, 4]], page: 1, names: ["Work"], row: row("", "stocks"), pageCount: 2 });
+  assert.deepEqual(show(at([], 1, "b")).place.row, row("machines"), "the second home page");
+  // Two folders can look alike: only the place id tells the pictures apart.
+  assert.equal(show(at([[0, 4]], 0, "c"), at([[0, 4]], 0, "old")).mode, "syncing");
+  // Profile data from before the deck moved cannot place it.
+  assert.equal(show(at([[0, 4]], 0, "d"), at([[0, 4]], 0, "d"), at([], 0, "old")).mode, "syncing");
+  // A place that is not in this layout (stale or out of range) is never shown as another one.
+  assert.equal(show(at([[0, 4]], 2, "e")).mode, "syncing");
+  assert.equal(show(at([[0, 0]], 0, "f")).mode, "syncing");
+  assert.equal(locate(pages, [[0, 4], [0, 0]], 0), null, "summary is not a folder");
+  assert.equal(isRootHome(at([], 0, "g")), true);
+  assert.equal(isRootHome(at([], 1, "g")), false);
+  assert.equal(sameView({ view_id: "x" }, { view_id: "x" }), true);
+  assert.equal(sameView(null, null), false);
 });
 
 test("only the home editor accepts key drags and swaps", () => {
@@ -149,4 +184,20 @@ test("draftChanges lists functions a save takes away, not moves, swaps or first 
   const c = draftChanges({ ...profile, global: profile.physical, pages: [row("", "stocks", "", "summary")], trash: [{ id: "t1", folder: dev }] }, profile)[0];
   assert.deepEqual([c.folders, c.buttons], [0, 2], "the trash line counts what goes with the folder");
   assert.deepEqual(kinds({ emptied: [{ id: "t0", folder: dev }] }), ["purge:Dev"]);
+});
+
+test("the deck's folder is found in a draft that moved it, or not at all", () => {
+  const work = (extra = {}) => ({ name: "Work", pages: [row("summary"), row()], ...extra });
+  const saved = [row("", "", "", "", work({ restoreId: "w" }))];
+  const moved = [row(work({ restoreId: "w" })), row()];
+  assert.deepEqual(placeInDraft(saved, saved, [[0, 4]], 1), { path: [[0, 4]], page: 1 });
+  assert.deepEqual(placeInDraft(saved, moved, [[0, 4]], 1), { path: [[0, 0]], page: 1 }, "followed by restoreId");
+  // Without a restoreId only a unique name is trusted.
+  const legacy = [row("", "", "", "", work())];
+  assert.deepEqual(placeInDraft(legacy, [row(work())], [[0, 4]], 0), { path: [[0, 0]], page: 0 });
+  assert.equal(placeInDraft(legacy, [row(work(), work())], [[0, 4]], 0), null, "two candidates: no guess");
+  assert.equal(placeInDraft(saved, [row()], [[0, 4]], 0), null, "deleted in the draft");
+  assert.equal(placeInDraft(saved, [row(work({ restoreId: "w", pages: [row()] }))], [[0, 4]], 1), null, "page gone");
+  assert.deepEqual(placeInDraft(saved, moved, [], 1), { path: [], page: 1 }, "a later home page");
+  assert.equal(placeInDraft(saved, [row()], [], 1), null);
 });

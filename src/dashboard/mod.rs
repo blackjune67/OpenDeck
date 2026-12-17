@@ -72,6 +72,8 @@ static RULES: domain::Rules = domain::Rules {
 #[derive(Default)]
 pub struct Screen {
     page: Option<u8>,
+    /// 전송이 끝난 화면을 만들 때의 위치. 첫 전송 전과 연결이 끊긴 뒤에는 `None`이다.
+    view: Option<Value>,
     page_name: Option<&'static str>,
     keys: Vec<Value>,
     revision: u64,
@@ -82,6 +84,7 @@ pub struct Screen {
 impl Screen {
     pub fn clear(&mut self) {
         self.page = None;
+        self.view = None;
         self.page_name = None;
         self.keys.clear();
         self.icons.clear();
@@ -90,12 +93,14 @@ impl Screen {
     pub fn publish(
         &mut self,
         page: Page,
+        view: Option<&crate::app::View>,
         en: bool,
         original: &deck::Tiles,
         icons: BTreeMap<u8, Vec<u8>>,
     ) {
         self.revision += 1;
         self.page = Some(page.id());
+        self.view = view.map(crate::app::View::to_json);
         // 머신 상세는 지금 응답처럼 이름을 비워 둔다.
         self.page_name = match (page, en) {
             (Page::Home, false) => Some("홈"),
@@ -128,7 +133,28 @@ impl Screen {
         } else {
             0
         };
-        json!({"page": self.page, "page_name": self.page_name, "rev": rev, "keys": self.keys})
+        json!({"page": self.page, "page_name": self.page_name, "rev": rev, "keys": self.keys, "view": self.view})
+    }
+
+    /// 지금 화면의 키 그림. `rev`를 주면 그 키의 현재 판과 같을 때만 돌려준다.
+    /// 어긋나면 다른 화면의 그림을 보내지 않고 409로 최신 화면을 다시 받게 한다.
+    fn icon(&self, index: u8, rev: Option<u64>) -> Reply {
+        let current = self.key_revs.get(index as usize).copied().unwrap_or(0);
+        if let Some(rev) = rev {
+            if self.page.is_none() || rev != current {
+                return Reply::json(
+                    409,
+                    json!({"error": "stale_icon", "message": format!("icon {index} is now rev {current}"), "rev": current}),
+                );
+            }
+        }
+        match self.icons.get(&index) {
+            Some(icon) => Reply::bytes(200, icon.clone(), "image/png"),
+            None => Reply::json(
+                404,
+                json!({"error": "not_found", "message": format!("no icon {index}")}),
+            ),
+        }
     }
 }
 
@@ -174,7 +200,13 @@ impl Dashboard {
         Ok(())
     }
 
-    pub fn publish(&self, app: &App, product: &str, connected: bool) {
+    /// 기기 위치의 버전을 맞춘다. 화면을 만들거나 상태를 게시하기 전에 부른다.
+    pub fn sync_view(&self, app: &mut App, connected: bool) {
+        app.sync_view(connected, self.revision);
+    }
+
+    pub fn publish(&self, app: &mut App, product: &str, connected: bool) {
+        self.sync_view(app, connected);
         self.live.update(
             live_state(app, product, connected),
             crate::features::usage::providers::codex::enabled(&app.cfg),
@@ -213,17 +245,14 @@ impl Dashboard {
                     }
                 }
             }
-            Endpoint::Deck => (Reply::json(200, self.state(app, product, connected)), false),
+            Endpoint::Deck => {
+                self.sync_view(app, connected);
+                (Reply::json(200, self.state(app, product, connected)), false)
+            }
             Endpoint::Screen => (Reply::json(200, self.screen.state()), false),
             Endpoint::ScreenIcon(index) => {
                 let reply = match index {
-                    Some(i) => match self.screen.icons.get(&i) {
-                        Some(icon) => Reply::bytes(200, icon.clone(), "image/png"),
-                        None => Reply::json(
-                            404,
-                            json!({"error": "not_found", "message": format!("no icon {i}")}),
-                        ),
-                    },
+                    Some(i) => self.screen.icon(i, req.rev),
                     None => Reply::not_found(),
                 };
                 (reply, false)
@@ -252,6 +281,7 @@ impl Dashboard {
                                 self.live.assignments_changed();
                             }
                         }
+                        self.sync_view(app, connected);
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {
                             state["profile"] = created;
@@ -284,5 +314,6 @@ fn live_state(app: &App, product: &str, connected: bool) -> Value {
         "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
         "scene": null, "saver_active": false,
+        "view": if connected { app.view().map(crate::app::View::to_json) } else { None },
     })
 }

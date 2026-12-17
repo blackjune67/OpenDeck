@@ -50,6 +50,7 @@ pub struct App {
     pub(in crate::app) bright_idx: usize,
     pub(in crate::app) dev_armed: Option<(usize, machines::Action, Instant)>,
     pub(in crate::app) toast: Option<(String, Vec<String>, Instant)>,
+    pub(in crate::app) views: super::view::Views,
 }
 
 impl App {
@@ -75,6 +76,7 @@ impl App {
             cfg,
             dev_armed: None,
             toast: None,
+            views: super::view::Views::new(),
         }
     }
 

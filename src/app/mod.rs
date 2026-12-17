@@ -7,6 +7,7 @@ pub mod navigation;
 mod page;
 mod state;
 mod update;
+mod view;
 
 #[cfg(test)]
 mod tests;
@@ -17,3 +18,4 @@ pub use navigation::{HOME_DEFAULT, HOME_ITEMS, RETIRED_HOME_ITEMS};
 pub use page::Page;
 pub use state::App;
 pub use update::{Followup, Update};
+pub use view::View;

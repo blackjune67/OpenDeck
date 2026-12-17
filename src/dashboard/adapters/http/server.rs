@@ -4,8 +4,8 @@
 
 use super::reply::Reply;
 use super::router::{
-    api_route, body_error, confirm_trash_full, reads_body, web_route, ApiRequest, ApiRoute,
-    WebRoute,
+    api_route, body_error, confirm_trash_full, icon_rev, reads_body, web_route, ApiRequest,
+    ApiRoute, WebRoute,
 };
 use crate::dashboard::adapters::app_catalog::SystemApps;
 use crate::dashboard::application::ports::AppCatalog;
@@ -418,6 +418,7 @@ fn serve(
                     path: path.into(),
                     body,
                     confirm_trash_full: confirm_trash_full(query),
+                    rev: icon_rev(query),
                 }),
             }
         }

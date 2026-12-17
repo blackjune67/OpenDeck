@@ -550,7 +550,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
         state["live"],
         json!({
             "active_profile":"A","page":0,"connected":false,"model":"D200","model_source":"default",
-            "scene":null,"saver_active":false
+            "scene":null,"saver_active":false,"view":null
         })
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 14);
@@ -563,7 +563,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(state["profiles"]["max_active"], 5);
     assert_eq!(
         get(port, "/api/deck/screen"),
-        json!({"page":null,"page_name":null,"rev":0,"keys":[]})
+        json!({"page":null,"page_name":null,"rev":0,"keys":[],"view":null})
     );
     assert_eq!(
         api(
@@ -816,7 +816,9 @@ fn sse_frames_follow_live_changes_saves_and_keepalives() {
     let mut stream = BufReader::new(response.into_reader());
     let initial = frame(&mut stream);
     assert_eq!(initial["live"], get(port, "/api/deck")["live"]);
-    assert_eq!(initial["live"].as_object().unwrap().len(), 7);
+    assert_eq!(initial["live"].as_object().unwrap().len(), 8);
+    // Without a deck there is no location to show, in either response.
+    assert_eq!(initial["live"]["view"], Value::Null);
     let seq = initial["seq"].as_u64().unwrap();
     api(port, "POST", "/api/profiles", Value::Null, 201);
     api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
