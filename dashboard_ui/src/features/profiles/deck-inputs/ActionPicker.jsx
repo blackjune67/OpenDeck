@@ -1,7 +1,7 @@
 import React from "react";
 import { NONE, split } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
-import { slotName } from "../slotLabels.js";
+import { slotName } from "../../../shared/deck/slotLabels.js";
 
 export function ActionPicker({ slot, value, deck, onChange, disabled }) {
   const t = useT();

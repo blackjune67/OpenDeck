@@ -4,7 +4,7 @@ import { isFolder, transferKey } from "../../../domain/folderTransfer.js";
 import { canDrop, draftBase, movable, setSlot, setSlots, swapKeys } from "../../../domain/profileDraft.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
-import { actionName, screenLabel, slotName } from "../slotLabels.js";
+import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import { Cap } from "./Cap.jsx";
 import Inspector from "./Inspector.jsx";
 import { Knob } from "./Knob.jsx";
@@ -35,7 +35,7 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
   const dropKey = (from, to) => {
     if (!drop(from, to)) return;
     if (onHome && isFolder(home[to]) && !view.assignments[`btn:${to}`]) {
-      if (view.assignments[`btn:${from}`]) return onNotice(t("home.assigned"));
+      if (view.assignments[`btn:${from}`]) return onNotice(t.inputs("home.assigned", extra));
       const result = transferKey(pages, [], 0, from, to);
       if (result?.error) return onNotice(t(result.error));
       if (result) onDraft({ ...view, pages: result.pages });

@@ -13,6 +13,7 @@ import { Skeleton } from "../../shared/ui/Skeleton.jsx";
 import { useToast } from "../../shared/ui/Toast.jsx";
 import { SettingRow, controlId } from "./SettingRow.jsx";
 import IntegrationCards from "./IntegrationCards.jsx";
+import { useDeck } from "../../shared/deck/queries.js";
 
 const TAB_KEY = "opendeck.settingsTab";
 const isDraftSetting = (spec) => !META[spec.path]?.connection;
@@ -88,7 +89,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
   }, [server, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => onUnsaved(Object.keys(draft).length), [draft, onUnsaved]);
 
-  const tabs = React.useMemo(() => (data ? buildTabs(data.schema) : []), [data?.schema]); // eslint-disable-line react-hooks/exhaustive-deps
+  // D200X 전용(물리 버튼·노브) 설정은 덱에 그 입력이 있을 때만 보인다. 모델을 모르면 숨긴다. 숨겨도 저장값은 그대로다.
+  const { data: deck } = useDeck();
+  const extraInputs = deck?.model?.extra_inputs === true;
+  const tabs = React.useMemo(() => (data ? buildTabs(data.schema, { extraInputs }) : []), [data?.schema, extraInputs]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => centerTab(tab), [tab, !!(data && base)]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (!focusPath) return;

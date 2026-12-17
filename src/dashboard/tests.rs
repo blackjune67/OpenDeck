@@ -649,6 +649,22 @@ mod navigation_tests {
     }
 
     #[test]
+    fn delete_plan_lists_knob_and_button_slots_only_when_the_model_has_them() {
+        let cfg = json!({"profiles":{"active":"A","trash":[],"items":[
+            {"id":"A","physical":{"knob:0:press":"profile:B","phys:1":"profile:B"},"assignments":{"btn:1":"profile:B"}},
+            {"id":"B","physical":{"knob:2:press":"profile:B"},"assignments":{}}
+        ]}});
+        let plan = |extra: bool| match execute(&mut cfg.clone(), Command::DeletePlan("B"), extra, &RULES) {
+            Ok(domain::profile::Outcome::Read(value)) => value["assigned"].clone(),
+            _ => panic!("delete plan is a read"),
+        };
+        // D200: no physical buttons or knobs, so none are named
+        assert_eq!(plan(false), json!(["btn:1"]));
+        // D200X: the same slots plus the physical ones, other profiles prefixed with their id
+        assert_eq!(plan(true), json!(["knob:0:press", "phys:1", "btn:1", "B/knob:2:press"]));
+    }
+
+    #[test]
     fn navigation_validates_combined_draft_and_all_nested_page_paths() {
         let blank = json!(vec![""; 10]);
         let mut pages = json!([blank]);

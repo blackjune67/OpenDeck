@@ -37,6 +37,8 @@ export function makeT(lang) {
     return tpl ? fill(tpl, { arg }) : fill(dict["action.withArg"], { label, arg });
   };
   t.rotation = (id, fallback) => L.ROTATION[id] || fallback;
+  // 물리 버튼·노브를 말하는 문구: D200X(extra_inputs === true)일 때만 원래 키, 그 밖(D200, 모델 모름)은 "키"만 말하는 `${key}.d200`
+  t.inputs = (key, extra, vars) => t(extra === true ? key : `${key}.d200`, vars);
   t.group = (g) => (lang === "ko" && ko.GROUPS[g]) || readable(g);
   t.setting = (path) => L.SETTINGS[path] || readable(path);
   t.help = (path) => L.HELP[path] || "";

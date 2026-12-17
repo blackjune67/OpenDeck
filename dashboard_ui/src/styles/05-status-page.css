@@ -2,7 +2,7 @@
 
 .overview {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 16px;
   margin-bottom: 16px;
 }
@@ -164,6 +164,89 @@
   padding: 28px;
   text-align: center;
   color: var(--muted);
+}
+
+.card-title .chip {
+  min-height: 22px;
+  font-weight: 510;
+}
+
+/* D200X physical controls under the keys (inside the always-dark deck) */
+.preview-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.preview-knobs,
+.preview-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview-knobs {
+  gap: 16px 48px;
+}
+
+.preview-buttons {
+  gap: 12px 40px;
+}
+
+.preview-knob,
+.preview-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 160px;
+  text-align: center;
+}
+
+.preview-dial {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #2a2c30, #0c0d0e 70%);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.preview-dial::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text-2);
+}
+
+.preview-pbtn {
+  width: 48px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.preview-control-name {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.preview-control-sub {
+  margin-top: -4px;
+  color: var(--faint);
+  font-size: 11.5px;
 }
 
 .shortcuts {

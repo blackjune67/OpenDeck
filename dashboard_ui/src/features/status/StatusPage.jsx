@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { readJson } from "../../shared/api/client.js";
 import { useDeck, useDeckScreen } from "../../shared/deck/queries.js";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
+import { actionName, rotationName, slotName } from "../../shared/deck/slotLabels.js";
 import { useLive } from "../../shared/live/live.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
@@ -16,6 +17,41 @@ function useStatus() {
     queryFn: () => readJson("api/status"),
     refetchInterval: 2000,
   });
+}
+
+// D200X 의 물리 노브 3개와 버튼 2개. 각 컨트롤 아래에 지금 활성 프로필에서 맡은 기능을 적는다.
+function DeckControls({ deck, physical }) {
+  const t = useT();
+  const name = (slot) => actionName(physical[slot], deck, t);
+  return (
+    <div className="preview-controls">
+      <ul className="preview-knobs" aria-label={t("profiles.knobs")}>
+        {[0, 1, 2].map((k) => {
+          const turn = rotationName(k, physical, deck, t);
+          const press = name(`knob:${k}:press`);
+          return (
+            <li key={k} className="preview-knob">
+              <span className="preview-dial" aria-hidden="true" />
+              <span className="preview-control-name">{t("slot.knob", { n: k + 1 })}{turn && ` · ${turn}`}</span>
+              {press && <span className="preview-control-sub">{t("part.press")} · {press}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      <ul className="preview-buttons" aria-label={t("profiles.buttons")}>
+        {[0, 1].map((i) => {
+          const slot = `phys:${i}`;
+          const fn = name(slot);
+          return (
+            <li key={slot} className="preview-button">
+              <span className="preview-pbtn" aria-hidden="true" />
+              <span className="preview-control-name">{slotName(slot, t)}{fn && ` · ${fn}`}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function ScreenPreview({ screen }) {
@@ -48,7 +84,11 @@ export default function StatusPage() {
   if (!data) return <>{head}<Skeleton /></>;
   const dash = <span className="muted">—</span>;
   const on = !!live?.connected;
-  const activeName = live && deck ? deck.profiles.items.find((p) => p.id === live.active_profile)?.name ?? live.active_profile : null;
+  const activeProfile = live && deck ? deck.profiles.items.find((p) => p.id === live.active_profile) : null;
+  const activeName = live && deck ? activeProfile?.name ?? live.active_profile : null;
+  // 물리 버튼·노브는 연결된 기기가 D200X(extra_inputs)일 때만 그린다. D200 이나 모델을 모를 때는 절대 그리지 않는다.
+  const controls = on && deck?.model?.extra_inputs === true && activeProfile ? { deck, physical: activeProfile.physical || {} } : null;
+  const pageName = live ? screen?.page_name : null;
   return (
     <>
       {head}
@@ -75,29 +115,29 @@ export default function StatusPage() {
           <span className="stat-value">{activeName ?? dash}</span>
           {deck && <span className="stat-note">{t("status.profilesCount", { n: deck.profiles.items.length, max: deck.profiles.max_active })}</span>}
         </div>
-        <div className="card stat">
-          <span className="stat-icon"><Icon name="hash" /></span>
-          <span className="stat-label">{t("status.page")}</span>
-          <span className="stat-value">{live ? (screen?.page_name || live.page) : dash}</span>
-          {live && screen?.page_name && <span className="stat-note mono">#{live.page}</span>}
-        </div>
       </section>
 
       <section className="card preview" aria-labelledby="preview-title">
         <div className="card-head">
           <div>
-            <h2 id="preview-title" className="card-title">{t("status.livePreview")}</h2>
+            <h2 id="preview-title" className="card-title">
+              {t("status.livePreview")}
+              {pageName && <span className="chip">{t("deck.pageChip", { name: pageName })}</span>}
+            </h2>
             <p className="card-sub">{t("status.livePreviewNote")}</p>
           </div>
           <Link to="/profiles" className="btn btn-quiet">{t("status.editKeys")}<Icon name="arrowRight" /></Link>
         </div>
-        <div className="preview-body"><ScreenPreview screen={screen} /></div>
+        <div className="preview-body">
+          <ScreenPreview screen={screen} />
+          {controls && <DeckControls {...controls} />}
+        </div>
       </section>
 
       <section className="shortcuts" aria-label={t("status.quick")}>
         <Link to="/profiles" className="card shortcut">
           <span className="shortcut-icon"><Icon name="keyboard" /></span>
-          <span className="shortcut-text"><b>{t("nav.profiles")}</b><span>{t("status.quickProfiles")}</span></span>
+          <span className="shortcut-text"><b>{t("nav.profiles")}</b><span>{t.inputs("status.quickProfiles", deck?.model?.extra_inputs)}</span></span>
           <Icon name="arrowRight" className="shortcut-arrow" />
         </Link>
         <Link to="/settings" className="card shortcut">
