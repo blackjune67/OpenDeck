@@ -73,6 +73,12 @@
     "group": "device"
   },
   {
+    "path": "feature_page_switching",
+    "type": "bool",
+    "default": false,
+    "group": "device"
+  },
+  {
     "path": "device.vid",
     "type": "int",
     "min": 0,

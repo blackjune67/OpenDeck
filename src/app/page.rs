@@ -25,6 +25,10 @@ impl Page {
     /// 일반 기능 순환. 한도는 요약의 상세라 끼지 않는다.
     const CYCLE: [Page; 3] = [Page::Summary, Page::Machines, Page::Stocks];
 
+    pub fn in_feature_cycle(self) -> bool {
+        Self::CYCLE.contains(&self)
+    }
+
     /// 외부 ID
     pub fn id(self) -> u8 {
         match self {

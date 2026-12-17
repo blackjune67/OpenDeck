@@ -93,6 +93,11 @@ impl App {
         vec![]
     }
 
+    /// 홈과 폴더의 페이지 이동은 기능 화면 사이의 전환 설정과 무관하다.
+    pub(crate) fn paging_enabled(&self) -> bool {
+        !self.nav.page.in_feature_cycle() || self.cfg["feature_page_switching"] == true
+    }
+
     // Keep navigation from the launching layout available on feature screens.
     pub(crate) fn feature_navigation(&self, i: u8) -> Option<&str> {
         if self.nav.page == Page::Home || i >= 10 {
@@ -128,14 +133,17 @@ impl App {
                     .or(Some(9));
             }
         }
-        if self.nav.page == Page::Stocks {
-            // The default center key cycles market views instead of going Home.
+        // The stock panel has its own hold-to-go-up gesture. Only an explicit
+        // wide-key assignment can take that exit away.
+        if self.nav.page == Page::Stocks && self.display_binding(13).is_some() {
             let mut shared = dashboard::shared_navigation(profile, self.extra_inputs);
             if free(11) {
                 shared[1] = "";
             }
-            let exit =
-                |id: &str| matches!(id, "home" | "up" | "page:0" | "page_prev" | "page_next");
+            let exit = |id: &str| {
+                matches!(id, "home" | "up" | "page:0")
+                    || (self.paging_enabled() && matches!(id, "page_prev" | "page_next"))
+            };
             if !shared.into_iter().any(exit)
                 && !(0..10).any(|i| {
                     self.feature_navigation(i)
@@ -146,8 +154,7 @@ impl App {
                 // Every unassigned quote key otherwise opens the same heatmap.
                 return (0..10)
                     .rev()
-                    .find(|&i| free(i))
-                    .or_else(|| free(13).then_some(13))
+                    .find(|&i| free(i) && self.feature_navigation(i).is_none())
                     .or_else(|| free(11).then_some(11));
             }
         }
@@ -155,6 +162,14 @@ impl App {
     }
 
     pub(in crate::app) fn step_page(&mut self, d: i8) -> Vec<Intent> {
+        // 폴더에서 연 기능도 현재 폴더 위치를 유지한 채 기능끼리만 이동한다.
+        if self.nav.page.in_feature_cycle() {
+            return if self.paging_enabled() {
+                self.go(self.nav.page.step(d))
+            } else {
+                vec![]
+            };
+        }
         if self.nav.limit_focus.is_some() && d < 0 {
             return self.go(Page::Summary);
         }

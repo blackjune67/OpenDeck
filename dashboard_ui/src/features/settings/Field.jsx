@@ -6,7 +6,7 @@ import { Icon } from "../../shared/ui/Icon.jsx";
 // One control per setting type. `id` names the control so its label, help and error can
 // point at it; `describedBy` lists those ids. Every control takes `disabled`.
 
-function Switch({ id, value, onChange, disabled, describedBy, label }) {
+export function Switch({ id, value, onChange, disabled, describedBy, label }) {
   const t = useT();
   return (
     <span className="switch-wrap">

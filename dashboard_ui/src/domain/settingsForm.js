@@ -35,6 +35,7 @@ export const META = {
 
   device_brightness: { tab: "device", widget: "segmented" },
   device_model: { tab: "device" },
+  feature_page_switching: { tab: "device" },
   "device.vid": { tab: "device", advanced: true, restart: true },
   "device.pid": { tab: "device", advanced: true, restart: true },
   "device.interface": { tab: "device", advanced: true, restart: true },

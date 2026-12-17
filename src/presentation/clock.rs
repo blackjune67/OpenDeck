@@ -1,6 +1,5 @@
 //! Clock faces share the same 458×196 canvas on the device and in the profile editor.
-//! Keep the top 34 pixels free for the Summary page hint.
-use crate::app::{App, Page};
+use crate::app::App;
 use crate::deck::{Align::Center, Wide, DIM};
 use crate::{controls, util};
 use chrono::{Datelike, NaiveDateTime, Timelike};
@@ -16,11 +15,7 @@ pub fn face(app: &App, now: chrono::DateTime<chrono::Utc>) -> Wide {
     if !app.clock_visible() {
         local = local.with_nanosecond(999_999_999).unwrap();
     }
-    let mut wide = draw(style, local);
-    if app.nav().page == Page::Summary && !app.data.llms.is_empty() {
-        wide.push("서비스를 눌러 한도 보기", 229, 21, 21., DIM, Center);
-    }
-    wide
+    draw(style, local)
 }
 
 pub fn draw(style: &str, t: NaiveDateTime) -> Wide {

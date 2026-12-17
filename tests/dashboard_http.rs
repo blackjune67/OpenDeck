@@ -440,6 +440,7 @@ fn settings_validate_persist_and_update_the_running_binary() {
     );
     assert_eq!(settings["values"]["dashboard_web.port"], port);
     assert_eq!(settings["values"]["device_brightness"], 80);
+    assert_eq!(settings["values"]["feature_page_switching"], false);
     let revision = settings["revision"].as_u64().unwrap();
     let before = deck.disk();
     let invalid = api(
@@ -450,12 +451,13 @@ fn settings_validate_persist_and_update_the_running_binary() {
             "profiles.active":"B", "ui_lang":"fr","device.vid":65536,"device.pid":1.5,
             "debug_input":1,"hooks.hosts":[42],"machines":[{}],"market.portfolio":[false],
             "screensaver_min":-1,"sound.volume":"1","studio.host":null,"removed.setting":true,
-            "device_model":"D300","device_brightness":false
+            "device_model":"D300","device_brightness":false,"feature_page_switching":"true"
         }}),
         422,
     );
     let keys = invalid["errors"].as_object().unwrap();
-    assert_eq!(keys.len(), 14);
+    assert_eq!(keys.len(), 15);
+    assert_eq!(keys["feature_page_switching"], "must be true or false");
     assert_eq!(keys["profiles.active"], "unknown setting");
     // 없앤 작업 현황·워크트리 설정은 더 이상 받지 않는다.
     assert_eq!(keys["hooks.hosts"], "unknown setting");
@@ -477,7 +479,7 @@ fn settings_validate_persist_and_update_the_running_binary() {
         "POST",
         "/api/settings",
         json!({"values":{
-            "device_model":"D200X","ui_lang":"en","device_brightness":50,
+            "device_model":"D200X","ui_lang":"en","device_brightness":50,"feature_page_switching":true,
             "d200x_wire.knob_base":19,"screensaver_scene":"fire","flow.enabled":true
         }}),
         200,
@@ -489,6 +491,7 @@ fn settings_validate_persist_and_update_the_running_binary() {
     let disk = deck.disk();
     assert_eq!(disk["device_model"], "D200X");
     assert_eq!(disk["device_brightness"], 50);
+    assert_eq!(disk["feature_page_switching"], true);
     assert_eq!(disk["d200x_wire"]["knob_base"], 19);
     assert_eq!(disk["flow"]["enabled"], true);
     assert_eq!(disk["profiles"], before["profiles"]);

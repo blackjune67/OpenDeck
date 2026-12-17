@@ -176,10 +176,7 @@ fn snapshots_render_fixtures_in_both_languages() {
         "market.json",
         r#"{"now":1800000000,"quotes":null,"indices":[],"breadth":[0,0]}"#,
     );
-    for (cfg, home, date, hint) in [
-        (&ko, "요약", "01월 15일", "서비스를 눌러 한도 보기"),
-        (&en, "Summary", "Jan 15", "Tap a service for limits"),
-    ] {
+    for (cfg, home, date) in [(&ko, "요약", "01월 15일"), (&en, "Summary", "Jan 15")] {
         let keys = &s.snapshot(&["--config", path(cfg), "--snapshot", "0"])["keys"];
         assert_eq!(keys[0]["title"], home);
         let shot = s.snapshot(&[
@@ -203,7 +200,7 @@ fn snapshots_render_fixtures_in_both_languages() {
         // 1800000000 = 2027-01-15 17:00 KST
         assert_eq!(shot["wide"][0][0], "17:00");
         assert_eq!(shot["wide"][1][0], date);
-        assert_eq!(shot["wide"][2][0], hint);
+        assert_eq!(shot["wide"].as_array().unwrap().len(), 2);
         let shot = s.snapshot(&[
             "--config",
             path(cfg),

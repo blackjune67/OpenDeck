@@ -41,7 +41,7 @@ impl Frame {
             wide,
         } = presentation::compose(app, now);
         let clock_preview = app.clock_visible().then(|| {
-            // A settled clock at the start of the minute, including page hints.
+            // A settled clock at the start of the minute.
             let minute =
                 chrono::DateTime::from_timestamp(now.timestamp().div_euclid(60) * 60, 999_999_999)
                     .unwrap_or(now);
@@ -400,7 +400,7 @@ mod tests {
             let updated = out.wanted.as_ref().unwrap();
             assert!(
                 **updated == Frame::new(&app, second),
-                "{style}: preserve the translated summary hint"
+                "{style}: the animated clock should match a fresh render"
             );
             let mut after = cache.render(&renderer, updated).unwrap();
             assert!(after == renderer.icons(&updated.tiles, &updated.wide).unwrap());
@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn arrows_navigate_on_press_once_even_with_overlapping_releases() {
-        let mut app = App::new(json!({}));
+        let mut app = App::new(json!({"feature_page_switching": true}));
         for (index, action, page) in [
             (12, 1, 1),
             (12, 1, 1),

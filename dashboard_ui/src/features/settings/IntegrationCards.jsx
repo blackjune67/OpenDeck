@@ -5,9 +5,11 @@ import { readJson, requestJson } from "../../shared/api/client.js";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
+import { Switch } from "./Field.jsx";
 
 function ConnectionRow({ name, status, active, action, disabled, onOpen, onConfirm, confirmBody, retry, error, note, children }) {
   const t = useT();
+  const statusId = React.useId();
   const [confirm, setConfirm] = React.useState(null);
   const [pending, setPending] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
@@ -27,21 +29,21 @@ function ConnectionRow({ name, status, active, action, disabled, onOpen, onConfi
     <div className="usage-row" role="group" aria-label={name}>
       <div className="usage-service">
         <h3 className="row-name">{name}</h3>
-        <span className="usage-state" role="status">
+        <span className="usage-state" role="status" id={statusId}>
           <span className={`lamp${active ? " is-on" : ""}`} aria-hidden="true" />
           {status}
         </span>
       </div>
       {children}
       <div className="usage-action">
-        {retry ? (
-          <button type="button" className="btn btn-sm" onClick={retry}>{t("retry")}</button>
-        ) : (
-          <button type="button" className="btn btn-sm" disabled={!action || pending || disabled}
-                  onClick={() => { onOpen?.(); setConfirm(action); }}>{t("usage." + (action || "connect"))}</button>
-        )}
+        <Switch label={name} describedBy={statusId} value={action === "disconnect"}
+                disabled={!action || pending || disabled || !!retry}
+                onChange={() => { onOpen?.(); setConfirm(action); }} />
       </div>
-      {failed || error ? <p role="alert" className="error-text">{error || t("usage.saveError", { name })}</p>
+      {failed || error ? <p role="alert" className="error-text">
+        {error || t("usage.saveError", { name })}
+        {retry && <button type="button" className="btn btn-sm" onClick={retry}>{t("retry")}</button>}
+      </p>
         : note && <p className="usage-note">{note}</p>}
       {confirm && (
         <ConfirmDialog title={t("usage.confirm", { name, action: t("usage." + confirm) })}
@@ -80,8 +82,10 @@ function UsageRow({ provider, enabled, saving, onChange, host = "" }) {
     : state === "stale" || data?.stale ? "usage.stale"
     : state === "waiting" || (linked && !data.checked) ? "usage.waiting"
     : agy && linked ? "agy.source" : null;
-  const action = state === "off" ? "connect"
-    : !claude || linked || ["moved", "detached"].includes(state) ? "disconnect" : null;
+  // Codex and Agy can be enabled even while waiting for login or usage data.
+  const action = !claude ? (enabled ? "disconnect" : "connect")
+    : state === "off" ? "connect"
+    : linked || ["moved", "detached"].includes(state) ? "disconnect" : null;
   const remaining = (value) => typeof value === "number" ? Math.round(100 - value) + "%" : t("usage.unavailable");
   const change = async (action) => {
     if (!claude) {

@@ -51,8 +51,10 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 | Stocks | Market heatmap and portfolio |
 | Device detail | CPU, memory, disk and Mole cleanup for one machine |
 
+- By default, Previous and Next keep you on the current Summary, Machines or Stocks screen. To move directly between them, turn on **Settings → Device → Switch screens with Previous and Next** and save. Home and folder paging work either way.
 - Hold the center key to cycle brightness through 20, 50, 80 and 100.
-- While the wide key 14 shows the clock, hold it for 0.8 seconds to go up one level.
+- On Stocks, tap the wide key to cycle through the same six views as the center key.
+- When the wide key (14) shows the clock or stock indices, hold it for 0.8 seconds and release to go up one level.
 
 ## Web dashboard
 

@@ -42,6 +42,7 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
   const button = (label) => all((p) => p.type === "button" || p.role === "tab").find((n) => text(n).includes(label) || n.props["aria-label"] === label);
   return {
     ui, client, requests, answers, all, text, rowPaths, control, button,
+    service: (name) => all((p) => p.role === "switch" && p["aria-label"] === name)[0],
     tab: (id) => all((p) => p.id === `settings-tab-${id}`)[0],
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
     async key(node, key) { await act(async () => { node.props.onKeyDown({ key, preventDefault() {} }); }); },
@@ -59,7 +60,7 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("general").props["aria-selected"], true);
   assert.equal(s.tab("device").props.tabIndex, -1);
   await s.click(s.tab("device"));
-  assert.deepEqual(s.rowPaths(), ["device_brightness", "device_model"]);
+  assert.deepEqual(s.rowPaths(), ["device_brightness", "device_model", "feature_page_switching"]);
   assert.equal(store["opendeck.settingsTab"], "device");
   await s.key(s.tab("device"), "ArrowDown");
   assert.equal(s.tab("dashboard").props["aria-selected"], true);
@@ -67,6 +68,21 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("integrations").props["aria-selected"], true);
   await s.key(s.tab("integrations"), "Home");
   assert.equal(s.tab("general").props["aria-selected"], true);
+});
+
+test("feature switching is opt-in and saves only its device setting", async (t) => {
+  store["opendeck.settingsTab"] = "device";
+  const s = await setup(t);
+  const toggle = s.control("feature_page_switching");
+  assert.equal(toggle.props.role, "switch");
+  assert.equal(toggle.props.checked, false);
+  await s.change(toggle, true);
+  s.answers.push({ body: settings({ feature_page_switching: true }) });
+  await s.click(s.save());
+  assert.deepEqual(s.requests, [
+    { url: "api/settings", method: "PUT", body: { values: { feature_page_switching: true } } },
+  ]);
+  assert.equal(s.control("feature_page_switching").props.checked, true);
 });
 
 test("Claude usage is searchable, requires confirmation and never saves a settings draft", async (t) => {
@@ -77,25 +93,29 @@ test("Claude usage is searchable, requires confirmation and never saves a settin
   await s.change(s.all((p) => p.type === "search")[0], "클로드");
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   await settle();
-  await s.click(s.button("Connect"));
+  const toggle = () => s.service("Claude Code");
+  assert.equal(toggle().props.checked, false);
+  await s.change(toggle(), true);
   await s.click(s.button("Cancel"));
+  assert.equal(toggle().props.checked, false);
   assert.equal(s.requests.length, 1);
-  const confirm = async (label, body) => {
+  const confirm = async (checked, body) => {
     s.answers.push({ body });
-    await s.click(s.button(label));
+    await s.change(toggle(), checked);
     await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
     await settle();
+    assert.equal(toggle().props.checked, checked);
   };
-  await confirm("Connect", { state: "linked", checked: 1000, five: 0, week: 25 });
+  await confirm(true, { state: "linked", checked: 1000, five: 0, week: 25 });
   assert.match(s.text(s.ui.root), /5h remaining100%Weekly remaining75%/);
-  await confirm("Disconnect", { state: "off" });
+  await confirm(false, { state: "off" });
   assert.deepEqual(s.requests.slice(1), ["connect", "disconnect"].map((action) => ({
     method: "PUT", url: "api/claude", body: { action },
   })));
   assert.ok(s.dirty());
 });
 
-test("five services share the usage card, parcels stay separate and all actions use the same button", async (t) => {
+test("five services share the usage card, parcels stay separate and all use the settings switch", async (t) => {
   store["opendeck.settingsTab"] = "general";
   const s = await setup(t);
   await s.change(s.control("aquarium_fish"), 18);
@@ -111,27 +131,32 @@ test("five services share the usage card, parcels stay separate and all actions 
   assert.equal(allRows.length, 6);
   assert.equal(allRows[5].props["aria-label"], "Parcel tracking");
   assert.deepEqual(s.rowPaths(), []);
-  for (const r of allRows) assert.equal(r.findByType("button").props.className, "btn btn-sm");
+  for (const r of allRows) {
+    const toggle = r.findByProps({ role: "switch" });
+    assert.equal(toggle.props.className, "switch");
+    assert.equal(toggle.props["aria-label"], r.props["aria-label"]);
+    assert.equal(toggle.props.checked, r === rows[0] || r === rows[1]);
+    assert.equal(r.findAllByType("button").length, 0);
+  }
   for (const r of rows.slice(0, 3)) {
     assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
-    assert.equal(s.text(r.findByType("button")), r === rows[2] ? "Connect" : "Disconnect");
   }
   for (const r of rows.slice(3)) {
-    assert.equal(s.text(r.findByType("button")), "Connect");
     assert.match(s.text(r), /Usage tracking is not yet supported/);
     assert.equal(r.findAllByType("dl").length, 0);
   }
   assert.match(s.text(rows[1]), /5h remaining75%Weekly remaining0%/);
   assert.equal(s.control("codex.enabled"), undefined);
-  await s.click(rows[1].findByType("button"));
+  await s.change(s.service("Codex"), false);
   await s.click(s.button("Cancel"));
+  assert.equal(s.service("Codex").props.checked, true);
   assert.deepEqual(s.requests.map((r) => r.url), ["api/claude", "api/codex"]);
-  await s.click(rows[1].findByType("button"));
+  await s.change(s.service("Codex"), false);
   s.answers.push({ body: settings({ "codex.enabled": false }) });
   await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   assert.deepEqual(s.requests.at(-1), { method: "PUT", url: "api/settings", body: { values: { "codex.enabled": false } } });
-  assert.equal(s.text(rows[1].findByType("button")), "Connect");
+  assert.equal(s.service("Codex").props.checked, false);
   assert.ok(s.dirty());
   assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
   await s.click(s.tab("general"));
@@ -150,18 +175,18 @@ test("search and confirmation for preferences never request usage or save other 
     assert.equal(rows.length, 1);
     assert.equal(s.all((p) => p["aria-label"] === "Usage").length, path === "parcels.enabled" ? 0 : 1);
     assert.deepEqual(s.rowPaths(), []);
-    const button = () => rows[0].findByType("button");
-    assert.equal(s.text(button()), next ? "Connect" : "Disconnect");
-    await s.click(button());
+    const toggle = () => rows[0].findByProps({ role: "switch" });
+    assert.equal(toggle().props.checked, !next);
+    await s.change(toggle(), next);
     await s.click(s.button("Cancel"));
     assert.equal(s.requests.length, 0);
-    await s.click(button());
+    await s.change(toggle(), next);
     state[path] = next;
     s.answers.push({ body: settings(state) });
     await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     assert.deepEqual(s.requests.splice(0), [{ method: "PUT", url: "api/settings", body: { values: { [path]: next } } }]);
-    assert.equal(s.text(button()), next ? "Disconnect" : "Connect");
+    assert.equal(toggle().props.checked, next);
     assert.match(s.text(rows[0]), next ? /Setting on/ : /Setting off/);
     assert.ok(s.dirty());
     assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
@@ -175,7 +200,7 @@ test("search finds disabled Codex without a usage request", async (t) => {
   const s = await setup(t, settings({ "codex.enabled": false }));
   await s.change(s.all((p) => p.type === "search")[0], "코덱스");
   assert.equal(s.all((p) => p.className === "usage-row").length, 1);
-  await s.click(s.button("Connect"));
+  await s.change(s.service("Codex"), true);
   assert.equal(s.requests.length, 0);
   s.answers.push({ body: settings() }, { body: { state: "waiting" } });
   await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
@@ -259,19 +284,20 @@ test("Agy connects locally or over SSH, and cancel and disconnect never start a 
     await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   };
-  await s.click(s.button("Connect"));
+  await s.change(s.service("Agy"), true);
   await s.change(host(), "cancelled");
   await s.click(s.button("Cancel"));
   assert.equal(s.requests.length, 0);
-  await s.click(s.button("Connect"));
+  await s.change(s.service("Agy"), true);
   assert.equal(host().props.value, "");
   await confirm(settings({ "agy.enabled": true }), { state: "login" });
   assert.deepEqual(s.requests[0].body.values, { "agy.enabled": true, "agy.host": "" });
   assert.match(s.text(s.ui.root), /Run agy.*sign in/);
-  await s.click(s.button("Disconnect"));
+  assert.equal(s.service("Agy").props.checked, true);
+  await s.change(s.service("Agy"), false);
   await confirm(settings());
   assert.deepEqual(s.requests[2].body.values, { "agy.enabled": false });
-  await s.click(s.button("Connect"));
+  await s.change(s.service("Agy"), true);
   await s.change(host(), " mac-lab ");
   const remote = { "agy.enabled": true, "agy.host": "mac-lab" };
   await confirm(settings(remote), { state: "live", checked: 100, five: 20, week: 60 });

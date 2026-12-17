@@ -138,10 +138,7 @@
 
 .usage-action {
   justify-self: end;
-}
-
-.usage-action .btn {
-  min-width: 100px;
+  display: flex;
 }
 
 .agy-host {

@@ -108,7 +108,11 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
         (11, center),
         (12, tile(right.0, right.1, right.2, DIM)),
     ] {
-        t.bg = "#24283b".into();
+        if i != 11 && !app.paging_enabled() {
+            t = Default::default();
+        } else {
+            t.bg = "#24283b".into();
+        }
         tiles.insert(i, t);
     }
     (tiles, wide)

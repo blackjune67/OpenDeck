@@ -39,6 +39,7 @@ def market_keys(binary, config, fixture):
     for lang in ("ko", "en"):
         settings = {
             "ui_lang": lang,
+            "feature_page_switching": True,
             "market": {"enabled": True},
             "device_brightness": 50,
             "input_actions": {"btn:2": "volume_up", "btn:4": "media_next", "btn:7": "none"},
@@ -84,7 +85,7 @@ def limit_keys(binary, config, fixture):
         pages.LLM("AGY", "#7aa2f7", pages.Limit(.4, None, five), pages.Limit(.98, None, week)),
     ]
     for lang in ("ko", "en"):
-        config.write_text(json.dumps({"ui_lang": lang}))
+        config.write_text(json.dumps({"ui_lang": lang, "feature_page_switching": True}))
         with patch.object(i18n, "LANG", lang), patch.object(pages, "until", lambda dt, at=now: usage.until(dt, at)):
             for page in (1, 2):
                 body = pages.page_summary(models, StudioState(True, [], "hooks"), now) if page == 1 else pages.page_grid(models, now)

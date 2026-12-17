@@ -35,6 +35,13 @@ impl App {
             && self.fallback_home() != Some(13)
     }
 
+    fn wide_hold_goes_up(&self) -> bool {
+        self.clock_visible()
+            || (self.nav.page == Page::Stocks
+                && self.toast().is_none()
+                && self.display_binding(13).is_none())
+    }
+
     /// 화면 키 `i`의 할당: 앱 할당이 먼저고, 기능 화면의 레이아웃 이동 키, 프로필 할당 순이다.
     /// 폴더나 둘째 홈에서는 위 열 칸이 레이아웃 칸이므로 할당이 없다.
     pub fn display_binding(&self, i: u8) -> Option<Binding<'_>> {
@@ -49,6 +56,10 @@ impl App {
         }
         navigation
             .or_else(|| controls::assignment(&self.cfg, &slot))
+            .map(|id| match id {
+                "page_prev" | "page_next" if !self.paging_enabled() => "none",
+                _ => id,
+            })
             .map(Binding::Action)
     }
 
@@ -179,7 +190,8 @@ impl App {
             return vec![];
         }
         if e.action == 1 {
-            if e.index == 13 && !self.clock_visible() {
+            if e.index == 13 && !self.wide_hold_goes_up() {
+                self.presses.consumed.insert(e.index);
                 return vec![];
             }
             self.presses
@@ -201,11 +213,12 @@ impl App {
 
     pub(in crate::app) fn press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
         match (self.nav.page, i) {
-            (_, 13) if held >= LONG && self.clock_visible() => self.navigate(Action::Up),
+            (_, 13) if !self.wide_hold_goes_up() => vec![],
+            (_, 13) if held >= LONG => self.navigate(Action::Up),
             (_, 11) if held >= LONG => {
                 vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
             }
-            (Page::Stocks, 11) => {
+            (Page::Stocks, 11 | 13) => {
                 self.nav.view = (self.nav.view + 1) % market::VIEWS.len();
                 self.data.market[self.nav.view].quotes = None;
                 vec![Intent::Refresh(Feed::Market(self.nav.view))]
