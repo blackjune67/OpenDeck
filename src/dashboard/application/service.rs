@@ -197,8 +197,8 @@ mod tests {
     struct Installed(&'static [&'static str]);
 
     impl AppCatalog for Installed {
-        fn list(&self) -> std::collections::BTreeSet<String> {
-            self.0.iter().map(|p| p.to_string()).collect()
+        fn list(&self) -> std::collections::BTreeMap<String, &'static str> {
+            self.0.iter().map(|p| (p.to_string(), "mine")).collect()
         }
         fn pick(&self, _: &str) -> Option<Value> {
             None

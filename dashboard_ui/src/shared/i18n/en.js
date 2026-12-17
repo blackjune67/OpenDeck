@@ -222,6 +222,8 @@ export const MESSAGES = {
   "bin.empty": "Empty folder trash",
   "bin.emptyDraft": "Saving will permanently remove the emptied items.",
   "apps.pick": "Pick installed app",
+  "apps.group.mine": "My apps",
+  "apps.group.system": "System apps",
   "apps.search": "Search apps by name",
   "apps.none": "No matching apps",
   "apps.repick": "Re-pick app",

@@ -584,6 +584,52 @@
   outline: none;
 }
 
+/* 내 앱 · 시스템 앱. 검색하면 두 목록을 함께 찾고, 어느 탭도 고른 상태로 보이지 않는다. */
+.app-menu-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.app-menu-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 6px 8px 8px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 510;
+  cursor: pointer;
+}
+
+.app-menu-tab:hover {
+  color: var(--text);
+}
+
+.app-menu-tab.is-selected {
+  border-bottom-color: var(--indicator);
+  color: var(--text);
+}
+
+.app-menu-count {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.app-menu-heading {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 590;
+}
+
 .app-menu-list {
   max-height: 264px;
   margin: 0;
