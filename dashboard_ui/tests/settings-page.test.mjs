@@ -8,7 +8,7 @@ import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
-const schema = JSON.parse(readFileSync(new URL("../src/dashboard/schema.json", import.meta.url), "utf8"));
+const schema = JSON.parse(readFileSync(new URL("../../src/dashboard/schema.json", import.meta.url), "utf8"));
 const values = () => Object.fromEntries(schema.map((s) => [s.path, structuredClone(s.default)]));
 const settings = (over = {}) => ({ revision: 1, schema, values: { ...values(), ...over } });
 

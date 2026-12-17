@@ -4,8 +4,8 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
-import { deletionScope, restoreFolder, restorePlan, trashFolder } from "./src/domain/folderTrash.js";
-import { newId } from "./src/shared/id/newId.js";
+import { deletionScope, restoreFolder, restorePlan, trashFolder } from "../src/domain/folderTrash.js";
+import { newId } from "../src/shared/id/newId.js";
 
 const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
 const folder = name => ({ name, pages: [row("up")] });

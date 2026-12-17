@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { architectureRules, globalUses, layerOf, mayImport, moduleReferences } from "./architecture.rules.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const TSCONFIG = path.join(ROOT, "tsconfig.architecture.json");
+const TSCONFIG = path.join(ROOT, "..", "tsconfig.architecture.json");
 
 test("layer table: allowed imports", () => {
   for (const [from, to] of [

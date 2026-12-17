@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryClient } from "@tanstack/react-query";
-import { HttpError, readJson, requestJson, sendJson } from "./src/shared/api/client.js";
+import { HttpError, readJson, requestJson, sendJson } from "../src/shared/api/client.js";
 
 // A fake fetch that records requests and answers from a queue.
 function fakeFetch(...answers) {

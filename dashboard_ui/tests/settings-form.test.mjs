@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   META, addChip, blockedBy, buildTabs, changedPaths, dashboardChange, draftProblems, matches, placeOf, splitChips, validate, withValue,
-} from "./src/domain/settingsForm.js";
-import * as en from "./src/shared/i18n/en.js";
-import * as ko from "./src/shared/i18n/ko.js";
+} from "../src/domain/settingsForm.js";
+import * as en from "../src/shared/i18n/en.js";
+import * as ko from "../src/shared/i18n/ko.js";
 
-const schema = JSON.parse(readFileSync(new URL("../src/dashboard/schema.json", import.meta.url), "utf8"));
+const schema = JSON.parse(readFileSync(new URL("../../src/dashboard/schema.json", import.meta.url), "utf8"));
 
 test("every server setting is shown exactly once and every one has screen metadata and text", () => {
   const tabs = buildTabs(schema);

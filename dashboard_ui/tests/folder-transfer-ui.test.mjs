@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blankPage, newFolder } from "./src/domain/quickSetup.js";
+import { blankPage, newFolder } from "../src/domain/quickSetup.js";
 
 test("editor supports destination copies, Up and breadcrumb drops and cross-page drag swaps", async t => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });

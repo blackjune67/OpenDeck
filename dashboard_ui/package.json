@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node build.mjs",
-    "test": "node --test --test-concurrency=1 ./*.test.mjs"
+    "test": "node --test --test-concurrency=1 ./tests/*.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",

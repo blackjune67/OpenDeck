@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addSetup, blankPage, newFolder, planSetup, presets } from "./src/domain/quickSetup.js";
+import { addSetup, blankPage, newFolder, planSetup, presets } from "../src/domain/quickSetup.js";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

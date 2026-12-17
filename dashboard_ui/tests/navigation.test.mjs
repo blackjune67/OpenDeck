@@ -4,7 +4,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
-import { blockedFolder } from "./src/domain/navigation.js";
+import { blockedFolder } from "../src/domain/navigation.js";
 
 const blank = () => Array(10).fill("");
 const disabled = { "btn:10": "none", "btn:11": "volume_down", "btn:12": "none" };

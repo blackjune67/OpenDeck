@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canDrop, draftBase, identifyFolders, isDirty, saveBody, setSlot, setSlots, swapKeys, viewOf,
-} from "./src/domain/profileDraft.js";
-import { currentRotation, rotationFunctions, split } from "./src/domain/deckSlots.js";
+} from "../src/domain/profileDraft.js";
+import { currentRotation, rotationFunctions, split } from "../src/domain/deckSlots.js";
 
 const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
 const profile = {
