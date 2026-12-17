@@ -97,10 +97,33 @@ fn wide_style_and_hold_leave_dedicated_panels_and_overrides_intact() {
 }
 
 #[test]
+fn an_unassigned_wide_key_hold_leaves_a_folder_without_a_fallback_home() {
+    for extra in [false, true] {
+        let mut app = folder_app();
+        app.extra_inputs = extra;
+        let profile = &mut app.cfg["profiles"]["items"][0];
+        profile["assignments"]["btn:11"] = json!("none");
+        profile["home_pages"][0][0]["pages"][0][0] = json!("");
+        app.press(0, Duration::ZERO);
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
+        // The page has no Up, Home or paging: the wide key's long press is its exit.
+        assert_eq!(app.fallback_home(), None);
+        assert!(app.clock_visible());
+        app.press(13, LONG);
+        assert!(app.nav.folder_path.is_empty());
+        app.press(0, Duration::ZERO);
+        app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!("none");
+        assert_eq!(app.fallback_home(), Some(9), "covering the wide key brings back the fallback");
+        assert!(!app.clock_visible());
+    }
+}
+
+#[test]
 fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
     let mut app = folder_app();
     let profile = &mut app.cfg["profiles"]["items"][0];
     profile["assignments"]["btn:11"] = json!("none");
+    profile["assignments"]["btn:13"] = json!("none");
     profile["physical"]["knob:0:press"] = json!("home");
     let saved = app.cfg.clone();
     app.press(0, Duration::ZERO);

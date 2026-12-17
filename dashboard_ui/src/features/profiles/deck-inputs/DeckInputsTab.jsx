@@ -3,6 +3,7 @@ import { IDENTITY, NONE, WIDE_KEY } from "../../../domain/deckSlots.js";
 import { isFolder, transferKey } from "../../../domain/folderTransfer.js";
 import { canDrop, coveredSlots, draftBase, movable, setSlot, setSlots, swapKeys } from "../../../domain/profileDraft.js";
 import { coverText } from "../coverText.js";
+import { blockedFolder } from "../../../domain/navigation.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
@@ -135,7 +136,16 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, mode
         </aside>
       ) : (
         <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
-                   cover={(() => { const c = coveredSlots(view.assignments, home).find((x) => `btn:${x.i}` === sel); return c && coverText(c, t); })()}
+                   cover={(() => {
+                     const c = coveredSlots(view.assignments, home).find((x) => `btn:${x.i}` === sel);
+                     if (c) return coverText(c, t);
+                     // The wide key's long press is an exit while it has no profile key; warn when covering it traps a page.
+                     if (sel !== `btn:${WIDE_KEY}` || !view.assignments[sel]) return null;
+                     const pages = view.pages || profile.home_pages;
+                     const { [sel]: _, ...uncovered } = view.assignments;
+                     const trap = blockedFolder(pages, view.assignments, view.global, extra);
+                     return trap && !blockedFolder(pages, uncovered, view.global, extra) ? t("cover.wideExit", trap) : null;
+                   })()}
                  clockStyle={view.clockStyle ?? profile.clock_style}
                  onClockChange={clockStyle => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}

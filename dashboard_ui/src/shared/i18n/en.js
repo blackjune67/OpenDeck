@@ -17,6 +17,8 @@ export const MESSAGES = {
   "home.hiddenFolder": "The ‘{name}’ folder is hidden under this key. The folder and everything in it are still saved.",
   "home.hiddenApp": "The ‘{name}’ app is hidden under this key.",
   "home.hiddenItem": "‘{name}’ is hidden under this key.",
+  "home.wideHoldUp": "On a D200, hold the wide key (14) to go up.",
+  "cover.wideExit": "Assigning the wide key turns off holding it to go up, so ‘{name}’ page {page} has no way out. This can’t be saved as is.",
   "cover.folder": "Assigning key {n} hides the ‘{name}’ folder on the home screen. The folder and its contents stay saved, but it can’t be opened on the deck.",
   "cover.app": "Assigning key {n} hides the ‘{name}’ app on the home screen. The shortcut stays saved, but it can’t be pressed on the deck.",
   "cover.item": "Assigning key {n} hides ‘{name}’ on the home screen. It can’t be pressed on the deck.",

@@ -863,3 +863,19 @@
 .home-key-face:empty {
   display: none;
 }
+
+/* D200: 와이드 키 길게 누르기로 상위로 나간다는 안내 */
+.home-wide-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+}
+
+.home-wide-hint .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}

@@ -1472,7 +1472,7 @@ fn refactor_contracts_error_bodies_and_edge_routes() {
     trapped[0] = json!({"name":"Work","pages":[blank()]});
     assert_eq!(
         put(
-            json!({"home_pages":[trapped],"assignments":{"btn:10":"none","btn:11":"none","btn:12":"none"}}),
+            json!({"home_pages":[trapped],"assignments":{"btn:10":"none","btn:11":"none","btn:12":"none","btn:13":"none"}}),
             422
         ),
         json!({"error":"folder_no_exit","message":"Work page 1 cannot reach Up or Home. Assign an exit before saving."})

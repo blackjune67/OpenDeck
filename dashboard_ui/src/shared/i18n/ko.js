@@ -17,6 +17,8 @@ export const MESSAGES = {
   "home.hiddenFolder": "아래에 ‘{name}’ 폴더가 가려져 있어요. 폴더와 그 안의 내용은 그대로 남아 있어요.",
   "home.hiddenApp": "아래에 ‘{name}’ 앱이 가려져 있어요.",
   "home.hiddenItem": "아래에 ‘{name}’ 칸이 가려져 있어요.",
+  "home.wideHoldUp": "D200에서는 와이드 키(14번)를 길게 눌러 상위로 나갈 수 있어요.",
+  "cover.wideExit": "와이드 키에 지정하면 길게 눌러 상위로 나가는 기능이 꺼져서 ‘{name}’ {page}페이지에서 나갈 수 없게 돼요. 이대로는 저장할 수 없어요.",
   "cover.folder": "{n}번 키에 지정하면 홈의 ‘{name}’ 폴더가 가려져요. 폴더와 안의 내용은 남아 있지만 덱에서 열 수 없어요.",
   "cover.app": "{n}번 키에 지정하면 홈의 ‘{name}’ 앱이 가려져요. 바로 가기는 남아 있지만 덱에서 누를 수 없어요.",
   "cover.item": "{n}번 키에 지정하면 홈의 ‘{name}’ 칸이 가려져요. 덱에서 누를 수 없어요.",

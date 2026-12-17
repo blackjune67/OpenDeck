@@ -1,7 +1,8 @@
 // The ten layout slots change with the page. The bottom row and hardware
 // assignments stay available on every page of the profile.
 export function blockedFolder(pages, assignments, physical, extra) {
-  const shared = ["page_prev", "home", "page_next", ""].map((fallback, i) =>
+  // An unassigned wide key (btn:13) counts as Up: holding it goes up on the deck.
+  const shared = ["page_prev", "home", "page_next", "up"].map((fallback, i) =>
     assignments[`btn:${10 + i}`] ?? fallback);
   if (extra) {
     for (const slot of ["phys:0", "phys:1", "knob:0:press", "knob:1:press", "knob:2:press"])
