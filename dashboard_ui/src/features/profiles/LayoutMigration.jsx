@@ -20,7 +20,7 @@ function valueName(v, deck, t) {
 
 const spot = (to, t) => t(to.new_page ? "migration.newPageSlot" : "migration.slot", { page: to.page + 1, n: to.slot + 1 });
 
-function Entry({ entry, entries, choices, setChoices, deck }) {
+function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
   const t = useT();
   const n = entry.slot + 1;
   const assigned = valueName(entry.assigned, deck, t);
@@ -38,12 +38,18 @@ function Entry({ entry, entries, choices, setChoices, deck }) {
   }
   const c = choices[entry.key] || {};
   const options = destinations(entry, entries, choices);
-  const keepOptions = entry.case === "both"
-    ? [["assigned", t("migration.keepAssigned", { value: assigned, item })], ["item", t("migration.keepItem", { value: assigned, item })]]
-    : [["assigned", t("migration.keepOff", { item })], ["show", t("migration.showAgain", { item })]];
+  // "(what the deck does now)" marks the side the deck shows: the covering key in format 1,
+  // the slot's own item for keys an older version wrote back in format 2.
+  const keepOptions = leftover
+    ? entry.case === "both"
+      ? [["item", t("migration.keepItemNow", { value: assigned, item })], ["assigned", t("migration.keepAssignedPlain", { value: assigned, item })]]
+      : [["show", t("migration.showAgainNow", { item })], ["assigned", t("migration.keepOffPlain", { item })]]
+    : entry.case === "both"
+      ? [["assigned", t("migration.keepAssigned", { value: assigned, item })], ["item", t("migration.keepItem", { value: assigned, item })]]
+      : [["assigned", t("migration.keepOff", { item })], ["show", t("migration.showAgain", { item })]];
   return (
     <li className="migration-entry">
-      <p>{t(`migration.case.${entry.case}`, { n, value: assigned, item })}</p>
+      <p>{t(`${leftover ? "migration.caseLeftover" : "migration.case"}.${entry.case}`, { n, value: assigned, item })}</p>
       <div className="migration-choice" role="radiogroup" aria-label={t("migration.choiceFor", { n })}>
         {keepOptions.map(([keep, label]) => (
           <label key={keep} className="radio-row">
@@ -83,7 +89,7 @@ export default function LayoutMigration({ deck, dirty, onDone }) {
     const r = await sendJson("GET", "api/deck/migration").catch(() => null);
     if (!r?.ok) return setError(t("serverUnreachable"));
     setPlan(r.body);
-    setChoices(defaultChoices(r.body.entries));
+    setChoices(defaultChoices(r.body.entries, { leftover }));
   };
   const apply = async () => {
     setBusy(true);
@@ -131,7 +137,7 @@ export default function LayoutMigration({ deck, dirty, onDone }) {
             <section key={g.id} className="migration-profile">
               <h4>{g.trash ? t("migration.trashed", { name: g.name }) : g.name}</h4>
               <ul className="change-list">
-                {g.entries.map((e) => <Entry key={e.key} entry={e} entries={entries} choices={choices} setChoices={setChoices} deck={deck} />)}
+                {g.entries.map((e) => <Entry key={e.key} entry={e} entries={entries} choices={choices} setChoices={setChoices} deck={deck} leftover={leftover} />)}
               </ul>
             </section>
           ))}

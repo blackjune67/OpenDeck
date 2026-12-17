@@ -4,7 +4,8 @@
 // An entry is one covered first-home slot of a profile: { key, bucket, profile, slot, case,
 // assigned, item, free?, pages?, reason? }. Cases: move, same, none (nothing to choose),
 // none_over and both (a choice and, unless the item is shown again, a destination), hold
-// (cannot move: apply is blocked until it is fixed).
+// (cannot move: apply is blocked until it is fixed), drop (cannot move and cannot be fixed:
+// removed, shown in the preview).
 
 export const needsChoice = (entry) => entry.case === "none_over" || entry.case === "both";
 export const isHeld = (entry) => entry.case === "hold";
@@ -32,14 +33,21 @@ export function destinations(entry, entries, choices) {
   return out;
 }
 
-// The first choice for every entry that needs one: the deck keeps doing what it does now (the
-// key's action, or nothing for a key that is off) and the slot's item moves to the first free
-// slot. Entries are filled in order, so no two take the same slot.
-export function defaultChoices(entries) {
+// The first choice for every entry that needs one: the deck keeps doing what it does now.
+// Format 1 (the first move): the key's action covers the slot, so it stays (or the slot stays
+// empty for a key that is off) and the slot's item moves to the first free slot. Leftovers
+// in format 2 (`leftover`): the deck already shows the slot's item and ignores the written-back
+// key, so the item stays and the key's value moves (or a key that is off just goes).
+// Entries are filled in order, so no two take the same slot.
+export function defaultChoices(entries, { leftover = false } = {}) {
   const choices = {};
   for (const e of entries.filter(needsChoice)) {
+    if (leftover && e.case === "none_over") {
+      choices[e.key] = { keep: "show" };
+      continue;
+    }
     const [to] = destinations(e, entries, choices);
-    choices[e.key] = { keep: "assigned", to };
+    choices[e.key] = { keep: leftover ? "item" : "assigned", to };
   }
   return choices;
 }

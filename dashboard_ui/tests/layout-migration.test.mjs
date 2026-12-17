@@ -39,6 +39,11 @@ test("default choices keep what the deck does now and never share a destination 
   const r = resolutions(full, defaultChoices(full));
   assert.deepEqual(r["items:A:0"], { keep: "assigned", to: { page: 2, slot: 0 }, new_page: true });
   assert.deepEqual(r["items:A:1"], { keep: "assigned", to: { page: 2, slot: 1 }, new_page: true });
+  // Keys an older version wrote back (format 2): the deck shows the slot's item, so it stays.
+  const back = defaultChoices([both, off], { leftover: true });
+  assert.deepEqual(back["items:A:0"], { keep: "item", to: { page: 0, slot: 4 } });
+  assert.deepEqual(back["items:A:1"], { keep: "show" });
+  assert.ok(ready([both, off], back));
   // A held value blocks the whole move.
   assert.equal(ready([...entries, { key: "items:A:7", case: "hold", bucket: "items", profile: "A", slot: 7 }], choices), false);
 });
@@ -221,13 +226,22 @@ test("format 2: keys an older version wrote back are offered to move again, with
   assert.match(text(banner), /older version/);
   s.answers.push({ body: { format: 2, target: 2, basis: "b2", entries: [
     { key: "items:A:4", bucket: "items", profile: "A", name: "A", slot: 4, case: "move", assigned: "volume_up", item: "" },
+    { key: "items:A:0", bucket: "items", profile: "A", name: "A", slot: 0, case: "both", assigned: "volume_down", item: "summary",
+      free: [{ page: 0, slot: 7 }], pages: 1 },
   ] } });
   await s.click(banner.findByType("button"));
   const dialog = s.dialog();
   assert.doesNotMatch(text(dialog), /will not be asked again/);
   assert.match(text(dialog), /older version/);
+  // The side the deck shows now is the home slot's item; it is the one chosen first.
+  const radios = dialog.findAll((n) => n.type === "input" && n.props.type === "radio");
+  const label = (r) => text(r.parent);
+  const checked = radios.find((r) => r.props.checked);
+  assert.match(label(checked), /^Keep Summary in this slot and move volume_down \(as the deck is now\)$/);
+  assert.equal(radios.filter((r) => /as the deck is now/.test(label(r))).length, 1);
+  assert.match(text(dialog), /The deck shows Summary now/);
   s.answers.push({ body: { ...state(2), backup: "/x/config.json.backups/c.json" } });
   await s.click(dialog.findAll((n) => n.type === "button")[0]);
   const post = s.requests.find((r) => r.method === "POST");
-  assert.deepEqual(post.body, { basis: "b2", resolutions: {} });
+  assert.deepEqual(post.body, { basis: "b2", resolutions: { "items:A:0": { keep: "item", to: { page: 0, slot: 7 } } } });
 });
