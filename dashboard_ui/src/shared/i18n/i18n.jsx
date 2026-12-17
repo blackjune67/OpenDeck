@@ -1,0 +1,97 @@
+import React from "react";
+import * as en from "./en.js";
+import * as ko from "./ko.js";
+
+// 웹 대시보드의 화면 언어. 장치 설정(config.json 의 ui_lang)과는 별개로 이 브라우저에만 저장된다.
+export const LANG_KEY = "agentdeck.lang"; // 기존 저장값을 그대로 쓴다
+export const LANGS = [
+  { id: "ko", label: "한국어" },
+  { id: "en", label: "English" },
+];
+
+function translateError(msg, lang) {
+  if (lang !== "ko" || typeof msg !== "string") return msg;
+  for (const [re, fn] of ko.ERRORS) {
+    const m = msg.match(re);
+    if (m) return fn(m, (inner) => translateError(inner, "ko"));
+  }
+  return msg;
+}
+
+const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`)) : s);
+
+// "screensaver_min" -> "Screensaver min"
+export const readable = (key) => {
+  const s = String(key).replace(/[._]+/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+export function makeT(lang) {
+  const L = lang === "ko" ? ko : en;
+  const dict = L.MESSAGES;
+  const t = (key, vars) => fill(dict[key] ?? en.MESSAGES[key] ?? key, vars);
+  t.lang = lang;
+  t.action = (id, fallback) => (lang === "ko" && ko.ACTIONS[id]) || fallback;
+  t.actionWithArg = (id, label, arg) => {
+    const tpl = L.ACTION_ARG[id];
+    return tpl ? fill(tpl, { arg }) : fill(dict["action.withArg"], { label, arg });
+  };
+  t.rotation = (id, fallback) => L.ROTATION[id] || fallback;
+  t.group = (g) => (lang === "ko" && ko.GROUPS[g]) || readable(g);
+  t.setting = (path) => L.SETTINGS[path] || readable(path);
+  t.help = (path) => L.HELP[path] || "";
+  t.tab = (id) => L.TABS[id]?.[0] || t.group(id);
+  t.tabDesc = (id) => L.TABS[id]?.[1] || "";
+  t.field = (parent, f) => L.FIELDS[`${parent}.${f}`] || readable(f);
+  t.option = (path, o) => L.OPTIONS[path]?.[o] ?? String(o);
+  t.error = (msg) => translateError(msg, lang);
+  return t;
+}
+
+function initialLang() {
+  try {
+    const v = window.localStorage.getItem(LANG_KEY);
+    if (v === "ko" || v === "en") return v;
+  } catch {
+    // 저장소를 쓸 수 없으면 브라우저 언어로
+  }
+  const nav = (typeof navigator !== "undefined" && navigator.language) || "";
+  return nav.toLowerCase().startsWith("ko") ? "ko" : "en";
+}
+
+const LangContext = React.createContext({ lang: "en", setLang: () => {}, t: makeT("en") });
+
+export function LangProvider({ children }) {
+  const [lang, setLangState] = React.useState(initialLang);
+  const t = React.useMemo(() => makeT(lang), [lang]);
+  React.useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const setLang = React.useCallback((v) => {
+    setLangState(v);
+    try {
+      window.localStorage.setItem(LANG_KEY, v);
+    } catch {
+      // 저장하지 못해도 이번 화면에서는 바뀐다
+    }
+  }, []);
+  const value = React.useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
+}
+
+export const useLang = () => React.useContext(LangContext);
+export const useT = () => React.useContext(LangContext).t;
+
+export function LangSwitch() {
+  const { lang, setLang, t } = useLang();
+  return (
+    <div className="lang-switch" role="group" aria-label={t("nav.language")}>
+      {LANGS.map((l) => (
+        <button key={l.id} type="button" lang={l.id} aria-pressed={lang === l.id}
+                className={lang === l.id ? "is-selected" : ""} onClick={() => setLang(l.id)}>
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
+}

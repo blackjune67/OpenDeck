@@ -133,24 +133,6 @@
     "group": "server"
   },
   {
-    "path": "agent_source",
-    "type": "enum",
-    "options": [
-      "herdr",
-      "hooks"
-    ],
-    "default": "hooks",
-    "group": "agents"
-  },
-  {
-    "path": "hooks.hosts",
-    "type": "host_list",
-    "default": [
-      null
-    ],
-    "group": "agents"
-  },
-  {
     "path": "machines",
     "type": "object_list",
     "group": "machines",
@@ -193,52 +175,16 @@
     ]
   },
   {
-    "path": "studio.enabled",
-    "type": "bool",
-    "default": false,
-    "group": "studio"
-  },
-  {
-    "path": "studio.host",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.tower_space",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.tower_main_tab",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.lead_pane",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.worktree_globs",
-    "type": "string_list",
-    "default": [],
-    "group": "studio"
-  },
-  {
     "path": "agy.enabled",
     "type": "bool",
     "default": false,
-    "group": "agents"
+    "group": "extras"
   },
   {
     "path": "agy.host",
     "type": "string",
     "default": "",
-    "group": "agents"
+    "group": "extras"
   },
   {
     "path": "market.enabled",
@@ -271,6 +217,12 @@
     "max": 1,
     "default": 0.6,
     "group": "sound"
+  },
+  {
+    "path": "codex.enabled",
+    "type": "bool",
+    "default": true,
+    "group": "extras"
   },
   {
     "path": "parcels.enabled",

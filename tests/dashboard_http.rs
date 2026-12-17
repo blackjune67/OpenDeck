@@ -16,6 +16,20 @@ struct Deck {
 
 impl Deck {
     fn start(port: u16, enabled: bool) -> Self {
+        Self::with_commands(port, enabled, &[])
+    }
+
+    fn with_commands(port: u16, enabled: bool, commands: &[(&str, &str)]) -> Self {
+        Self::spawn(port, enabled, commands, false)
+    }
+
+    /// 임시 폴더를 HOME으로 쓴다. Codex 상태가 실제 계정 파일을 읽지 않는다.
+    fn with_home(port: u16) -> Self {
+        Self::spawn(port, true, &[], true)
+    }
+
+    fn spawn(port: u16, enabled: bool, commands: &[(&str, &str)], home: bool) -> Self {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.json");
         std::fs::write(
@@ -25,11 +39,28 @@ impl Deck {
                 "device": {"vid": 65535, "pid": 65535, "interface": 0},
                 "input_actions": {"btn:0":"page:3", "phys:0":"volume_up"},
                 "outside_dashboard": 9,
+                // 없앤 작업 현황·워크트리 설정. 읽지도 지우지도 않는다.
+                "agent_source": "hooks",
+                "hooks": {"hosts": [null]},
+                "studio": {"enabled": true, "host": "studio-host"},
             })
             .to_string(),
         )
         .unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentdeck"));
+        if !commands.is_empty() {
+            for (name, script) in commands {
+                let path = dir.path().join(name);
+                std::fs::write(&path, script).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            cmd.env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()));
+        }
+        if home {
+            cmd.env("HOME", dir.path());
+        }
+        let child = cmd
+            .env("CLAUDE_CONFIG_DIR", dir.path().join("Claude profile"))
             .arg("--config")
             .arg(&config)
             .stdout(Stdio::piped())
@@ -113,6 +144,153 @@ fn api(port: u16, method: &str, path: &str, body: Value, status: u16) -> Value {
 
 fn get(port: u16, path: &str) -> Value {
     api(port, "GET", path, Value::Null, 200)
+}
+
+#[test]
+fn agy_uses_the_selected_cli_and_returns_only_usage_fields() {
+    let port = available_port();
+    let mut deck = Deck::with_commands(
+        port,
+        true,
+        &[
+            (
+                "agy",
+                r#"#!/bin/sh
+case "$*" in
+  --version) echo 1.5.32 ;;
+  "usage --json")
+    if [ -f "${0%/*}/login" ]; then
+      echo 'Error: Please sign in to view account usage.' >&2
+      exit 1
+    fi
+    echo '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"private","buckets":[{"window":"5h","remaining_fraction":0.75},{"window":"weekly","remaining_fraction":0.5}]}]}}}'
+    ;;
+  *) exit 1 ;;
+esac
+"#,
+            ),
+            (
+                "ssh",
+                r#"#!/bin/sh
+cat >/dev/null
+echo "{\"checked\":$(date +%s),\"code\":3}"
+"#,
+            ),
+        ],
+    );
+    deck.ready();
+    assert_eq!(get(port, "/api/agy"), json!({"state":"off"}));
+    let change = |enabled: bool, host: &str| {
+        api(
+            port,
+            "PUT",
+            "/api/settings",
+            json!({"values":{"agy.enabled":enabled,"agy.host":host}}),
+            200,
+        )
+    };
+    change(true, "");
+    let local = get(port, "/api/agy");
+    assert!(local["checked"].as_i64().unwrap() > 0);
+    assert_eq!(
+        local,
+        json!({"state":"live","checked":local["checked"],"five":25.0,"week":50.0})
+    );
+    change(true, "test-mac");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"login"}));
+    std::fs::write(deck._dir.path().join("login"), "").unwrap();
+    change(true, "");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"login"}));
+    change(false, "");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"off"}));
+    request(port, "POST", "/api/agy", None, 404);
+}
+
+#[test]
+fn disabling_codex_stops_dashboard_usage_lookups() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    assert_eq!(get(port, "/api/settings")["values"]["codex.enabled"], true);
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"codex.enabled":false}}),
+        200,
+    );
+    assert_eq!(get(port, "/api/codex"), json!({"state":"off"}));
+    assert_eq!(deck.disk()["codex"]["enabled"], false);
+    request(port, "POST", "/api/codex", None, 404);
+}
+
+#[test]
+fn claude_connect_forwards_input_and_restores_only_the_status_line() {
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let url = "/api/claude";
+    let dir = deck._dir.path().join("Claude profile");
+    assert_eq!(get(port, url)["state"], "missing");
+    assert!(!dir.exists());
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("settings.json");
+    let backup = dir.join(".opendeck-statusline.json");
+    let cache = dir.join(".opendeck-usage.json");
+    let settings = || -> Value { serde_json::from_slice(&fs::read(&file).unwrap()).unwrap() };
+    let connect = || api(port, "PUT", url, json!({"action":"connect"}), 200);
+    let disconnect = || api(port, "PUT", url, json!({"action":"disconnect"}), 200);
+    let run = |raw: &[u8]| {
+        let mut proc = Command::new("/bin/sh")
+            .args(["-c", settings()["statusLine"]["command"].as_str().unwrap()])
+            .env("CLAUDE_CONFIG_DIR", &dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        proc.stdin.take().unwrap().write_all(raw).unwrap();
+        let output = proc.wait_with_output().unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    let original = json!({"statusLine":{"type":"command","padding":2,
+        "command":"printf 'custom '; /bin/cat # my status"},"theme":"dark"});
+    fs::write(&file, original.to_string()).unwrap();
+    assert_eq!(get(port, url), json!({"state":"off"}));
+    assert_eq!(connect()["state"], "linked");
+    let installed = settings();
+    assert_eq!(installed["statusLine"]["padding"], 2);
+    assert_eq!(connect()["state"], "linked");
+    assert_eq!(installed, settings());
+    let input = br#"{"session_id":"private","rate_limits":{"five_hour":{"used_percentage":20,"resets_at":4102444800},"seven_day":{"used_percentage":42}}}"#;
+    assert_eq!(run(input), [b"custom ".as_slice(), input].concat());
+    for path in [&cache, &backup, &file] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert!(!fs::read_to_string(&cache).unwrap().contains("private"));
+    run(b"{}");
+    let status = get(port, url);
+    assert_eq!(status["five"], 20.0);
+    assert_eq!(status["week"], 42.0);
+    assert!(!status.to_string().contains("custom"));
+    let mut edited = installed;
+    edited["theme"] = json!("light");
+    fs::write(&file, edited.to_string()).unwrap();
+    assert_eq!(disconnect()["state"], "off");
+    assert_eq!(settings()["statusLine"], original["statusLine"]);
+    assert_eq!(settings()["theme"], "light");
+    assert!(!backup.exists() && !cache.exists());
+
+    fs::remove_file(&file).unwrap();
+    assert_eq!(connect()["state"], "linked");
+    run(br#"{"rate_limits":{"seven_day":{"used_percentage":0}}}"#);
+    assert_eq!(get(port, url)["week"], 0.0);
+    disconnect();
+    assert_eq!(settings(), json!({}));
 }
 
 fn raw(port: u16, path: &str, host: &str, origin: &str) -> String {
@@ -217,6 +395,9 @@ fn settings_validate_persist_and_update_the_running_binary() {
     let keys = invalid["errors"].as_object().unwrap();
     assert_eq!(keys.len(), 14);
     assert_eq!(keys["profiles.active"], "unknown setting");
+    // 없앤 작업 현황·워크트리 설정은 더 이상 받지 않는다.
+    assert_eq!(keys["hooks.hosts"], "unknown setting");
+    assert_eq!(keys["studio.host"], "unknown setting");
     assert_eq!(keys["ui_lang"], "must be one of ['auto', 'ko', 'en']");
     assert_eq!(keys["machines"], "item 1 name: required");
     assert_eq!(keys["device.vid"], "must be <= 65535");
@@ -251,6 +432,23 @@ fn settings_validate_persist_and_update_the_running_binary() {
     assert_eq!(disk["profiles"], before["profiles"]);
     assert_eq!(disk["input_actions"], before["input_actions"]);
     assert_eq!(disk["outside_dashboard"], 9);
+    for key in ["agent_source", "hooks", "studio"] {
+        assert_eq!(disk[key], before[key], "{key}");
+        assert!(saved["values"].get(key).is_none(), "{key}");
+    }
+    for key in [
+        "agent_source",
+        "hooks.hosts",
+        "studio.enabled",
+        "studio.host",
+    ] {
+        assert!(saved["values"].get(key).is_none(), "{key}");
+        assert!(saved["schema"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["path"] != key));
+    }
     let model = get(port, "/api/deck")["model"].clone();
     assert_eq!(
         model,
@@ -668,7 +866,7 @@ fn profile_folders_survive_restart_and_reject_invalid_edits_atomically() {
     let endpoint = "/api/deck/assignments";
     let blank = json!(vec![""; 10]);
     let mut child = json!({"name":"프론트엔드","pages":[blank]});
-    child["pages"][0][2] = json!("agents");
+    child["pages"][0][2] = json!("machines");
     let mut parent = json!({"name":"개발","pages":[blank,blank]});
     parent["pages"][1][8] = child.clone();
     let mut pages = json!([blank, blank]);
@@ -838,6 +1036,7 @@ fn folder_trash_is_atomic_persistent_and_explicitly_emptied() {
     let blank = json!(vec![""; 10]);
     let mut child = json!({"name":"child","pages":[blank]});
     child["pages"][0][0] = json!("up");
+    // 없앤 작업 현황 칸이 남은 설정도 웹에서 그대로 저장할 수 있다.
     child["pages"][0][1] = json!("agents");
     let mut folder = json!({"name":"work","pages":[blank]});
     folder["pages"][0][0] = json!("up");
@@ -960,4 +1159,291 @@ fn folder_move_and_explicit_copy_preserve_slots_and_reject_overflow() {
     assert_eq!(save(&overflow, 422)["error"], "invalid_page");
     assert_eq!(get(port, "/api/profiles/A")["home_pages"], home);
     assert_eq!(deck.disk(), persisted);
+}
+
+// Characterization checks added before the dashboard refactor. They pin contracts that the
+// other tests exercise but do not assert.
+#[test]
+fn refactor_contracts_body_limit_noop_switch_trash_query_and_failed_profile_write() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+
+    // Bodies above 4 MiB are refused before parsing.
+    let oversized = vec![b' '; 4 * 1024 * 1024 + 1];
+    assert_eq!(
+        request(port, "POST", "/api/profiles", Some(&oversized), 413)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"request too large"})
+    );
+
+    // Re-selecting the active profile changes neither the revision nor the file.
+    let before = get(port, "/api/deck");
+    let bytes = std::fs::read(&deck.config).unwrap();
+    let again = api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
+    assert_eq!(again["revision"], before["revision"]);
+    assert_eq!(std::fs::read(&deck.config).unwrap(), bytes);
+
+    // Fill the trash: B..E active then deleted, then F created and deleted.
+    for _ in 0..4 {
+        api(port, "POST", "/api/profiles", Value::Null, 201);
+    }
+    for id in ["B", "C", "D", "E"] {
+        api(
+            port,
+            "DELETE",
+            &format!("/api/profiles/{id}"),
+            Value::Null,
+            200,
+        );
+    }
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    api(port, "DELETE", "/api/profiles/F", Value::Null, 200);
+    let created = api(port, "POST", "/api/profiles", Value::Null, 201);
+    let id = created["profile"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        get(port, &format!("/api/profiles/{id}/delete-plan"))["trash_full"],
+        true
+    );
+    // The last non-empty confirm_trash_full value decides.
+    assert_eq!(
+        api(
+            port,
+            "DELETE",
+            &format!(
+                "/api/profiles/{id}?confirm_trash_full=1&confirm_trash_full=0&confirm_trash_full="
+            ),
+            Value::Null,
+            409
+        )["error"],
+        "trash_full"
+    );
+    api(
+        port,
+        "DELETE",
+        &format!("/api/profiles/{id}?confirm_trash_full=&confirm_trash_full=1&confirm_trash_full="),
+        Value::Null,
+        200,
+    );
+
+    // A failed profile write answers 500 and leaves the running state intact.
+    let state = get(port, "/api/deck");
+    std::fs::remove_file(&deck.config).unwrap();
+    std::fs::create_dir(&deck.config).unwrap();
+    let error = api(
+        port,
+        "POST",
+        "/api/profiles/A/rename",
+        json!({"name":"Broken"}),
+        500,
+    );
+    assert!(error["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("could not write config: "));
+    assert_eq!(get(port, "/api/deck"), state);
+}
+
+// Every error body the profile and routing code can produce, compared whole. The UI
+// translates these messages by pattern, and the refactor must not change their shape.
+#[test]
+fn refactor_contracts_error_bodies_and_edge_routes() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let blank = || json!(vec![""; 10]);
+    let put = |body: Value, status: u16| api(port, "PUT", "/api/deck/assignments", body, status);
+
+    // 404 bodies differ by endpoint.
+    assert_eq!(
+        api(port, "GET", "/api/profiles/ZZ", Value::Null, 404),
+        json!({"error":"not_found"})
+    );
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/profiles/ZZ/rename",
+            json!({"name":"x"}),
+            404
+        ),
+        json!({"error":"not_found","message":"no profile ZZ"})
+    );
+    assert_eq!(
+        api(port, "POST", "/api/profiles/ZZ/restore", Value::Null, 404),
+        json!({"error":"not_found","message":"no trashed profile ZZ"})
+    );
+    assert_eq!(
+        api(
+            port,
+            "GET",
+            "/api/profiles/ZZ/delete-plan",
+            Value::Null,
+            404
+        ),
+        json!({"error":"not_found","message":"no profile ZZ"})
+    );
+    for (method, path) in [
+        ("GET", "/api/nope"),
+        ("GET", "/api/profilesX"),
+        ("GET", "/api/apps/pick"),
+        ("GET", "/api/deck/nope"),
+        ("POST", "/api/profiles/A/b/c"),
+        ("DELETE", "/api/settings"),
+    ] {
+        assert_eq!(
+            api(port, method, path, Value::Null, 404),
+            json!({"error":"not found"}),
+            "{method} {path}"
+        );
+    }
+    // DELETE /api/settings never reads its body; other API writes reject a bad one first.
+    assert_eq!(
+        request(port, "DELETE", "/api/settings", Some(b"not json"), 404)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"not found"})
+    );
+    for path in ["/api/deck/nope", "/api/apps/pick", "/api/trash/x"] {
+        assert_eq!(
+            request(port, "POST", path, Some(b"not json"), 400)
+                .into_json::<Value>()
+                .unwrap(),
+            json!({"error":"expected a JSON object"}),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        request(port, "PUT", "/api/settings", Some(b"[]"), 400)
+            .into_json::<Value>()
+            .unwrap(),
+        json!({"error":"expected {\"values\": {...}}"})
+    );
+
+    // 422 with a single message.
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/profiles/A/rename",
+            json!({"name":"  "}),
+            422
+        ),
+        json!({"error":"empty_name","message":"profile name is empty"})
+    );
+    let mut bad_key = blank();
+    bad_key[0] = json!("bogus");
+    let mut bad_app = blank();
+    bad_app[0] = json!({"type":"app","path":"/nowhere","name":"X","icon":""});
+    let mut bad_name = blank();
+    bad_name[0] = json!({"name":" Work ","pages":[blank()]});
+    for (pages, code, message) in [
+        (json!([]), "invalid_pages", "At least one page is required"),
+        (json!([[""]]), "invalid_page", "Expected ten shortcut slots"),
+        (json!([bad_key]), "invalid_key", "Unknown shortcut"),
+        (
+            json!([bad_app]),
+            "invalid_app",
+            "Invalid application shortcut",
+        ),
+        (
+            json!([bad_name]),
+            "folder_name",
+            "Enter a trimmed folder name",
+        ),
+    ] {
+        assert_eq!(
+            put(json!({"home_pages": pages}), 422),
+            json!({"error":code,"message":message})
+        );
+    }
+    let mut trapped = blank();
+    trapped[0] = json!({"name":"Work","pages":[blank()]});
+    assert_eq!(
+        put(
+            json!({"home_pages":[trapped],"assignments":{"btn:10":"none","btn:11":"none","btn:12":"none"}}),
+            422
+        ),
+        json!({"error":"folder_no_exit","message":"Work page 1 cannot reach Up or Home. Assign an exit before saving."})
+    );
+    assert_eq!(
+        put(json!({"folder_trash":"nope"}), 422),
+        json!({"error":"invalid_trash","message":"Invalid folder trash"})
+    );
+
+    // 422 with per-field errors.
+    assert_eq!(
+        put(json!({"assignments":[]}), 422),
+        json!({"error":"invalid","errors":{"_":"assignments must be objects"}})
+    );
+    assert_eq!(
+        put(
+            json!({"assignments":{
+                "btn:0":{"type":"app","path":"/nowhere"},
+                "btn:1":"",
+                "btn:2":"bogus",
+                "btn:3":"profile:ZZ",
+                "phys:0":"home",
+                "btn:99":"home"
+            }}),
+            422
+        ),
+        json!({"error":"invalid","errors":{
+            "btn:0":"Invalid application shortcut",
+            "btn:1":"action must be a non-empty string",
+            "btn:2":"unknown action: bogus",
+            "btn:3":"unknown profile: ZZ",
+            "phys:0":"not a display button slot",
+            "btn:99":"not a display button slot"
+        }})
+    );
+
+    // 409 limits, with their messages.
+    for _ in 0..4 {
+        api(port, "POST", "/api/profiles", Value::Null, 201);
+    }
+    assert_eq!(
+        api(port, "POST", "/api/profiles", Value::Null, 409),
+        json!({"error":"limit","message":"at most 5 active profiles"})
+    );
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    assert_eq!(
+        api(port, "POST", "/api/profiles/B/restore", Value::Null, 409),
+        json!({"error":"limit","message":"at most 5 active profiles; delete one first"})
+    );
+}
+
+#[test]
+fn codex_status_uses_only_the_session_log_under_home() {
+    let port = available_port();
+    let mut deck = Deck::with_home(port);
+    deck.ready();
+    assert_eq!(get(port, "/api/settings")["values"]["codex.enabled"], true);
+    assert_eq!(get(port, "/api/codex"), json!({"state":"missing"}));
+    // `~/.codex`가 없으면 캐시하지 않으므로 로그를 두면 바로 읽는다. auth.json이 없어 네트워크는 쓰지 않는다.
+    let sessions = deck._dir.path().join(".codex/sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let at = chrono::Utc::now();
+    std::fs::write(
+        sessions.join("session.jsonl"),
+        json!({"timestamp":at,"payload":{"type":"token_count","rate_limits":{
+            "limit_id":"codex",
+            "primary":{"window_minutes":300,"used_percent":25,"resets_at":at.timestamp()+600},
+            "secondary":{"window_minutes":10080,"used_percent":40,"resets_at":at.timestamp()+86400}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let status = get(port, "/api/codex");
+    assert_eq!(
+        status,
+        json!({"state":"log","checked":at.timestamp(),"five":25.0,"week":40.0})
+    );
+    // 덱과 함께 쓰는 25초 캐시 안에서는 같은 결과를 준다.
+    std::fs::remove_dir_all(&sessions).unwrap();
+    assert_eq!(get(port, "/api/codex"), status);
+    request(port, "POST", "/api/codex", None, 404);
+    request(port, "PUT", "/api/codex", None, 404);
 }

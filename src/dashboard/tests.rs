@@ -1,6 +1,9 @@
 use super::*;
-use crate::{deck::Renderer, Event, Intent};
+use crate::app::Intent;
+use crate::deck::{Event, Renderer};
+use crate::presentation;
 use std::sync::{Arc, Mutex};
+use tiny_http::Method;
 
 struct Rig {
     app: App,
@@ -81,22 +84,22 @@ fn http_assignments_drive_input_and_current_icons() {
         let previous = rig.app.cfg.clone();
         rig.app.cfg["ui_lang"] = json!("ko");
         rig.app.cfg["device_brightness"] = json!(20);
-        crate::apply_config(&mut rig.app, &previous, None).unwrap();
-        assert!(!rig.app.en);
-        assert_eq!(crate::LEVELS[rig.app.bright_idx], 20);
+        rig.app.apply_config(&previous);
+        assert!(!rig.app.en());
+        assert_eq!(crate::controls::LEVELS[rig.app.bright_idx()], 20);
         let previous = rig.app.cfg.clone();
         rig.app.cfg["ui_lang"] = json!("en");
-        crate::apply_config(&mut rig.app, &previous, None).unwrap();
+        rig.app.apply_config(&previous);
     }
 
     let draw = Renderer::new().unwrap();
     let render = || {
         let mut rig = rig.lock().unwrap();
-        let (mut original, mut original_wide) = rig.app.render_page(0, false);
+        let (mut original, mut original_wide) = presentation::layout::page(&rig.app, 0);
         crate::locale::render(&mut original, &mut original_wide, true);
-        let (sent, wide) = rig.app.render(0, false);
+        let (sent, wide) = presentation::render(&rig.app, 0);
         let icons = draw.icons(&sent, &wide).unwrap();
-        let page = rig.app.page;
+        let page = rig.app.nav().page;
         rig.dashboard.screen.publish(page, true, &original, icons);
     };
     let icon = |i: u8| {
@@ -181,9 +184,9 @@ fn http_assignments_drive_input_and_current_icons() {
             },
             true,
         );
-        assert_eq!(app.page, 4);
+        assert_eq!(app.nav().page, Page::Machines);
     }
-    let disk = crate::load_config(&dir.path().join("config.json")).unwrap();
+    let disk = crate::config::load_config(&dir.path().join("config.json")).unwrap();
     assert_eq!(
         disk["profiles"]["items"][0]["assignments"],
         json!({"btn:0":"page:4"})
@@ -204,7 +207,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
             {"id":"B","assignments":{"btn:5":"volume_up"}}
         ],"trash":[{"id":"C","assignments":{"btn:6":"page:1"}}]}
     });
-    profiles::normalize(&mut cfg);
+    domain::profile::normalize(&mut cfg, &RULES);
     let items = &cfg["profiles"]["items"];
     assert_eq!(items[0]["home_pages"], json!([vec![""; 10]]));
     assert_eq!(
@@ -237,7 +240,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
     );
     app.cfg["profiles"]["active"] = json!("A");
     let expected = app.cfg.clone();
-    profiles::normalize(&mut app.cfg);
+    domain::profile::normalize(&mut app.cfg, &RULES);
     assert_eq!(app.cfg, expected);
     assert_eq!(
         crate::controls::assignment(&app.cfg, "phys:0"),
@@ -257,7 +260,7 @@ fn migration_preserves_every_legacy_input_and_home_slot_on_disk() {
         "home_layout":["limits","","machines","","agents","","summary","","","stocks"],
         "inputs":{}, "input_actions":{}
     });
-    let slots = profiles::slots(true);
+    let slots = domain::layout::slots(true);
     for (i, key) in slots.iter().enumerate() {
         let section = if i % 2 == 0 {
             "inputs"
@@ -275,7 +278,7 @@ fn migration_preserves_every_legacy_input_and_home_slot_on_disk() {
     let legacy = cfg.clone();
     std::fs::write(&path, legacy.to_string()).unwrap();
     Dashboard::new(path.clone(), &mut cfg);
-    let mut disk = crate::load_config(&path).unwrap();
+    let mut disk = crate::config::load_config(&path).unwrap();
     assert_eq!(disk, cfg);
     assert_eq!(disk["inputs"], legacy["inputs"]);
     for key in slots {
@@ -319,7 +322,7 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
     );
     cfg["profiles"]["active"] = json!("A");
     dashboard.save(&cfg).unwrap();
-    let mut disk = crate::load_config(&path).unwrap();
+    let mut disk = crate::config::load_config(&path).unwrap();
     Dashboard::new(path, &mut disk);
     assert_eq!(crate::controls::assignment(&disk, "btn:1"), None);
     assert_eq!(disk["input_actions"]["btn:1"], "page:3");
@@ -336,7 +339,7 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
             );
             assert_eq!(profile["physical"]["phys:1"], "volume_down");
             let expected = if profile["id"] == "B" {
-                json!([crate::HOME_DEFAULT])
+                json!([crate::app::HOME_DEFAULT])
             } else {
                 json!([vec![""; 10]])
             };
@@ -368,7 +371,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
             "{}",
             String::from_utf8_lossy(&reply.body)
         );
-        crate::load_config(&path).unwrap()["profiles"]["items"].clone()
+        crate::config::load_config(&path).unwrap()["profiles"]["items"].clone()
     };
     let blank = json!(vec![""; 10]);
     let mut pages = json!([blank, blank]);
@@ -409,7 +412,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
         json!({"profile_id":"A","home_pages":[blank],"assignments":{}}),
         200,
     );
-    let mut disk = crate::load_config(&path).unwrap();
+    let mut disk = crate::config::load_config(&path).unwrap();
     Dashboard::new(path, &mut disk);
     assert_eq!(disk["profiles"]["items"][2], edited[2]);
     assert_eq!(disk["profiles"]["items"][1], items[1]);
@@ -420,7 +423,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
 #[test]
 #[ignore = "requires exclusive Ulanzi USB access, macOS app icons and Node"]
 fn attached_folder_round_trip() {
-    use crate::{connect, Connection};
+    use crate::runtime::{connect, Connection};
     use std::time::{Duration, Instant};
 
     fn press(app: &mut App, index: u8) {
@@ -437,14 +440,21 @@ fn attached_folder_round_trip() {
     }
 
     fn show(app: &App, deck: &mut Connection, expected: (usize, usize, u8)) -> deck::Icons {
-        assert_eq!((app.folder_path.len(), app.layout_page, app.page), expected);
+        assert_eq!(
+            (
+                app.nav().folder_path.len(),
+                app.nav().layout_page,
+                app.nav().page.id()
+            ),
+            expected
+        );
         let now = crate::util::now();
-        let (tiles, wide) = app.render(now, false);
-        deck.output.update(app, now, false);
+        let (tiles, wide) = presentation::render(app, now);
+        deck.output.update(app, now);
         let start = Instant::now();
         loop {
             if let Some(sent) = deck.output.poll(Instant::now()).unwrap() {
-                assert_eq!(sent.frame.page, app.page);
+                assert_eq!(sent.frame.page, app.nav().page);
                 static RENDERER: std::sync::LazyLock<Renderer> =
                     std::sync::LazyLock::new(|| Renderer::new().unwrap());
                 let expected_icons = RENDERER.icons(&tiles, &wide).unwrap();
@@ -454,7 +464,9 @@ fn attached_folder_round_trip() {
                 );
                 eprintln!(
                     "USB {:?} {:?} {:?}",
-                    expected, app.folder_path, tiles[&0].title
+                    expected,
+                    app.nav().folder_path,
+                    tiles[&0].title
                 );
                 return sent.icons;
             }
@@ -511,7 +523,7 @@ fn attached_folder_round_trip() {
             String::from_utf8_lossy(&reply.body)
         );
         assert!(previous != app.cfg);
-        assert_eq!(crate::load_config(&path).unwrap(), app.cfg);
+        assert_eq!(crate::config::load_config(&path).unwrap(), app.cfg);
     };
 
     let setup = std::process::Command::new("node")
@@ -573,7 +585,7 @@ fn attached_folder_round_trip() {
     assert_eq!(app.shortcuts()[0], "limits");
     press(&mut app, 12);
     show(&app, &mut device, (0, 1, 0));
-    app = App::new(crate::load_config(&path).unwrap());
+    app = App::new(crate::config::load_config(&path).unwrap());
     assert_eq!(app.cfg["profiles"]["active"], "B");
     show(&app, &mut device, (0, 0, 0));
     save(&mut app, Some(&mut device), json!({"id":"A"}));
@@ -588,7 +600,7 @@ fn attached_folder_round_trip() {
     pages[1][2] =
         json!({"name":"Tools","restoreId":"tools","pages":[[moved,"","","","","","","","","up"]]});
     save(&mut app, Some(&mut device), json!({"home_pages":pages}));
-    assert_eq!(app.folder_path, [(1, 2), (0, 0)]);
+    assert_eq!(app.nav().folder_path, [(1, 2), (0, 0)]);
     assert_eq!(app.shortcuts()[0], "machines");
     show(&app, &mut device, (2, 1, 0));
     let original = pages.clone();
@@ -598,7 +610,7 @@ fn attached_folder_round_trip() {
         Some(&mut device),
         json!({"home_pages":pages,"folder_trash":[{"id":"1","parentId":"tools","page":0,"slot":0,"folder":moved}]}),
     );
-    assert_eq!(app.folder_path, [(1, 2)]);
+    assert_eq!(app.nav().folder_path, [(1, 2)]);
     show(&app, &mut device, (1, 0, 0));
     save(
         &mut app,
@@ -624,4 +636,101 @@ fn attached_folder_round_trip() {
     let (mut reopened, _) = connect(&mut app).unwrap();
     assert_eq!(app.shortcuts()[1], "summary");
     check_folder(&show(&app, &mut reopened, (0, 0, 0)), 0);
+}
+
+// Moved from profiles.rs: rule violations go through the same reply mapper as HTTP.
+mod navigation_tests {
+    use super::*;
+    use domain::profile::{execute, Command};
+    fn assignments(cfg: &mut Value, body: &Value, extra: bool) -> Result<(), Reply> {
+        execute(cfg, Command::SaveAssignments(body), extra, &RULES)
+            .map(|_| ())
+            .map_err(|err| adapters::http::reply::error_reply(err, false))
+    }
+
+    #[test]
+    fn navigation_validates_combined_draft_and_all_nested_page_paths() {
+        let blank = json!(vec![""; 10]);
+        let mut pages = json!([blank]);
+        pages[0][0] = json!({"name":"parent","pages":[blank]});
+        let parent = &mut pages[0][0]["pages"][0];
+        parent[9] = json!("up");
+        parent[1] = json!({"name":"child","pages":[blank,blank,blank]});
+        let child = &mut parent[1]["pages"];
+        child[0][1] = json!("home");
+        child[1][2] = json!("page_next");
+        child[2][3] = json!("page_prev");
+        let mut cfg = json!({});
+        domain::profile::normalize(&mut cfg, &RULES);
+        let mut draft = json!({"home_pages":pages,"assignments":{
+            "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:1":"home"
+        }});
+        let original = cfg.clone();
+        let err = assignments(&mut cfg, &draft, false).unwrap_err();
+        assert_eq!(err.status, 422);
+        assert!(String::from_utf8(err.body)
+            .unwrap()
+            .contains("child page 2"));
+        assert_eq!(cfg, original);
+        draft["home_pages"][0][0]["pages"][0][1]["pages"][2][3] = json!("page_next");
+        assert!(assignments(&mut cfg, &draft, false).is_ok());
+        assert!(assignments(&mut cfg, &json!({"home_pages":pages}), false).is_err());
+        for i in 10..14 {
+            for id in ["home", "up"] {
+                draft["home_pages"] = pages.clone();
+                draft["assignments"][format!("btn:{i}")] = json!(id);
+                assert!(assignments(&mut cfg, &draft, false).is_ok());
+                draft["assignments"][format!("btn:{i}")] = json!("none");
+            }
+        }
+        for slot in [
+            "phys:0",
+            "phys:1",
+            "knob:0:press",
+            "knob:1:press",
+            "knob:2:press",
+        ] {
+            for id in ["home", "up"] {
+                let mut cfg = original.clone();
+                draft["global_assignments"] = json!({slot:id});
+                assert!(assignments(&mut cfg, &draft, true).is_ok());
+                let saved = cfg.clone();
+                assert!(
+                    assignments(&mut cfg, &json!({"global_assignments":{slot:"none"}}), true)
+                        .is_err()
+                );
+                assert!(assignments(&mut cfg, &json!({"home_pages":pages}), false).is_err());
+                assert_eq!(cfg, saved);
+            }
+        }
+        assert!(assignments(
+            &mut cfg,
+            &json!({"global_assignments":{"knob:0:left":"home"}}),
+            true
+        )
+        .is_err());
+        assert!(assignments(&mut cfg, &json!({"assignments":{}}), false).is_ok());
+    }
+}
+
+#[test]
+fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
+    let names = [
+        (Page::Home, "Home"),
+        (Page::Summary, "Summary"),
+        (Page::Limits, "Limits"),
+        (Page::Machines, "Machines"),
+        (Page::Stocks, "Stocks"),
+    ];
+    let mut screen = Screen::default();
+    for page in Page::ALL {
+        screen.publish(page, true, &deck::Tiles::new(), BTreeMap::new());
+        let state = screen.state();
+        assert_eq!(state["page"], json!(page.id()), "{page:?}");
+        let name = names.iter().find(|(p, _)| *p == page).map(|(_, n)| *n);
+        assert_eq!(state["page_name"].as_str(), name, "{page:?}");
+        let mut app = App::new(json!({}));
+        app.preview(page, 0);
+        assert_eq!(live_state(&app, "", false)["page"], json!(page.id()));
+    }
 }

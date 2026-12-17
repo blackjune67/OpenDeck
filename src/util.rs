@@ -29,6 +29,20 @@ pub fn number(v: &Value) -> Option<f64> {
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
+/// RFC 3339 또는 `YYYY-MM-DD HH:MM:SS.f+09:00` 형식의 시각
+pub fn iso(v: &Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    let s = v.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(s)
+        .or_else(|_| chrono::DateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f%:z"))
+        .ok()
+        .map(|d| d.to_utc())
+}
+/// 유닉스 초 숫자 또는 [`iso`] 문자열
+pub fn timestamp(v: &Value) -> Option<i64> {
+    v.as_f64()
+        .map(|x| x as i64)
+        .or_else(|| iso(v).map(|x| x.timestamp()))
+}
 
 pub fn shell_quote(v: &str) -> String {
     format!("'{}'", v.replace('\'', "'\"'\"'"))

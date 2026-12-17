@@ -1,46 +1,72 @@
-mod profiles;
-pub(crate) use profiles::{reachable_exits, shared_navigation};
-mod settings;
-pub mod web;
+//! The dashboard: runtime assembly and the facade the rest of agentdeck uses
+//! (`Dashboard`, `Screen`, `web::start`, `Reply::unavailable`, the navigation checks).
+//!
+//! - `domain`: pure rules (profiles, layouts, navigation, settings)
+//! - `application`: use cases and the ports they need (config store, app catalog)
+//! - `adapters`: HTTP, the config file and the OS app catalog
+//!
+//! The web thread answers status, app and static requests itself; settings, profile and
+//! deck requests come back here through the runtime queue and run in [`Dashboard::api`].
+
+mod adapters;
+mod application;
+mod domain;
+use adapters::http::reply::failure_reply;
+pub use adapters::http::reply::Reply;
+pub use adapters::http::router::ApiRequest;
+use adapters::http::router::{endpoint, Endpoint};
+pub(crate) use domain::navigation::{reachable_exits, shared_navigation};
+
+/// The dashboard web server, under the path the runtime has always used.
+pub mod web {
+    #[cfg(test)]
+    pub use super::adapters::http::server::Web;
+    pub use super::adapters::http::server::{start, Live};
+}
 
 #[cfg(test)]
 mod tests;
 
-use crate::{deck, App};
+use crate::{
+    app::{App, Page},
+    deck,
+};
+use adapters::config_file::ConfigFile;
+use application::service::{self, Done};
+use domain::settings;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::PathBuf, time::SystemTime};
-use tiny_http::Method;
+use std::{collections::BTreeMap, path::PathBuf};
 
-pub struct ApiRequest {
-    method: Method,
-    path: String,
-    body: Value,
-    confirm_trash_full: bool,
+// The rest of agentdeck, as the pure dashboard rules see it.
+fn is_media(id: &str) -> bool {
+    matches!(
+        crate::controls::action(id, false),
+        Some(crate::controls::Action::System(
+            crate::controls::Job::Media(_)
+        ))
+    )
 }
 
-pub struct Reply {
-    status: u16,
-    body: Vec<u8>,
-    mime: &'static str,
+fn is_home_item(id: &str) -> bool {
+    crate::app::HOME_ITEMS.iter().any(|item| item.0 == id)
+        || crate::app::RETIRED_HOME_ITEMS.contains(&id)
 }
 
-impl Reply {
-    fn bytes(status: u16, body: Vec<u8>, mime: &'static str) -> Self {
-        Self { status, body, mime }
-    }
-
-    fn json(status: u16, body: Value) -> Self {
-        Self::bytes(status, body.to_string().into_bytes(), "application/json")
-    }
-
-    fn not_found() -> Self {
-        Self::json(404, json!({"error": "not found"}))
-    }
-
-    pub fn unavailable() -> Self {
-        Self::json(503, json!({"error": "deck runtime unavailable"}))
-    }
+fn valid_icon(icon: &str) -> bool {
+    crate::apps::decode(icon).is_some()
 }
+
+static RULES: domain::Rules = domain::Rules {
+    actions: crate::controls::ACTIONS,
+    action_spec: crate::controls::action_spec,
+    is_media,
+    is_home_item,
+    home_default: crate::app::HOME_DEFAULT,
+    valid_app: crate::apps::valid,
+    valid_icon,
+    active_profile: crate::controls::profile,
+    profile_exists: crate::controls::profile_exists,
+};
 
 #[derive(Default)]
 pub struct Screen {
@@ -62,31 +88,28 @@ impl Screen {
 
     pub fn publish(
         &mut self,
-        page: u8,
+        page: Page,
         en: bool,
         original: &deck::Tiles,
         icons: BTreeMap<u8, Vec<u8>>,
     ) {
         self.revision += 1;
-        self.page = Some(page);
+        self.page = Some(page.id());
+        // 머신 상세는 지금 응답처럼 이름을 비워 둔다.
         self.page_name = match (page, en) {
-            (0, false) => Some("홈"),
-            (0, true) => Some("Home"),
-            (1, false) => Some("요약"),
-            (1, true) => Some("Summary"),
-            (2, false) => Some("한도"),
-            (2, true) => Some("Limits"),
-            (3, false) => Some("작업 현황"),
-            (3, true) => Some("Agents"),
-            (4, false) => Some("머신"),
-            (4, true) => Some("Machines"),
-            (6, false) => Some("주식"),
-            (6, true) => Some("Stocks"),
-            (16, false) => Some("워크트리"),
-            (16, true) => Some("Worktrees"),
-            _ => None,
+            (Page::Home, false) => Some("홈"),
+            (Page::Home, true) => Some("Home"),
+            (Page::Summary, false) => Some("요약"),
+            (Page::Summary, true) => Some("Summary"),
+            (Page::Limits, false) => Some("한도"),
+            (Page::Limits, true) => Some("Limits"),
+            (Page::Machines, false) => Some("머신"),
+            (Page::Machines, true) => Some("Machines"),
+            (Page::Stocks, false) => Some("주식"),
+            (Page::Stocks, true) => Some("Stocks"),
+            (Page::MachineDetail, _) => None,
         };
-        self.keys = crate::screen_keys(original);
+        self.keys = crate::presentation::keys::screen_keys(original);
         for (i, key) in self.keys.iter_mut().enumerate() {
             let icon = icons.get(&(i as u8));
             if icon != self.icons.get(&(i as u8)) || self.key_revs[i] == 0 {
@@ -109,8 +132,8 @@ impl Screen {
 }
 
 pub struct Dashboard {
-    path: PathBuf,
-    signature: Option<(SystemTime, u64)>,
+    file: ConfigFile,
+    // Counts config changes for the dashboard (saves and external edits). Runtime state, not a rule.
     revision: u64,
     pub screen: Screen,
     pub live: web::Live,
@@ -119,15 +142,13 @@ pub struct Dashboard {
 impl Dashboard {
     pub fn new(path: PathBuf, cfg: &mut Value) -> Self {
         let mut dashboard = Self {
-            path,
-            signature: None,
+            file: ConfigFile::new(path),
             revision: 0,
             screen: Screen::default(),
             live: web::Live::default(),
         };
-        dashboard.signature = dashboard.signature();
         let original = cfg.clone();
-        profiles::normalize(cfg);
+        domain::profile::normalize(cfg, &RULES);
         if *cfg != original {
             if let Err(err) = dashboard.save(cfg) {
                 eprintln!("warning: could not migrate deck profiles: {err:#}");
@@ -136,43 +157,28 @@ impl Dashboard {
         dashboard
     }
 
-    fn signature(&self) -> Option<(SystemTime, u64)> {
-        let stat = fs::metadata(&self.path).ok()?;
-        Some((stat.modified().ok()?, stat.len()))
-    }
-
     pub fn refresh(&mut self, cfg: &mut Value) -> bool {
-        let signature = self.signature();
-        if signature.is_none() || signature == self.signature {
-            return false;
-        }
-        self.signature = signature;
-        let Ok(mut disk) = crate::load_config(&self.path) else {
+        let Some(Ok(mut disk)) = self.file.changed() else {
             return false;
         };
-        profiles::normalize(&mut disk);
+        domain::profile::normalize(&mut disk, &RULES);
         *cfg = disk;
         self.revision += 1;
         true
     }
 
     pub fn save(&mut self, cfg: &Value) -> anyhow::Result<()> {
-        use std::io::Write;
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty());
-        let mut tmp = tempfile::NamedTempFile::new_in(parent.unwrap_or(std::path::Path::new(".")))?;
-        if let Ok(stat) = fs::metadata(&self.path) {
-            tmp.as_file().set_permissions(stat.permissions())?;
-        }
-        serde_json::to_writer_pretty(&mut tmp, cfg)?;
-        tmp.write_all(b"\n")?;
-        tmp.persist(&self.path)?;
-        self.signature = self.signature();
+        self.file.write(cfg)?;
         self.revision += 1;
         Ok(())
     }
 
     pub fn publish(&self, app: &App, product: &str, connected: bool) {
-        self.live.update(live_state(app, product, connected));
+        self.live.update(
+            live_state(app, product, connected),
+            crate::features::usage::providers::codex::enabled(&app.cfg),
+            crate::features::usage::providers::agy::host(&app.cfg),
+        );
     }
 
     pub fn api(
@@ -182,47 +188,33 @@ impl Dashboard {
         product: &str,
         connected: bool,
     ) -> (Reply, bool) {
-        match (&req.method, req.path.as_str()) {
-            (Method::Get, "/api/settings") => (
+        match endpoint(&req) {
+            Endpoint::Settings => (
                 Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
                 false,
             ),
-            (Method::Post | Method::Put, "/api/settings") => {
+            Endpoint::SaveSettings => {
                 let Some(patch) = req.body["values"].as_object() else {
                     return (
                         Reply::json(400, json!({"error": "expected {\"values\": {...}}"})),
                         false,
                     );
                 };
-                let errors = settings::validate_patch(patch);
-                if !errors.is_empty() {
-                    return (
-                        Reply::json(422, json!({"error": "invalid", "errors": errors})),
-                        false,
-                    );
+                match service::update_settings(&mut self.file, &app.cfg, patch) {
+                    Err(failure) => (failure_reply(failure, false), false),
+                    Ok(cfg) => {
+                        self.revision += 1;
+                        app.cfg = cfg;
+                        (
+                            Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
+                            true,
+                        )
+                    }
                 }
-                let mut cfg = app.cfg.clone();
-                settings::apply(&mut cfg, patch);
-                if let Err(err) = self.save(&cfg) {
-                    return (write_error(err), false);
-                }
-                app.cfg = cfg;
-                (
-                    Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
-                    true,
-                )
             }
-            (Method::Get, "/api/deck") => {
-                (Reply::json(200, self.state(app, product, connected)), false)
-            }
-            (Method::Get, "/api/deck/screen") => (Reply::json(200, self.screen.state()), false),
-            (Method::Get, path) if path.starts_with("/api/deck/screen/icon/") => {
-                let index = path
-                    .strip_prefix("/api/deck/screen/icon/")
-                    .unwrap()
-                    .strip_suffix(".png")
-                    .filter(|s| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
-                    .and_then(|s| s.parse::<u8>().ok());
+            Endpoint::Deck => (Reply::json(200, self.state(app, product, connected)), false),
+            Endpoint::Screen => (Reply::json(200, self.screen.state()), false),
+            Endpoint::ScreenIcon(index) => {
                 let reply = match index {
                     Some(i) => match self.screen.icons.get(&i) {
                         Some(icon) => Reply::bytes(200, icon.clone(), "image/png"),
@@ -235,21 +227,25 @@ impl Dashboard {
                 };
                 (reply, false)
             }
-            _ => {
-                let mut cfg = app.cfg.clone();
-                let reply = match profiles::route(
-                    &req,
-                    &mut cfg,
-                    crate::controls::model(product, &app.cfg),
+            Endpoint::NotFound => (Reply::not_found(), false),
+            Endpoint::Profile(command) => {
+                // A single profile read answers a missing id with a bare code, unlike the commands.
+                let bare_not_found = matches!(command, domain::profile::Command::Get(_));
+                let extra = crate::controls::model(product, &app.cfg);
+                let reply = match service::run_profile_command(
+                    &mut self.file,
+                    &app.cfg,
+                    command,
+                    extra,
+                    &RULES,
                 ) {
-                    Ok(profiles::Outcome::Read(reply)) | Err(reply) => reply,
-                    Ok(profiles::Outcome::State { save, created }) => {
-                        if save {
-                            if let Err(err) = self.save(&cfg) {
-                                return (write_error(err), false);
-                            }
+                    Err(failure) => failure_reply(failure, bare_not_found),
+                    Ok(Done::Read(value)) => Reply::json(200, value),
+                    Ok(Done::State { saved, created }) => {
+                        if let Some(cfg) = saved {
+                            self.revision += 1;
                             let previous = std::mem::replace(&mut app.cfg, cfg);
-                            crate::reconcile_view(app, &previous);
+                            app.reconcile_view(&previous);
                         }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {
@@ -268,7 +264,7 @@ impl Dashboard {
     fn state(&self, app: &App, product: &str, connected: bool) -> Value {
         let live = live_state(app, product, connected);
         let extra = live["model"] == "D200X";
-        let mut state = profiles::describe(&app.cfg, extra);
+        let mut state = domain::profile::describe(&app.cfg, extra, &RULES);
         state["model"] =
             json!({"model": live["model"], "source": live["model_source"], "extra_inputs": extra});
         state["live"] = live;
@@ -277,17 +273,10 @@ impl Dashboard {
     }
 }
 
-fn write_error(err: anyhow::Error) -> Reply {
-    Reply::json(
-        500,
-        json!({"error": format!("could not write config: {err}")}),
-    )
-}
-
 fn live_state(app: &App, product: &str, connected: bool) -> Value {
     let (model, model_source) = crate::controls::model_info(product, &app.cfg);
     json!({
-        "active_profile": app.cfg["profiles"]["active"], "page": app.page,
+        "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
         "scene": null, "saver_active": false,
     })

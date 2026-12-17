@@ -1,0 +1,858 @@
+use super::input::{ARM, LONG};
+use super::*;
+use crate::deck::{self, Event};
+use crate::features::usage::{self as limits, fake::Fake, ProviderId};
+use crate::integrations::{machines, market};
+use crate::presentation::render;
+use crate::system::controls::{self, Action};
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+fn button(index: u8, action: u8) -> Event {
+    Event {
+        index,
+        action,
+        encoder: false,
+    }
+}
+
+fn folder_app() -> App {
+    let blank = json!(vec![""; 10]);
+    let mut pages = json!([blank]);
+    pages[0][0] = json!({"name":"Tools","pages":[blank]});
+    pages[0][0]["pages"][0][0] = json!("stocks");
+    App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+        {"id":"A","home_pages":pages,"assignments":{"btn:10":"volume_down","btn:12":"volume_up"},
+         "physical":{"knob:0:press":"profile:B"}},
+        {"id":"B","home_pages":[["media_next","","","","","","","","",""]]}
+    ]}}))
+}
+
+#[test]
+fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
+    let mut app = folder_app();
+    let profile = &mut app.cfg["profiles"]["items"][0];
+    profile["assignments"]["btn:11"] = json!("none");
+    profile["physical"]["knob:0:press"] = json!("home");
+    let saved = app.cfg.clone();
+    app.press(0, Duration::ZERO);
+    app.extra_inputs = true;
+    assert_eq!(app.fallback_home(), None);
+    app.extra_inputs = false;
+    assert_eq!(render(&app, 0).0[&9].sub, "Home");
+    assert!(render(&app, 0).0[&11].title.is_empty());
+    for action in [1, 0] {
+        assert!(app.handle(button(9, action), false).is_empty());
+    }
+    assert!(app.nav.folder_path.is_empty());
+    assert_eq!(app.cfg, saved);
+    let pages = &mut app.cfg["profiles"]["items"][0]["home_pages"][0][0]["pages"];
+    pages[0][1] = json!("page_next");
+    pages
+        .as_array_mut()
+        .unwrap()
+        .push(json!(["up", "", "", "", "", "", "", "", "", ""]));
+    app.press(0, Duration::ZERO);
+    assert_eq!(app.fallback_home(), None);
+}
+
+#[test]
+fn market_retains_view_switching_and_has_an_escape() {
+    let mut app = folder_app();
+    app.press(0, Duration::ZERO);
+    app.press(0, Duration::ZERO);
+    assert_eq!(render(&app, 0).0[&9].sub, "Home");
+    app.handle(button(11, 1), false);
+    assert!(matches!(
+        app.handle(button(11, 0), false).as_slice(),
+        [Intent::Refresh(Feed::Market(1))]
+    ));
+    for action in [1, 0] {
+        app.handle(button(9, action), false);
+    }
+    assert_eq!(app.nav.page, Page::Home);
+    assert!(app.nav.folder_path.is_empty());
+    app.cfg["profiles"]["items"][0]["assignments"]["btn:10"] = json!("up");
+    app.go(Page::Stocks);
+    assert_eq!(app.fallback_home(), None);
+}
+
+#[test]
+fn held_key_cannot_trigger_new_profile_or_page() {
+    for hardware in [false, true] {
+        let mut app = folder_app();
+        app.press(0, Duration::ZERO);
+        app.handle(button(0, 1), hardware);
+        let old = app.cfg.clone();
+        if hardware {
+            assert!(
+                matches!(app.handle(Event {index:17, encoder:true, action:1},true).as_slice(),
+                [Intent::Profile(id)] if id == "B")
+            );
+        }
+        app.cfg["profiles"]["active"] = json!("B");
+        if hardware {
+            app.reset_home();
+        } else {
+            app.reconcile_view(&old);
+        }
+        assert!(app.handle(button(0, 0), hardware).is_empty());
+        app.handle(button(0, 1), hardware);
+        assert!(matches!(
+            app.handle(button(0, 0), hardware).as_slice(),
+            [Intent::System(controls::Job::Media(17))]
+        ));
+    }
+    let mut app = folder_app();
+    app.handle(button(0, 1), false);
+    app.cfg["profiles"]["items"][0]["assignments"]["btn:12"] = json!("page:6");
+    app.handle(button(12, 1), false);
+    assert!(app.handle(button(0, 0), false).is_empty());
+}
+
+#[test]
+fn disabled_root_folder_is_blank_and_inert() {
+    let mut app = folder_app();
+    app.cfg["profiles"]["items"][0]["assignments"]["btn:0"] = json!("none");
+    assert_eq!(render(&app, 0).0[&0], deck::Tile::default());
+    for action in [1, 0] {
+        assert!(app.handle(button(0, action), false).is_empty());
+    }
+    assert!(app.nav.folder_path.is_empty());
+}
+
+#[test]
+fn folder_sync_tracks_identity_across_saves_and_falls_back_one_level() {
+    let blank = json!(vec![""; 10]);
+    let mut home = json!([blank, blank]);
+    home[0][0] = json!({"name":"개발","pages":[blank,blank]});
+    home[0][0]["pages"][1][4] =
+        json!({"name":"프론트엔드","restoreId":"child","pages":[blank,blank]});
+    let mut app = App::new(
+        json!({"ui_lang":"en","profiles":{"active":"A","items":[{"id":"A","home_pages":home}]}}),
+    );
+    for slot in [0, 12, 4, 12] {
+        app.press(slot, Duration::ZERO);
+    }
+    let save = |app: &mut App, pages: &Value| {
+        let previous = app.cfg.clone();
+        app.cfg["profiles"]["items"][0]["home_pages"] = pages.clone();
+        app.apply_config(&previous);
+    };
+    // Legacy parent moves and its former address remains occupied.
+    home[1][3] = home[0][0].take();
+    home[0][0] = json!({"name":"other","pages":[blank]});
+    home[1][3]["pages"][1][4]["name"] = json!("머신");
+    save(&mut app, &home);
+    assert_eq!(app.nav.folder_path, [(1, 3), (1, 4)]);
+    assert_eq!(app.nav.layout_page, 1);
+    app.go(Page::Summary);
+    home[1][3]["pages"][1][4]["restoreId"] = json!("replacement");
+    save(&mut app, &home);
+    assert_eq!(app.nav.folder_path, [(1, 3)]);
+    assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 1));
+    assert_eq!(render(&app, 0).0[&4].title, "머신");
+    home[1][3] = json!("");
+    save(&mut app, &home);
+    assert!(app.nav.folder_path.is_empty());
+    assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 0));
+}
+
+#[test]
+fn navigation_all_display_keys_physical_buttons_and_knob_presses() {
+    for action in ["page_prev", "page_next", "up", "home"] {
+        for index in (0..14).chain(15..20) {
+            let blank = json!(vec![""; 10]);
+            let mut pages = json!([blank, blank]);
+            pages[1][0] = json!({"name":"parent","pages":[blank,blank]});
+            pages[1][0]["pages"][1][0] = json!({"name":"child","pages":[blank,blank,blank]});
+            let mut profile = json!({"id":"A","home_pages":pages,"assignments":{},"physical":{}});
+            match index {
+                0..=9 => {
+                    profile["home_pages"][1][0]["pages"][1][0]["pages"][0][index as usize] =
+                        json!(action)
+                }
+                10..=13 => profile["assignments"][format!("btn:{index}")] = json!(action),
+                15..=16 => profile["physical"][format!("phys:{}", index - 15)] = json!(action),
+                _ => profile["physical"][format!("knob:{}:press", index - 17)] = json!(action),
+            }
+            let mut app =
+                App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[profile]}}));
+            for _ in 0..2 {
+                app.step_page(1);
+                app.press(0, Duration::ZERO);
+            }
+            let tap = |app: &mut App| {
+                for action in [1, 0] {
+                    app.handle(
+                        Event {
+                            index,
+                            encoder: index >= 17,
+                            action,
+                        },
+                        true,
+                    );
+                }
+            };
+            if index < 14 {
+                assert_eq!(
+                    render(&app, 1700000000).0[&index].sub,
+                    controls::navigation(action, false).unwrap().sub
+                );
+            }
+            if action == "up" {
+                app.go(Page::Summary);
+                tap(&mut app);
+                assert_eq!(
+                    (app.nav.page, app.nav.folder_path.len(), app.nav.layout_page),
+                    (Page::Home, 2, 0)
+                );
+            }
+            tap(&mut app);
+            let expected = match action {
+                "page_prev" => (2, 0),
+                "page_next" => (2, 1),
+                "up" => (1, 1),
+                _ => (0, 0),
+            };
+            assert_eq!(
+                (app.nav.folder_path.len(), app.nav.layout_page),
+                expected,
+                "{index} {action}"
+            );
+        }
+    }
+}
+
+#[test]
+fn navigation_bottom_keys_accept_apps_in_place_of_paging() {
+    for index in [10, 12] {
+        let key = json!({"type":"app","name":"Example","path":"/Applications/Example.app","icon":"","fallback":true});
+        let mut app = App::new(
+            json!({"profiles":{"active":"A","items":[{"id":"A","assignments":{format!("btn:{index}"):key}}]}}),
+        );
+        assert_eq!(render(&app, 1700000000).0[&index].title, "Example");
+        assert!(
+            matches!(app.handle(Event{index,action:1,encoder:false},false).as_slice(),[Intent::LaunchApp(path)] if path == "/Applications/Example.app")
+        );
+        assert!(app
+            .handle(
+                Event {
+                    index,
+                    action: 0,
+                    encoder: false
+                },
+                false
+            )
+            .is_empty());
+    }
+}
+
+#[test]
+fn quick_setup_folder_keys_render_and_dispatch() {
+    let blank = json!(vec![""; 10]);
+    let mut pages = json!([blank]);
+    pages[0][0] = json!({"name":"미디어","pages":[[
+        "media_previous","media_play_pause","media_next",
+        {"type":"app","path":"/Applications/Chosen.app","name":"Chosen"},
+        "summary","agents","machines","stocks","","up"
+    ]]});
+    let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
+        {"id":"A","home_pages":pages}
+    ]}}));
+    app.press(0, Duration::ZERO);
+    let tiles = render(&app, 1700000000).0;
+    for (i, label, code) in [
+        (0, "이전 곡", 18),
+        (1, "재생/일시정지", 16),
+        (2, "다음 곡", 17),
+    ] {
+        assert_eq!(tiles[&i].title, label);
+        assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
+            [Intent::System(controls::Job::Media(k))] if *k == code));
+    }
+    assert!(matches!(app.press(3,Duration::ZERO).as_slice(),
+        [Intent::LaunchApp(path)] if path == "/Applications/Chosen.app"));
+    for (i, page) in [(4, Page::Summary), (6, Page::Machines), (7, Page::Stocks)] {
+        app.press(i, Duration::ZERO);
+        assert_eq!(app.nav.page, page);
+        app.navigate(Action::Up);
+    }
+    // 저장된 설정에 남은 작업 현황 칸은 빈 칸처럼 그리고 눌러도 아무 일이 없다.
+    let tiles = render(&app, 1700000000).0;
+    assert_eq!(tiles[&5], deck::Tile::default());
+    let before = app.nav.folder_path.clone();
+    assert!(app.press(5, Duration::ZERO).is_empty());
+    assert_eq!((app.nav.page, &app.nav.folder_path), (Page::Home, &before));
+}
+
+#[test]
+fn folder_keys_render_and_dispatch_only_the_selected_profile() {
+    let blank = json!(vec![""; 10]);
+    let mut pages = json!([blank, blank]);
+    pages[1][2] = json!({"name":"개발","pages":[blank]});
+    pages[1][2]["pages"][0][2] = json!({"name":"프론트엔드","pages":[blank]});
+    pages[1][2]["pages"][0][2]["pages"][0][2] = json!("machines");
+    let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
+        {"id":"A","home_pages":pages,"assignments":{"btn:2":"page:3"}},
+        {"id":"B","home_pages":[blank]}
+    ]}}));
+    app.step_page(1);
+    for title in ["개발", "프론트엔드", "머신"] {
+        assert_eq!(render(&app, 1700000000).0[&2].title, title);
+        for action in [1, 0] {
+            app.handle(
+                Event {
+                    index: 2,
+                    encoder: false,
+                    action,
+                },
+                false,
+            );
+        }
+    }
+    assert_eq!(app.nav.page, Page::Machines);
+    let previous = app.cfg.clone();
+    app.cfg["profiles"]["active"] = json!("B");
+    app.apply_config(&previous);
+    assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 0));
+    assert!(app.nav.folder_path.is_empty());
+    assert!(render(&app, 1700000000)
+        .0
+        .get(&2)
+        .is_none_or(|tile| tile.title.is_empty()));
+}
+
+#[test]
+fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    let now = 1_800_000_000;
+    app.data.llms = limits::fixtures(&json!({
+        "claude":{"rate_limits":{"five_hour":{"used_percentage":20,"resets_at":now+3600}}},
+        "codex":{"primary":{"used_percent":70,"resets_at":now+86400}},
+        "agy":{}
+    }));
+    assert_eq!(app.shortcuts()[1], "");
+    for i in [0, 1] {
+        for action in [1, 0] {
+            assert!(app.handle(button(i, action), false).is_empty());
+        }
+    }
+    assert_eq!(app.nav.page, Page::Limits);
+    let (tiles, wide) = render(&app, now);
+    assert_eq!(wide.0[0].0, "CODEX · 한도");
+    assert_eq!(wide.0[3].0, "정보 없음");
+    assert_eq!(wide.0[5].0, "30%");
+    assert_eq!(wide.0[6].0, "리셋 1d0h");
+    assert!(tiles[&1].border.is_some() && tiles[&6].border.is_some());
+    assert!(tiles[&0].border.is_none());
+    app.press(5, Duration::ZERO);
+    let (_, wide) = render(&app, now);
+    assert_eq!(wide.0[0].0, "CLAUDE · 한도");
+    assert_eq!(wide.0[2].0, "80%");
+    assert_eq!(wide.0[3].0, "리셋 1h00m");
+    app.press(2, Duration::ZERO);
+    app.data.llms.remove(1);
+    let (tiles, wide) = render(&app, now);
+    assert_eq!(wide.0[0].0, "AGY · 한도");
+    assert!(tiles[&1].border.is_some());
+    assert!(tiles[&2].border.is_none());
+    app.press(4, Duration::ZERO);
+    assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
+    app.press(2, Duration::ZERO);
+    assert_eq!(app.nav.page, Page::Summary, "empty column");
+    app.press(6, Duration::ZERO);
+    assert_eq!(app.nav.limit_focus, Some(ProviderId::AGY));
+    app.handle(button(10, 1), false);
+    assert_eq!(app.nav.page, Page::Summary);
+    app.step_page(1);
+    assert_eq!(app.nav.page, Page::Machines);
+    app.step_page(-1);
+    assert_eq!(app.nav.page, Page::Summary);
+}
+
+#[test]
+fn summary_uses_spare_columns_for_extra_services_and_keeps_detail_reachable() {
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    app.go(Page::Summary);
+    let services = || {
+        vec![
+            Fake::new("claude", "CLAUDE"),
+            Fake::new("codex", "CODEX"),
+            Fake::new("agy", "AGY"),
+        ]
+    };
+    app.data.llms = limits::fake::collect(services());
+    assert_eq!(render(&app, 0).0[&8], deck::Tile::default());
+    let mut extra = vec![];
+    for (col, id, name) in [(3, "kimi", "KIMI"), (4, "opencode", "OPENCODE")] {
+        extra.push(Fake::new(id, name));
+        let mut all = services();
+        all.extend(extra.iter().map(|f| Fake::new(f.id_str(), f.name())));
+        app.data.llms = limits::fake::collect(all);
+        let (tiles, _) = render(&app, 0);
+        assert_eq!(tiles[&col].header, name);
+        assert_eq!(tiles[&(5 + col)].header, format!("{name} 페이스"));
+        for slot in [col, col + 5] {
+            app.press(slot, Duration::ZERO);
+            assert_eq!(
+                (app.nav.page, app.nav.limit_focus),
+                (Page::Limits, Some(ProviderId::new(id)))
+            );
+            let (detail, _) = render(&app, 0);
+            assert_eq!(detail[&col].header, format!("{name} 5H"));
+            assert_eq!(detail[&(5 + col)].header, format!("{name} 주간"));
+            assert!(detail[&col].border.is_some());
+            app.press(10, Duration::ZERO);
+            assert_eq!(app.nav.page, Page::Summary);
+        }
+    }
+}
+
+#[test]
+fn limit_detail_preserves_folder_and_legacy_shortcuts() {
+    let mut app = folder_app();
+    app.cfg["profiles"]["items"][0]["home_pages"][0][0]["pages"][0] =
+        json!(["summary", "limits", "", "", "", "", "", "", "", "up"]);
+    app.data.llms = limits::fixtures(&json!({}));
+    app.data.llms[0].login = true;
+    app.press(0, Duration::ZERO);
+    app.press(0, Duration::ZERO);
+    assert!(matches!(
+        app.press(0, LONG).as_slice(),
+        [Intent::Login(ProviderId::CLAUDE)]
+    ));
+    assert_eq!(app.nav.page, Page::Summary);
+    app.press(0, Duration::ZERO);
+    assert_eq!(app.nav.page, Page::Limits);
+    assert!(matches!(
+        app.press(5, LONG).as_slice(),
+        [Intent::Login(ProviderId::CLAUDE)]
+    ));
+    let (_, wide) = render(&app, 0);
+    assert_eq!(wide.0[0].0, "CLAUDE · Limits");
+    for page in [Page::Summary, Page::Home] {
+        app.handle(button(9, 1), false);
+        app.handle(button(9, 0), false);
+        assert_eq!(app.nav.page, page);
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
+    }
+    app.press(1, Duration::ZERO);
+    assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Limits, None));
+    app.navigate(Action::Up);
+    assert_eq!(app.nav.page, Page::Home);
+    app.press(0, Duration::ZERO);
+    app.press(0, Duration::ZERO);
+    app.press(11, Duration::ZERO);
+    assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Home, None));
+    assert!(app.nav.folder_path.is_empty());
+}
+
+#[test]
+fn home_layout_moves_tiles_and_presses() {
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    let (tiles, _) = render(&app, 1700000000);
+    assert_eq!(tiles[&0].title, "요약");
+    assert_eq!(tiles[&5].title, "주식");
+    app.cfg["home_layout"] = json!(["stocks", "", "summary", "nope"]);
+    let (tiles, _) = render(&app, 1700000000);
+    assert_eq!(tiles[&0].title, "주식");
+    assert_eq!(tiles[&2].title, "요약");
+    assert!(!tiles.contains_key(&1) || tiles[&1].title.is_empty());
+    assert!(!tiles.contains_key(&5) || tiles[&5].title.is_empty());
+    app.press(0, Duration::ZERO);
+    assert_eq!(app.nav.page, Page::Stocks);
+    app.go(Page::Home);
+    app.press(2, Duration::ZERO);
+    assert_eq!(app.nav.page, Page::Summary);
+    app.go(Page::Home);
+    app.press(3, Duration::ZERO); // 모르는 이름 = 빈 칸: 그대로 홈
+    assert_eq!(app.nav.page, Page::Home);
+}
+
+#[test]
+fn page_six_tile_actions_and_center_wrap() {
+    let mut app = App::new(json!({"ui_lang":"ko","market":{"enabled":true}}));
+    assert!(matches!(
+        app.go(Page::Stocks).as_slice(),
+        [Intent::Refresh(Feed::Market(0))]
+    ));
+    for view in 0..6 {
+        for i in 0..10 {
+            assert!(matches!(
+                app.press(i, Duration::ZERO).as_slice(),
+                [Intent::OpenHeatTab]
+            ));
+        }
+        let (tiles, _) = render(&app, 1700000000);
+        assert_eq!(
+            tiles[&11].sub,
+            format!("→ {}", market::LABELS[(view + 1) % 6])
+        );
+        assert!(
+            matches!(app.press(11,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==(view+1)%6)
+        );
+    }
+    assert!(matches!(
+        app.press(11, LONG).as_slice(),
+        [Intent::Brightness(3)]
+    ));
+    assert_eq!(app.nav.view, 0);
+}
+
+#[test]
+fn physical_button_rotation_and_assigned_display_do_not_run_page_action() {
+    let mut app = App::new(json!({"ui_lang":"ko","input_actions":{
+        "btn:11":"volume_up","btn:0":"none","knob:1:left":"brightness_down","phys:1":"media_play_pause"
+    }}));
+    app.go(Page::Stocks);
+    let ev = |index, encoder, action| Event {
+        index,
+        encoder,
+        action,
+    };
+    assert!(matches!(
+        app.handle(ev(11, false, 1), false).as_slice(),
+        [Intent::System(controls::Job::Volume(1))]
+    ));
+    assert!(app.handle(ev(11, false, 0), false).is_empty());
+    assert!(app.handle(ev(0, false, 1), false).is_empty());
+    assert!(app.handle(ev(0, false, 0), false).is_empty());
+    assert_eq!(app.nav.view, 0);
+    assert!(matches!(
+        app.handle(ev(18, true, 2), true).as_slice(),
+        [Intent::System(controls::Job::Brightness(-1))]
+    ));
+    assert!(matches!(
+        app.handle(ev(16, false, 1), true).as_slice(),
+        [Intent::System(controls::Job::Media(16))]
+    ));
+    assert!(app.handle(ev(16, false, 0), true).is_empty());
+}
+
+#[test]
+fn cleanup_requires_two_matching_long_presses() {
+    let mut app = App::new(
+        json!({"ui_lang":"ko","machines":[{"name":"Local","mole":true},{"name":"Remote","ssh":"test-mac","mole":true}]}),
+    );
+    app.go(Page::Machines);
+    app.press(1, Duration::ZERO);
+    assert_eq!(app.nav.page, Page::MachineDetail);
+    assert_eq!(app.nav.device_idx, 1);
+    for i in 7..=9 {
+        assert!(app.press(i, Duration::ZERO).is_empty());
+        assert!(app.press(i, LONG).is_empty());
+        assert!(matches!(app.press(i,LONG).as_slice(),
+            [Intent::Cleanup(m,a)] if m.ssh.as_deref()==Some("test-mac") && *a==machines::Action::ALL[(i-7) as usize]));
+    }
+    app.press(7, LONG);
+    assert!(app.press(8, LONG).is_empty());
+    app.dev_armed.as_mut().unwrap().2 = Instant::now() - ARM;
+    assert!(app.press(8, LONG).is_empty());
+}
+
+#[test]
+fn release_only_reports_still_press_once() {
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    // 눌림 없이 해제만 오는 기기도 짧게 누른 것으로 본다.
+    app.handle(button(0, 0), false);
+    assert_eq!(app.nav.page, Page::Summary);
+    app.handle(button(11, 0), false);
+    assert_eq!(app.nav.page, Page::Home);
+    // 이전·다음은 해제만으로는 움직이지 않는다.
+    app.go(Page::Summary);
+    assert!(app.handle(button(12, 0), false).is_empty());
+    assert_eq!(app.nav.page, Page::Summary);
+}
+
+#[test]
+fn long_press_starts_at_exactly_800ms() {
+    let short = LONG - Duration::from_millis(1);
+    assert_eq!(LONG, Duration::from_millis(800));
+    assert_eq!(ARM, Duration::from_secs(10));
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    app.go(Page::Summary);
+    assert!(matches!(
+        app.press(11, LONG).as_slice(),
+        [Intent::Brightness(_)]
+    ));
+    assert_eq!(app.nav.page, Page::Summary);
+    assert!(!matches!(
+        app.press(11, short).as_slice(),
+        [Intent::Brightness(_)]
+    ));
+    assert_eq!(app.nav.page, Page::Home);
+    app.go(Page::Summary);
+    app.data.llms = limits::fixtures(&json!({}));
+    app.data.llms[0].login = true;
+    app.press(0, short);
+    assert_eq!(
+        (app.nav.page, app.nav.limit_focus),
+        (Page::Limits, Some(ProviderId::CLAUDE))
+    );
+    assert!(matches!(
+        app.press(0, LONG).as_slice(),
+        [Intent::Login(ProviderId::CLAUDE)]
+    ));
+}
+
+#[test]
+fn page_table_pins_previous_next_and_up_for_every_page() {
+    // (페이지, 요약에서 연 상세인지, 이전, 다음, 상위)
+    let table = [
+        (Page::Home, false, Page::Stocks, Page::Summary, Page::Home),
+        (
+            Page::Summary,
+            false,
+            Page::Stocks,
+            Page::Machines,
+            Page::Home,
+        ),
+        (
+            Page::Limits,
+            false,
+            Page::Summary,
+            Page::Machines,
+            Page::Home,
+        ),
+        (
+            Page::Limits,
+            true,
+            Page::Summary,
+            Page::Machines,
+            Page::Summary,
+        ),
+        (
+            Page::Machines,
+            false,
+            Page::Summary,
+            Page::Stocks,
+            Page::Home,
+        ),
+        (
+            Page::Stocks,
+            false,
+            Page::Machines,
+            Page::Summary,
+            Page::Home,
+        ),
+        (
+            Page::MachineDetail,
+            false,
+            Page::Stocks,
+            Page::Summary,
+            Page::Machines,
+        ),
+    ];
+    for (page, focused, prev, next, up) in table {
+        let open = || {
+            let mut app = App::new(json!({"ui_lang":"ko"}));
+            app.go(page);
+            if focused {
+                app.nav.limit_focus = Some(ProviderId::CLAUDE);
+            }
+            app
+        };
+        let mut app = open();
+        app.navigate(Action::Next(-1));
+        assert_eq!(app.nav.page, prev, "prev from {page:?} {focused}");
+        let mut app = open();
+        app.navigate(Action::Next(1));
+        assert_eq!(app.nav.page, next, "next from {page:?} {focused}");
+        let mut app = open();
+        app.navigate(Action::Up);
+        assert_eq!(app.nav.page, up, "up from {page:?} {focused}");
+    }
+}
+
+#[test]
+fn page_table_pins_ids_feeds_and_page_count_text() {
+    for parcels in [false, true] {
+        let total = if parcels { 8 } else { 7 };
+        let mut app = App::new(json!({"ui_lang":"ko","parcels":{"enabled":parcels}}));
+        for (page, feed, header) in [
+            (Page::Home, None, format!("0/{total} 페이지")),
+            (Page::Summary, None, format!("1/{total} 페이지")),
+            (Page::Limits, None, format!("2/{total} 페이지")),
+            (Page::Machines, None, format!("4/{total} 페이지")),
+            (
+                Page::Stocks,
+                Some(Feed::Market(0)),
+                format!("6/{total} 페이지"),
+            ),
+            (
+                Page::MachineDetail,
+                Some(Feed::Machines(Some(0))),
+                "기기".to_string(),
+            ),
+        ] {
+            let intents = app.go(page);
+            assert_eq!(app.nav.page, page);
+            assert_eq!(app.page_feed(), feed, "{page:?}");
+            assert_eq!(intents.len(), usize::from(feed.is_some()));
+            let tiles = crate::presentation::layout::page(&app, 0).0;
+            assert_eq!(tiles[&11].header, header, "{page:?}");
+        }
+        // 지원하지 않는 번호는 무시한다.
+        // 지원하지 않는 번호는 `page:N` 할당에서 무시한다. 홈의 0번 칸은 원래 요약을 연다.
+        app.go(Page::Home);
+        // 없앤 작업 현황(3)과 워크트리(16)도 같다.
+        for page in [3, 5, 7, 15, 16, 18, 255] {
+            assert!(Page::try_from(page).is_err());
+            app.cfg["input_actions"] = json!({"btn:0": format!("page:{page}")});
+            assert!(app.handle(button(0, 1), false).is_empty());
+            app.handle(button(0, 0), false);
+            assert_eq!(app.nav.page, Page::Home);
+        }
+    }
+}
+
+#[test]
+fn a_late_list_refresh_keeps_the_detail_trash_data() {
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    let trash = Some((3, 1.5));
+    app.data.machines = vec![
+        machines::Machine::sample("A", true, trash),
+        machines::Machine::sample("B", true, trash),
+    ];
+    // 상세(0번) 조회가 끝난 뒤 늦게 온 목록 조회는 휴지통 정보를 지우지 않는다.
+    app.receive(Update::Machines(
+        None,
+        vec![
+            machines::Machine::sample("A", true, None),
+            machines::Machine::sample("B", false, None),
+        ],
+    ));
+    assert_eq!(app.data.machines[0].trash(), trash);
+    assert_eq!(app.data.machines[1].trash(), None, "offline host");
+    // 상세 조회 결과는 그 기기의 값을 새로 쓴다.
+    app.data.machines[1] = machines::Machine::sample("B", true, trash);
+    app.receive(Update::Machines(
+        Some(0),
+        vec![
+            machines::Machine::sample("A", true, None),
+            machines::Machine::sample("B", true, None),
+        ],
+    ));
+    assert_eq!(app.data.machines[0].trash(), None);
+    assert_eq!(app.data.machines[1].trash(), trash);
+}
+
+#[test]
+fn missing_detail_and_collector_login_texts_are_pinned() {
+    for (lang, missing, collector) in [
+        (
+            "ko",
+            ["CODEX", "한도 정보 없음"],
+            ["AGY", "agy 컴퓨터에서", "agy 로그인"],
+        ),
+        (
+            "en",
+            ["CODEX", "no data"],
+            ["AGY", "On the agy computer", "sign in to agy"],
+        ),
+    ] {
+        let texts =
+            |app: &App| -> Vec<String> { render(app, 0).1 .0.into_iter().map(|w| w.0).collect() };
+        let mut app = App::new(json!({"ui_lang": lang}));
+        app.data.llms = limits::fixtures(&json!({"codex":{}, "agy":{}}));
+        app.go(Page::Summary);
+        app.press(1, Duration::ZERO);
+        // 선택한 서비스가 다음 조회에서 사라져도 상세에 머문다.
+        app.data.llms.remove(1);
+        assert_eq!(texts(&app), missing);
+        app.data.llms[1].login = true;
+        app.data.llms[1].collector = true;
+        assert!(app.press(1, LONG).is_empty());
+        assert_eq!(texts(&app), collector);
+    }
+}
+
+#[test]
+fn three_to_five_services_fill_columns_and_open_their_detail() {
+    let now = 1_800_000_000;
+    let all = || {
+        vec![
+            Fake::new("claude", "CLAUDE").with_five(0.8, now + 3600),
+            Fake::new("codex", "CODEX").with_five(0.3, now + 7200),
+            Fake::new("agy", "AGY"),
+            Fake::new("kimi", "KIMI").with_five(0.5, now + 600),
+            Fake::new("opencode", "OPENCODE"),
+        ]
+    };
+    let names = ["CLAUDE", "CODEX", "AGY", "KIMI", "OPENCODE"];
+    for n in 3..=5 {
+        let mut app = App::new(json!({"ui_lang":"ko"}));
+        app.go(Page::Summary);
+        app.data.llms = limits::fake::collect(all().into_iter().take(n).collect());
+        let tiles = render(&app, now).0;
+        for (col, name) in names.iter().take(n).enumerate() {
+            assert_eq!(tiles[&(col as u8)].header, *name, "{n}");
+            assert_eq!(tiles[&(col as u8 + 5)].header, format!("{name} 페이스"));
+        }
+        let header = |i: u8| tiles.get(&i).map_or("", |t| t.header.as_str());
+        // 추천·다음 리셋·갱신 시각은 빈 열에만 나온다.
+        match n {
+            3 => {
+                assert_eq!(
+                    (header(3), tiles[&3].title.as_str()),
+                    ("지금 쓰기 좋은", "CLAUDE")
+                );
+                assert_eq!((header(4), tiles[&4].sub.as_str()), ("다음 리셋", "CLAUDE"));
+                assert_eq!(header(9), "갱신");
+            }
+            4 => {
+                assert_eq!((header(4), tiles[&4].sub.as_str()), ("다음 리셋", "KIMI"));
+                assert_eq!(header(9), "갱신");
+            }
+            _ => {
+                for extra in ["지금 쓰기 좋은", "다음 리셋", "갱신"] {
+                    assert!((0..10).all(|i| header(i) != extra), "{extra}");
+                }
+            }
+        }
+        // 요약에는 작업 현황이 들어오지 않는다.
+        assert!(tiles
+            .values()
+            .all(|t| !t.header.contains("작업") && !t.title.contains("작업")));
+        // 빈 칸은 동작하지 않는다.
+        if n < 5 {
+            for key in [n as u8, n as u8 + 5] {
+                assert!(app.press(key, Duration::ZERO).is_empty());
+                assert_eq!(app.nav.page, Page::Summary);
+            }
+        }
+        for (col, name) in names.iter().take(n).enumerate() {
+            for slot in [col as u8, col as u8 + 5] {
+                app.press(slot, Duration::ZERO);
+                let id = app.data.llms[col].id;
+                assert_eq!(
+                    (app.nav.page, app.nav.limit_focus),
+                    (Page::Limits, Some(id))
+                );
+                let (detail, wide) = render(&app, now);
+                assert_eq!(wide.0[0].0, format!("{name} · 한도"));
+                assert!(detail[&(col as u8)].border.is_some());
+                assert!(detail[&(col as u8 + 5)].border.is_some());
+                // 다섯 번째 열을 써도 이전 버튼과 상위 이동은 요약으로 돌아간다.
+                app.press(10, Duration::ZERO);
+                assert_eq!(app.nav.page, Page::Summary);
+                app.press(slot, Duration::ZERO);
+                app.navigate(Action::Up);
+                assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
+            }
+        }
+    }
+    // 조회 순서가 바뀌어도 고른 서비스를 따라간다.
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    app.go(Page::Summary);
+    app.data.llms = limits::fake::collect(all());
+    app.press(2, Duration::ZERO);
+    let mut rotated = all();
+    rotated.rotate_left(2);
+    app.data.llms = limits::fake::collect(rotated);
+    let (detail, wide) = render(&app, now);
+    assert_eq!(wide.0[0].0, "AGY · 한도");
+    assert!(detail[&0].border.is_some() && detail[&5].border.is_some());
+    assert!(detail[&2].border.is_none());
+}

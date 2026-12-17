@@ -1,0 +1,11 @@
+/* Narrow screens: the nav gets its own row so no item is cut off behind the device card. */
+@media (max-width: 640px) {
+  .sidebar .brand {
+    flex: 1;
+  }
+
+  .sidebar .nav {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}

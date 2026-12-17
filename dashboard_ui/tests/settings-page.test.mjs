@@ -1,0 +1,352 @@
+// The settings screen: one tab at a time, search across tabs, dependent and advanced
+// settings, browser-side checks, the draft against outside changes, and the PUT body.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { createElement as h } from "react";
+import { act, create } from "react-test-renderer";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createServer } from "vite";
+
+const schema = JSON.parse(readFileSync(new URL("../../src/dashboard/schema.json", import.meta.url), "utf8"));
+const values = () => Object.fromEntries(schema.map((s) => [s.path, structuredClone(s.default)]));
+const settings = (over = {}) => ({ revision: 1, schema, values: { ...values(), ...over } });
+
+const store = {};
+globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+
+let vite;
+test.before(async () => { vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" }); });
+test.after(() => vite.close());
+
+async function setup(t, data = settings()) {
+  const { SettingsView } = await vite.ssrLoadModule("/src/features/settings/SettingsPage.jsx");
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchInterval: false } } });
+  client.setQueryData(["settings"], data);
+  const requests = [];
+  const answers = [];
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method || "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    const { status = 200, body = data } = answers.shift() || {};
+    return { ok: status < 300, status, json: async () => body };
+  };
+  let ui;
+  await act(async () => { ui = create(h(QueryClientProvider, { client }, h(SettingsView))); });
+  t.after(() => act(() => ui.unmount()));
+  const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
+  const text = (n) => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
+  const rowPaths = () => all((p) => p["data-path"] && !p.hidden).filter((n) => !hiddenAbove(n)).map((n) => n.props["data-path"]);
+  const hiddenAbove = (n) => { for (let p = n.parent; p; p = p.parent) if (p.props?.hidden) return true; return false; };
+  const control = (path) => all((p) => p.id === `setting-${path.replace(/[^a-zA-Z0-9_-]/g, "-")}`)[0];
+  const button = (label) => all((p) => p.type === "button" || p.role === "tab").find((n) => text(n).includes(label) || n.props["aria-label"] === label);
+  return {
+    ui, client, requests, answers, all, text, rowPaths, control, button,
+    tab: (id) => all((p) => p.id === `settings-tab-${id}`)[0],
+    async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
+    async key(node, key) { await act(async () => { node.props.onKeyDown({ key, preventDefault() {} }); }); },
+    async change(node, value) { await act(async () => { node.props.onChange({ target: { value, checked: value } }); }); },
+    async server(state) { await act(async () => { client.setQueryData(["settings"], state); await new Promise((r) => setTimeout(r, 5)); }); },
+    save: () => all((p) => p.className === "btn btn-primary")[0],
+    dirty: () => all((p) => p.className?.startsWith("action-bar"))[0].props.className.includes("is-dirty"),
+  };
+}
+
+test("only one tab shows at a time; a new visitor starts on General and the last tab is remembered", async (t) => {
+  delete store["opendeck.settingsTab"];
+  const s = await setup(t);
+  assert.deepEqual(s.rowPaths(), ["ui_lang", "screensaver_min", "screensaver_scene", "aquarium_fish"]);
+  assert.equal(s.tab("general").props["aria-selected"], true);
+  assert.equal(s.tab("device").props.tabIndex, -1);
+  await s.click(s.tab("device"));
+  assert.deepEqual(s.rowPaths(), ["device_brightness", "device_model"]);
+  assert.equal(store["opendeck.settingsTab"], "device");
+  await s.key(s.tab("device"), "ArrowDown");
+  assert.equal(s.tab("dashboard").props["aria-selected"], true);
+  await s.key(s.tab("dashboard"), "End");
+  assert.equal(s.tab("integrations").props["aria-selected"], true);
+  await s.key(s.tab("integrations"), "Home");
+  assert.equal(s.tab("general").props["aria-selected"], true);
+});
+
+test("Claude usage is searchable, requires confirmation and never saves a settings draft", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("aquarium_fish"), 18);
+  s.answers.push({ body: { state: "off" } });
+  await s.change(s.all((p) => p.type === "search")[0], "클로드");
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  await settle();
+  await s.click(s.button("Connect"));
+  await s.click(s.button("Cancel"));
+  assert.equal(s.requests.length, 1);
+  const confirm = async (label, body) => {
+    s.answers.push({ body });
+    await s.click(s.button(label));
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await settle();
+  };
+  await confirm("Connect", { state: "linked", checked: 1000, five: 0, week: 25 });
+  assert.match(s.text(s.ui.root), /5h remaining100%Weekly remaining75%/);
+  await confirm("Disconnect", { state: "off" });
+  assert.deepEqual(s.requests.slice(1), ["connect", "disconnect"].map((action) => ({
+    method: "PUT", url: "api/claude", body: { action },
+  })));
+  assert.ok(s.dirty());
+});
+
+test("five services share the usage card, parcels stay separate and all actions use the same button", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("aquarium_fish"), 18);
+  s.answers.push({ body: { state: "linked", checked: 1000, five: 0, week: 25 } },
+    { body: { state: "live", checked: 1000, five: 25, week: 100 } });
+  await s.click(s.tab("integrations"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  const cards = s.all((p) => p["aria-label"] === "Usage");
+  assert.equal(cards.length, 1);
+  const rows = cards[0].findAllByProps({ className: "usage-row" });
+  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Agy", "Flow", "Higgsfield"]);
+  const allRows = s.all((p) => p.className === "usage-row");
+  assert.equal(allRows.length, 6);
+  assert.equal(allRows[5].props["aria-label"], "Parcel tracking");
+  assert.deepEqual(s.rowPaths(), []);
+  for (const r of allRows) assert.equal(r.findByType("button").props.className, "btn btn-sm");
+  for (const r of rows.slice(0, 3)) {
+    assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
+    assert.equal(s.text(r.findByType("button")), r === rows[2] ? "Connect" : "Disconnect");
+  }
+  for (const r of rows.slice(3)) {
+    assert.equal(s.text(r.findByType("button")), "Connect");
+    assert.match(s.text(r), /Usage tracking is not yet supported/);
+    assert.equal(r.findAllByType("dl").length, 0);
+  }
+  assert.match(s.text(rows[1]), /5h remaining75%Weekly remaining0%/);
+  assert.equal(s.control("codex.enabled"), undefined);
+  await s.click(rows[1].findByType("button"));
+  await s.click(s.button("Cancel"));
+  assert.deepEqual(s.requests.map((r) => r.url), ["api/claude", "api/codex"]);
+  await s.click(rows[1].findByType("button"));
+  s.answers.push({ body: settings({ "codex.enabled": false }) });
+  await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.deepEqual(s.requests.at(-1), { method: "PUT", url: "api/settings", body: { values: { "codex.enabled": false } } });
+  assert.equal(s.text(rows[1].findByType("button")), "Connect");
+  assert.ok(s.dirty());
+  assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
+  await s.click(s.tab("general"));
+  assert.equal(s.control("aquarium_fish").props.value, 18);
+});
+
+test("search and confirmation for preferences never request usage or save other edits", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "higgsfield.enabled": true }));
+  await s.change(s.control("aquarium_fish"), 18);
+  const search = s.all((p) => p.type === "search")[0];
+  const state = { "higgsfield.enabled": true };
+  for (const [q, path, next] of [["Flow", "flow.enabled", true], ["higgsfield.enabled", "higgsfield.enabled", false], ["택배", "parcels.enabled", true]]) {
+    await s.change(search, q);
+    const rows = s.all((p) => p.className === "usage-row");
+    assert.equal(rows.length, 1);
+    assert.equal(s.all((p) => p["aria-label"] === "Usage").length, path === "parcels.enabled" ? 0 : 1);
+    assert.deepEqual(s.rowPaths(), []);
+    const button = () => rows[0].findByType("button");
+    assert.equal(s.text(button()), next ? "Connect" : "Disconnect");
+    await s.click(button());
+    await s.click(s.button("Cancel"));
+    assert.equal(s.requests.length, 0);
+    await s.click(button());
+    state[path] = next;
+    s.answers.push({ body: settings(state) });
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    assert.deepEqual(s.requests.splice(0), [{ method: "PUT", url: "api/settings", body: { values: { [path]: next } } }]);
+    assert.equal(s.text(button()), next ? "Disconnect" : "Connect");
+    assert.match(s.text(rows[0]), next ? /Setting on/ : /Setting off/);
+    assert.ok(s.dirty());
+    assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
+  }
+  await s.change(search, "");
+  assert.equal(s.control("aquarium_fish").props.value, 18);
+});
+
+test("search finds disabled Codex without a usage request", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "codex.enabled": false }));
+  await s.change(s.all((p) => p.type === "search")[0], "코덱스");
+  assert.equal(s.all((p) => p.className === "usage-row").length, 1);
+  await s.click(s.button("Connect"));
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ body: settings() }, { body: { state: "waiting" } });
+  await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.deepEqual(s.requests.map((r) => r.url), ["api/settings", "api/codex"]);
+  assert.deepEqual(s.requests[0].body, { values: { "codex.enabled": true } });
+});
+
+test("weekly-only Codex accounts show the missing 5h limit as unavailable", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  s.answers.push({ body: { state: "live", checked: 1000, five: null, week: 42 } });
+  await s.change(s.all((p) => p.type === "search")[0], "Codex");
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.match(s.text(s.ui.root), /5h remainingUnavailableWeekly remaining58%/);
+});
+
+test("advanced settings stay folded until opened, and open by themselves when changed", async (t) => {
+  store["opendeck.settingsTab"] = "device";
+  const s = await setup(t);
+  const toggle = s.all((p) => p.className === "advanced-toggle")[0];
+  assert.equal(toggle.props["aria-expanded"], false);
+  await s.click(toggle);
+  assert.ok(s.rowPaths().includes("device.vid"));
+  await s.change(s.control("device.vid"), 1234);
+  await s.click(s.all((p) => p.className === "advanced-toggle")[0]);
+  assert.equal(s.all((p) => p.className === "advanced-toggle")[0].props["aria-expanded"], true, "a changed advanced value keeps it open");
+  assert.equal(s.tab("device").findAll((n) => n.props.className?.startsWith?.("dot-count")).length, 1);
+});
+
+test("search shows matches from every tab, by either language or the key, and clearing returns to the tab", async (t) => {
+  store["opendeck.settingsTab"] = "sound";
+  const s = await setup(t);
+  const search = s.all((p) => p.type === "search")[0];
+  await s.change(search, "brightness");
+  assert.deepEqual(s.rowPaths(), ["device_brightness"]);
+  await s.change(s.all((p) => p.type === "search")[0], "포트");
+  assert.deepEqual(s.rowPaths(), ["dashboard_web.port"]);
+  await s.change(s.all((p) => p.type === "search")[0], "d200x_wire");
+  assert.deepEqual(s.rowPaths(), ["d200x_wire.phys_base", "d200x_wire.knob_base"], "advanced settings are found too");
+  await s.change(s.all((p) => p.type === "search")[0], "zzz");
+  assert.ok(s.button("Clear search"));
+  await s.change(s.all((p) => p.type === "search")[0], "");
+  assert.equal(s.tab("sound").props["aria-selected"], true);
+  await s.change(s.all((p) => p.type === "search")[0], "fish");
+  await s.click(s.all((p) => p.className === "row-name row-jump")[0]);
+  assert.equal(s.tab("general").props["aria-selected"], true, "a result opens its tab");
+  assert.equal(s.all((p) => p.type === "search")[0].props.value, "");
+});
+
+test("Agy connects locally or over SSH, and cancel and disconnect never start a lookup", async (t) => {
+  // Start outside the integrations tab so only search shows the Agy card and no status lookup runs.
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "agy.host": "studio-host" }));
+  assert.ok(!s.rowPaths().includes("agy.enabled") && !s.rowPaths().includes("agy.host"));
+  const search = s.all((p) => p.type === "search")[0];
+  for (const q of ["agy.host", "안티그래비티", "Antigravity", "agy"]) {
+    await s.change(search, q);
+    assert.equal(s.all((p) => p.className === "usage-row").length, 1);
+  }
+  const host = () => s.all((p) => p.placeholder === "This Mac")[0];
+  const confirm = async (...responses) => {
+    s.answers.push(...responses.map(body => ({ body })));
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  };
+  await s.click(s.button("Connect"));
+  await s.change(host(), "cancelled");
+  await s.click(s.button("Cancel"));
+  assert.equal(s.requests.length, 0);
+  await s.click(s.button("Connect"));
+  assert.equal(host().props.value, "");
+  await confirm(settings({ "agy.enabled": true }), { state: "login" });
+  assert.deepEqual(s.requests[0].body.values, { "agy.enabled": true, "agy.host": "" });
+  assert.match(s.text(s.ui.root), /Run agy.*sign in/);
+  await s.click(s.button("Disconnect"));
+  await confirm(settings());
+  assert.deepEqual(s.requests[2].body.values, { "agy.enabled": false });
+  await s.click(s.button("Connect"));
+  await s.change(host(), " mac-lab ");
+  const remote = { "agy.enabled": true, "agy.host": "mac-lab" };
+  await confirm(settings(remote), { state: "live", checked: 100, five: 20, week: 60 });
+  assert.deepEqual(s.requests[3].body.values, remote);
+  assert.deepEqual(s.requests.map(r => r.url), ["api/settings", "api/agy", "api/settings", "api/settings", "api/agy"]);
+  assert.match(s.text(s.ui.root), /5h remaining80%Weekly remaining40%.*mac-lab/);
+});
+
+test("a dependent setting is locked while its switch is off and keeps its draft when switched back off", async (t) => {
+  store["opendeck.settingsTab"] = "sound";
+  const s = await setup(t, settings({ "sound.enabled": false, "sound.volume": 0.5 }));
+  assert.equal(s.control("sound.volume").props.disabled, true);
+  await s.change(s.control("sound.enabled"), true);
+  assert.equal(s.control("sound.volume").props.disabled, false);
+  await s.change(s.control("sound.volume"), 80);
+  await s.change(s.control("sound.enabled"), false);
+  assert.equal(s.control("sound.volume").props.disabled, true);
+  assert.equal(s.control("sound.volume").props.value, 80);
+});
+
+test("out-of-range numbers block saving; putting a value back clears the change", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("aquarium_fish"), 120);
+  assert.equal(s.save().props.disabled, true);
+  assert.ok(s.all((p) => p.id === "setting-aquarium_fish-error").length === 1);
+  assert.equal(s.tab("general").findAll((n) => n.props.className === "dot-count is-error").length, 1);
+  await s.change(s.control("aquarium_fish"), 14);
+  assert.equal(s.dirty(), false);
+});
+
+test("save sends only changed settings; a server error opens the setting's tab", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("ui_lang"), "ko");
+  await s.click(s.tab("device"));
+  await s.click(s.all((p) => p.className === "advanced-toggle")[0]);
+  await s.change(s.control("device.pid"), 26);
+  await s.click(s.tab("sound"));
+  s.answers.push({ status: 400, body: { error: "invalid", errors: { "device.pid": "must be <= 10" } } });
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1), { url: "api/settings", method: "PUT", body: { values: { ui_lang: "ko", "device.pid": 26 } } });
+  assert.equal(s.tab("device").props["aria-selected"], true);
+  assert.ok(s.rowPaths().includes("device.pid"), "the advanced section opened");
+  assert.equal(s.dirty(), true, "a failed save keeps the draft");
+  const saved = settings({ ui_lang: "ko", "device.pid": 26 });
+  s.answers.push({ body: saved });
+  await s.change(s.control("device.pid"), 26);
+  await s.click(s.save());
+  assert.equal(s.dirty(), false);
+});
+
+test("an outside change during an edit warns instead of replacing the start values", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.server(settings({ aquarium_fish: 3 }));
+  assert.equal(s.control("aquarium_fish").props.value, 3, "without a draft the screen follows the server");
+  await s.change(s.control("ui_lang"), "en");
+  await s.server(settings({ aquarium_fish: 5 }));
+  assert.equal(s.control("aquarium_fish").props.value, 3);
+  assert.ok(s.button("Load new values (drop my changes)"));
+  await s.click(s.button("Load new values (drop my changes)"));
+  assert.equal(s.dirty(), false);
+  assert.equal(s.control("aquarium_fish").props.value, 5);
+});
+
+test("changing the dashboard port asks first and names the new address", async (t) => {
+  store["opendeck.settingsTab"] = "dashboard";
+  const s = await setup(t);
+  await s.change(s.control("dashboard_web.port"), 9000);
+  await s.click(s.save());
+  assert.equal(s.requests.length, 0, "nothing is sent before confirming");
+  const dialog = s.all((p) => p.role === "dialog")[0];
+  assert.ok(s.text(dialog).includes(":9000/"));
+  s.answers.push({ body: settings({ "dashboard_web.port": 9000 }) });
+  await s.click(dialog.findAll((n) => n.type === "button")[0]);
+  assert.deepEqual(s.requests.at(-1).body, { values: { "dashboard_web.port": 9000 } });
+});
+
+test("chips add on Enter and skip duplicates", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": true, "market.portfolio": ["AAPL"] }));
+  const input = () => s.control("market.portfolio");
+  await s.change(input(), "MSFT");
+  await s.key(input(), "Enter");
+  await s.change(input(), "MSFT");
+  await s.key(input(), "Enter");
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body, { values: { "market.portfolio": ["AAPL", "MSFT"] } });
+});
+
+test("a saved tab that no longer exists opens General", async (t) => {
+  store["opendeck.settingsTab"] = "agents";
+  const s = await setup(t);
+  assert.equal(s.tab("general").props["aria-selected"], true);
+});

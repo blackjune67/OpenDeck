@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addSetup, blankPage, newFolder, planSetup, presets } from "../src/domain/quickSetup.js";
+import { createElement as h } from "react";
+import { act, create } from "react-test-renderer";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createServer } from "vite";
+
+const app = { type: "app", name: "Chosen", path: "/Applications/Chosen.app", icon: "picked" };
+const expected = {
+  개발: ["summary", "machines"],
+  미디어: ["media_previous", "media_play_pause", "media_next", app],
+  모니터링: ["machines"],
+  주식: ["stocks"],
+};
+
+test("quick setup adds only the named folder and its exact editable defaults", () => {
+  assert.deepEqual(Object.keys(presets), Object.keys(expected));
+  const home = [blankPage()];
+  home[0][0] = "limits";
+  const assigned = { "btn:1": "page:3" };
+  for (const [name, keys] of Object.entries(expected)) {
+    const next = addSetup(home, assigned, name, name === "미디어" ? app : undefined);
+    const folder = newFolder(name);
+    folder.pages[0].splice(0, keys.length, ...keys);
+    assert.deepEqual(next, [["limits", "", folder, ...Array(7).fill("")]]);
+    assert.deepEqual(home, [["limits", ...Array(9).fill("")]]);
+  }
+  assert.equal(addSetup(home, assigned, "미디어"), home);
+  assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0].slice(0,4), ["summary", "machines", app, ""]);
+  const other = { ...app, path: "/Applications/Other.app" };
+  assert.deepEqual(addSetup(home, assigned, "미디어", other)[0][2].pages[0][3], other);
+});
+
+test("existing folders on any page open by path without edits, scoped to one profile", () => {
+  for (const name of Object.keys(expected)) {
+    for (const path of [[[0, 1]], [[1, 8]], [[1, 3], [2, 9]]]) {
+      const pages = [blankPage(), blankPage()];
+      let branch = pages;
+      for (const [p, i] of path) {
+        const folder = newFolder(branch === pages && path.length > 1 ? "도구" : name);
+        folder.pages.push(blankPage(), blankPage());
+        branch[p][i] = folder;
+        branch = folder.pages;
+      }
+      branch[0][0] = "limits";
+      const before = structuredClone(pages);
+      assert.deepEqual(planSetup(pages, {}, name), { existing: path });
+      assert.equal(addSetup(pages, {}, name, app), pages);
+      assert.deepEqual(pages, before);
+      assert.equal(addSetup([blankPage()], {}, name, app)[0][0].name, name);
+    }
+  }
+});
+
+test("preview and insertion use later vacancies before creating a new home page", () => {
+  const pages = [blankPage().fill("limits"), blankPage().fill("summary")];
+  pages[1][7] = "";
+  assert.deepEqual(planSetup(pages, {}, "개발"), { page: 1, slot: 7 });
+  const full = addSetup(pages, {}, "개발");
+  assert.equal(full[1][7].name, "개발");
+  assert.deepEqual(planSetup(full, {}, "주식"), { page: 2, slot: 0 });
+  const next = addSetup(full, {}, "주식");
+  assert.deepEqual(next.slice(0, 2), full);
+  assert.equal(next[2][0].name, "주식");
+});
+
+test("dashboard previews each placement, retains full-home notices and opens duplicates without edits", async t => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  t.after(() => vite.close());
+  const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
+  const { default: Picker } = await vite.ssrLoadModule("/src/features/profiles/app-picker/AppPicker.jsx");
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  const assignments = { "btn:0": "page:3" };
+  let ui;
+  t.after(() => act(() => ui.unmount()));
+  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
+  const click = label => act(() => button(label).props.onClick());
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+
+  for (const [name, defaults] of Object.entries(expected)) {
+    for (const full of [false, true]) {
+      const home = [blankPage().fill("summary"), blankPage().fill("limits")];
+      home[0][0] = ""; // Reserved by an existing assignment.
+      if (!full) home[1][6] = "";
+      const before = structuredClone(home);
+      const changes = [];
+      const render = (pages, quickPages = []) => act(() => {
+        const tree = h(QueryClientProvider, { client }, h(Editor, {
+          key: name + full, pages, assignments, quickPages,
+          onChange: (...args) => changes.push(args),
+        }));
+        if (ui) ui.update(tree);
+        else ui = create(tree);
+      });
+      render(home);
+      click(name);
+      const notice = full ? `Home is full. Saving will create Home page 3 for ${name} in slot 1.`
+                          : `Add ${name} to Home page 2, slot 7.`;
+      assert.ok(statuses().includes(notice));
+      assert.equal(changes.length, 0);
+      if (name === "미디어") {
+        assert.equal(button("+ " + name).props.disabled, true);
+        act(() => ui.root.findAllByType(Picker)[0].props.onPick(app));
+      }
+      click("+ " + name);
+      assert.equal(changes.length, 1);
+      const [[pages, created]] = changes;
+      const wanted = structuredClone(before);
+      if (full) wanted.push(blankPage());
+      wanted.at(-1)[full ? 0 : 6] = { name, pages: [[...defaults, ...Array(9 - defaults.length).fill(""), "up"]] };
+      assert.deepEqual(pages, wanted);
+      assert.deepEqual(home, before);
+      render(pages, created ? [created] : []);
+      if (full) assert.ok(statuses().includes(notice));
+      render(pages);
+      assert.ok(!statuses().includes(notice));
+    }
+
+    const parent = newFolder("Custom");
+    const existing = newFolder(name);
+    existing.pages[0][0] = "limits";
+    parent.pages.push([...Array(9).fill(""), existing]);
+    const pages = [blankPage(), [...Array(9).fill(""), parent]];
+    const before = structuredClone(pages);
+    act(() => ui.update(h(QueryClientProvider, { client }, h(Editor, {
+      key: name, pages, assignments, onChange: () => assert.fail("unexpected draft change"),
+    }))));
+    click(name);
+    assert.match(statuses().join(""), /already exists/);
+    assert.equal(button("+ " + name), undefined);
+    click("Open existing folder");
+    const crumbs = ui.root.findAllByType("span").filter(s => s.children[0] === " / ");
+    assert.deepEqual(crumbs.map(s => s.children[1]), ["Custom", name]);
+    assert.deepEqual(pages, before);
+  }
+});
