@@ -166,6 +166,9 @@ impl App {
                     Some(Action::Profile(id)) if controls::profile_exists(&self.cfg, id) => {
                         vec![Intent::Profile(id.into())]
                     }
+                    Some(Action::ProfileNext) => controls::next_profile(&self.cfg)
+                        .map(|id| vec![Intent::Profile(id.into())])
+                        .unwrap_or_default(),
                     _ => vec![],
                 };
             }

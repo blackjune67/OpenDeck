@@ -1096,3 +1096,43 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
     assert!(detail[&0].border.is_some() && detail[&5].border.is_some());
     assert!(detail[&2].border.is_none());
 }
+
+/// A knob press assigned `action`, in every profile, with `ids` in list order.
+fn knob_press_app(ids: &[&str], active: &str, action: &str) -> App {
+    let items: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"id": id, "home_pages": [vec![""; 10]], "physical": {"knob:0:press": action}}))
+        .collect();
+    App::new(json!({"ui_lang":"en","profiles":{"active":active,"items":items}}))
+}
+
+fn knob_press(app: &mut App) -> Vec<Intent> {
+    app.handle(Event { index: 17, encoder: true, action: 1 }, true)
+}
+
+#[test]
+fn profile_next_switches_in_list_order_and_wraps_to_the_first() {
+    for (active, next) in [("A", "B"), ("B", "C"), ("C", "A"), ("gone", "B")] {
+        let mut app = knob_press_app(&["A", "B", "C"], active, "profile_next");
+        assert!(
+            matches!(knob_press(&mut app).as_slice(), [Intent::Profile(id)] if id == next),
+            "{active} -> {next}"
+        );
+    }
+}
+
+#[test]
+fn profile_next_with_one_profile_does_nothing() {
+    let mut app = knob_press_app(&["A"], "A", "profile_next");
+    assert!(knob_press(&mut app).is_empty());
+}
+
+#[test]
+fn saved_switch_to_one_profile_keys_still_work() {
+    let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:C");
+    assert!(matches!(knob_press(&mut app).as_slice(), [Intent::Profile(id)] if id == "C"));
+    let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:Z");
+    assert!(knob_press(&mut app).is_empty(), "a deleted profile is ignored");
+    assert_eq!(controls::action("profile_next", true), None, "never on a knob turn");
+    assert_eq!(controls::action("profile_next", false), Some(controls::Action::ProfileNext));
+}

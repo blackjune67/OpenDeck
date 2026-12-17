@@ -106,6 +106,17 @@ pub fn profile(cfg: &Value) -> &Value {
         .or_else(|| profiles(cfg).first())
         .unwrap_or(&Value::Null)
 }
+/// The profile after the active one, in list order, wrapping to the first.
+/// `None` with fewer than two profiles: there is nothing to switch to.
+pub fn next_profile(cfg: &Value) -> Option<&str> {
+    let items = profiles(cfg);
+    if items.len() < 2 {
+        return None;
+    }
+    let current = &profile(cfg)["id"];
+    let at = items.iter().position(|p| &p["id"] == current).unwrap_or(0);
+    items[(at + 1) % items.len()]["id"].as_str()
+}
 pub fn profile_exists(cfg: &Value, id: &str) -> bool {
     profiles(cfg).iter().any(|p| p["id"] == id)
 }
@@ -138,6 +149,8 @@ pub enum Action<'a> {
     Home,
     Refresh,
     Profile(&'a str),
+    /// The next profile in list order (`profile_next`). Presses only, never knob turns.
+    ProfileNext,
 }
 pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
     let result = match a {
@@ -156,6 +169,7 @@ pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
         "page_next" => Action::Next(1),
         "page_prev" => Action::Next(-1),
         "refresh" => Action::Refresh,
+        "profile_next" => Action::ProfileNext,
         _ => match a.split_once(':')? {
             ("page", n) => Action::Page(n.parse().ok()?),
             ("profile", id) => Action::Profile(id),
@@ -190,6 +204,8 @@ pub const ACTIONS: &[ActionSpec] = &[
         true,
         false,
     ),
+    ("profile_next", "Switch profile", false, false),
+    // Kept for keys saved before `profile_next`: they still switch to one profile.
     ("profile", "Switch to profile", false, true),
     ("volume_up", "Volume up", true, false),
     ("volume_down", "Volume down", true, false),

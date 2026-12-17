@@ -284,7 +284,7 @@ export const MESSAGES = {
   "partTitle.right": "오른쪽 회전",
   "partTitle.press": "누르기",
 
-  "action.profileOption": "{name} 프로필로 전환",
+  "action.profileLegacy": "{name} 프로필로 전환(이전 방식)",
   "action.profileChip": "프로필 {name}",
   "action.withArg": "{label} {arg}",
   "model.notDetected": "모델을 감지하지 못해 기본값 {model} 사용",
@@ -337,7 +337,8 @@ export const ACTIONS = {
   refresh: "지금 새로고침",
   device_brightness_up: "기기 밝기 올리기",
   device_brightness_down: "기기 밝기 내리기",
-  profile: "프로필 전환",
+  profile_next: "프로필 전환",
+  profile: "프로필로 전환",
   volume_up: "음량 올리기",
   volume_down: "음량 내리기",
   brightness_up: "화면 밝기 올리기",

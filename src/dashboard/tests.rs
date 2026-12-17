@@ -65,8 +65,8 @@ fn http_assignments_drive_input_and_current_icons() {
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 25);
     let actions = state["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), 17);
-    for id in ["page_prev", "page_next", "up", "home"] {
+    assert_eq!(actions.len(), 18);
+    for id in ["page_prev", "page_next", "up", "home", "profile_next"] {
         assert!(actions
             .iter()
             .any(|a| a["id"] == id && a["directional"] == false));
@@ -121,7 +121,7 @@ fn http_assignments_drive_input_and_current_icons() {
         "/api/deck/assignments",
         json!({
             "assignments": {"phys:0":"none","btn:9":"profile:Z","btn:10":null,"btn:11":"missing"},
-            "global_assignments": {"btn:0":"none","knob:0:left":"page_next"}
+            "global_assignments": {"btn:0":"none","knob:0:left":"page_next","knob:1:right":"profile_next"}
         }),
         422,
     );
@@ -130,7 +130,8 @@ fn http_assignments_drive_input_and_current_icons() {
         json!({
             "phys:0":"not a display button slot","btn:9":"unknown profile: Z","btn:10":"action must be a non-empty string",
             "btn:11":"unknown action: missing","btn:0":"not a physical button / knob slot",
-            "knob:0:left":"page_next is not a directional action (knob rotation accepts only directional actions)"
+            "knob:0:left":"page_next is not a directional action (knob rotation accepts only directional actions)",
+            "knob:1:right":"profile_next is not a directional action (knob rotation accepts only directional actions)"
         })
     );
     assert_eq!(
