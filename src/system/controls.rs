@@ -152,6 +152,9 @@ pub enum Action<'a> {
     /// The next profile in list order (`profile_next`). Presses only, never knob turns.
     ProfileNext,
 }
+/// macOS system key codes (NX_KEYTYPE_*) sent through `Job::Media`.
+pub const MUTE_KEY: u32 = 7;
+
 pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
     let result = match a {
         "none" => Action::None,
@@ -162,6 +165,8 @@ pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
         "media_play_pause" => Action::System(Job::Media(16)),
         "media_next" => Action::System(Job::Media(17)),
         "media_previous" => Action::System(Job::Media(18)),
+        // NX_KEYTYPE_MUTE: toggles the system output mute.
+        "media_mute" => Action::System(Job::Media(MUTE_KEY)),
         "device_brightness_up" => Action::Deck(1),
         "device_brightness_down" => Action::Deck(-1),
         "up" => Action::Up,
@@ -214,6 +219,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     ("media_play_pause", "Play / pause", false, false),
     ("media_previous", "Previous track", true, false),
     ("media_next", "Next track", true, false),
+    ("media_mute", "Mute", false, false),
 ];
 
 pub fn action_spec(action: &str) -> Option<&'static ActionSpec> {
@@ -244,6 +250,7 @@ pub fn media_label(id: &str, en: bool) -> Option<&'static str> {
         "media_previous" => "이전 곡",
         "media_play_pause" => "재생/일시정지",
         "media_next" => "다음 곡",
+        "media_mute" => "소리 끄기",
         _ => return None,
     };
     Some(if en { action_spec(id)?.1 } else { ko })
@@ -257,7 +264,8 @@ pub fn action_tile(cfg: &Value, a: &str) -> Tile {
         ("volume", "VOLUME"),
         ("profile", "PROFILE"),
         ("refresh", "REFRESH"),
-        ("media", "MEDIA"),
+        // Media keys read as their name alone, like the home media shortcuts.
+        ("media", ""),
         ("page", "PAGE"),
     ]
     .into_iter()
@@ -588,6 +596,16 @@ fn media_remote(key: u32) -> Option<bool> {
         Some(send(command, std::ptr::null()))
     }
 }
+fn toggle_mute() {
+    let _ = run(
+        Command::new("osascript").args([
+            "-e",
+            "set volume output muted not (output muted of (get volume settings))",
+        ]),
+        "",
+        5,
+    );
+}
 fn script_key(k: u32) {
     let script = format!(
         r#"ObjC.import('AppKit');
@@ -663,7 +681,8 @@ impl Mac {
                     trusted,
                     native_key,
                     |k| media_remote(k).unwrap_or(false),
-                    script_key,
+                    // Mute has no Now Playing command; AppleScript toggles it without accessibility.
+                    |k| if k == MUTE_KEY { toggle_mute() } else { script_key(k) },
                 );
                 return;
             }
@@ -818,6 +837,17 @@ mod tests {
             Some(Action::System(Job::Media(18)))
         );
         assert!(action("media_play_pause", true).is_none());
+        // Mute is a press: buttons, knob presses and keys, never a knob turn.
+        assert_eq!(
+            action("media_mute", false),
+            Some(Action::System(Job::Media(MUTE_KEY)))
+        );
+        assert!(action("media_mute", true).is_none());
+        assert_eq!(action_spec("media_mute").map(|s| s.1), Some("Mute"));
+        assert_eq!(media_label("media_mute", false), Some("소리 끄기"));
+        assert_eq!(media_label("media_mute", true), Some("Mute"));
+        let tile = action_tile(&json!({}), "media_mute");
+        assert_eq!((tile.header.as_str(), tile.title.as_str()), ("", "Mute"));
         assert!(action("does_not_exist", false).is_none());
     }
 

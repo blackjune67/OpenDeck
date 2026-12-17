@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addSetup, blankPage, newFolder, planSetup, presets } from "../src/domain/quickSetup.js";
+import { addSetup, blankPage, featureSetups, newFolder, planSetup, presets } from "../src/domain/quickSetup.js";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,9 +9,7 @@ import { createServer } from "vite";
 const app = { type: "app", name: "Chosen", path: "/Applications/Chosen.app", icon: "picked" };
 const expected = {
   개발: ["summary", "machines"],
-  미디어: ["media_previous", "media_play_pause", "media_next", app],
-  모니터링: ["machines"],
-  주식: ["stocks"],
+  미디어: ["media_previous", "media_play_pause", "media_next", "media_mute", app],
 };
 
 test("quick setup adds only the named folder and its exact editable defaults", () => {
@@ -29,7 +27,7 @@ test("quick setup adds only the named folder and its exact editable defaults", (
   assert.equal(addSetup(home, assigned, "미디어"), home);
   assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0].slice(0,4), ["summary", "machines", app, ""]);
   const other = { ...app, path: "/Applications/Other.app" };
-  assert.deepEqual(addSetup(home, assigned, "미디어", other)[0][2].pages[0][3], other);
+  assert.deepEqual(addSetup(home, assigned, "미디어", other)[0][2].pages[0][4], other);
 });
 
 test("existing folders on any page open by path without edits, scoped to one profile", () => {
@@ -59,10 +57,10 @@ test("preview and insertion use later vacancies before creating a new home page"
   assert.deepEqual(planSetup(pages, {}, "개발"), { page: 1, slot: 7 });
   const full = addSetup(pages, {}, "개발");
   assert.equal(full[1][7].name, "개발");
-  assert.deepEqual(planSetup(full, {}, "주식"), { page: 2, slot: 0 });
-  const next = addSetup(full, {}, "주식");
+  assert.deepEqual(planSetup(full, {}, "stocks"), { page: 2, slot: 0 });
+  const next = addSetup(full, {}, "stocks");
   assert.deepEqual(next.slice(0, 2), full);
-  assert.equal(next[2][0].name, "주식");
+  assert.deepEqual(next[2], ["stocks", ...Array(9).fill("")]);
 });
 
 test("dashboard previews each placement, retains full-home notices and opens duplicates without edits", async t => {
@@ -134,4 +132,54 @@ test("dashboard previews each placement, retains full-home notices and opens dup
     assert.deepEqual(crumbs.map(s => s.children[1]), ["Custom", name]);
     assert.deepEqual(pages, before);
   }
+});
+
+test("summary, stocks and machines go straight into an empty home slot as one key, not a folder", () => {
+  assert.deepEqual(featureSetups, ["summary", "stocks", "machines"]);
+  const home = [["limits", "", ...Array(8).fill("")]];
+  for (const id of featureSetups) {
+    assert.deepEqual(planSetup(home, { "btn:1": "home" }, id), { page: 0, slot: 2 }, "skips the slot a profile key covers");
+    assert.deepEqual(addSetup(home, { "btn:1": "home" }, id)[0].slice(0, 3), ["limits", "", id]);
+    const there = [["", "", "", id, ...Array(6).fill("")], blankPage()];
+    assert.deepEqual(planSetup(there, {}, id), { existing: [], at: [0, 3] });
+    assert.equal(addSetup(there, {}, id), there, "already on home: nothing added");
+    const inFolder = newFolder("개발");
+    inFolder.pages[0][0] = id;
+    assert.deepEqual(planSetup([[inFolder, ...Array(9).fill("")]], {}, id), { page: 0, slot: 1 }, "a copy inside a folder is not on home");
+  }
+  assert.ok(!("모니터링" in presets), "Machines replaces the old 모니터링 folder preset");
+});
+
+test("the chips come in two groups and a feature key is placed, or its home page opened", async t => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  t.after(() => vite.close());
+  const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  const changes = [];
+  let ui;
+  const render = pages => act(() => {
+    const tree = h(QueryClientProvider, { client }, h(Editor, { pages, assignments: {}, onChange: (...a) => changes.push(a) }));
+    if (ui) ui.update(tree); else ui = create(tree);
+  });
+  t.after(() => act(() => ui.unmount()));
+  const home = [blankPage().fill("limits"), blankPage().fill("limits")];
+  home[1][6] = "";
+  render(home);
+  const groups = ui.root.findAll(n => n.props.className === "quick-group");
+  assert.deepEqual(groups.map(g => g.findAllByType("button").map(b => b.children.join(""))),
+    [["Summary", "Stocks", "Machines"], ["개발", "미디어"]]);
+  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+  act(() => button("Stocks").props.onClick());
+  assert.ok(statuses().includes("Add the Stocks key to Home page 2, slot 7."));
+  assert.equal(ui.root.findAll(n => n.props.className === "setup-preview").length, 0, "no folder contents preview");
+  act(() => button("+ Stocks").props.onClick());
+  const [[pages]] = changes;
+  assert.equal(pages[1][6], "stocks");
+  render(pages);
+  act(() => button("Stocks").props.onClick());
+  assert.ok(statuses().includes("The Stocks key is already on Home page 2, slot 7."));
+  assert.equal(button("+ Stocks"), undefined);
+  act(() => button("Open that page").props.onClick());
+  assert.equal(ui.root.findAll(n => n.props["aria-current"] === "page")[0].children.join(""), "2");
 });

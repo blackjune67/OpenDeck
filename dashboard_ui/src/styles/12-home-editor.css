@@ -65,7 +65,20 @@
 .quick-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* 기능 키 묶음과 폴더 묶음 사이에 세로 구분선 */
+.quick-group {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.quick-group + .quick-group {
+  padding-left: 16px;
+  border-left: 1px solid var(--hair-strong);
 }
 
 .chip-btn {
