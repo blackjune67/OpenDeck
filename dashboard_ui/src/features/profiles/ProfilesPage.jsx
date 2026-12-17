@@ -46,7 +46,7 @@ export default function ProfilesPage() {
 
   // D200X(extra_inputs === true)일 때만 버튼·노브를 말한다. 모델을 아직 모르면 키만.
   const extraInputs = deck?.model?.extra_inputs === true;
-  const head = <PageHead title={t("profiles.title")} subtitle={t.inputs("profiles.subtitle", extraInputs)} />;
+  const head = <PageHead title={t("profiles.title")} />;
   if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck || !serverProfile) return <>{head}<Skeleton /></>;
   const refresh = (state) => qc.setQueryData(DECK_KEY, state);
@@ -138,7 +138,7 @@ export default function ProfilesPage() {
 
   return (
     <>
-      <PageHead title={t("profiles.title")} subtitle={t.inputs("profiles.subtitle", extraInputs)}>
+      <PageHead title={t("profiles.title")}>
         <div className="page-meta">
           <span className="chip"><Icon name="cpu" />{deck.model.model}<span className="muted">{t.option("model_source", deck.model.source)}</span></span>
           {live && screen?.page_name && <span className="chip"><Icon name="hash" />{t("deck.pageChip", { name: screen.page_name })}</span>}
@@ -201,7 +201,8 @@ export default function ProfilesPage() {
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
           {blocked && <span role="alert" className="error-text">{t.inputs("home.noExit", extraInputs, blocked)}</span>}
-          {dirty ? <><span className="dirty-dot" aria-hidden="true" />{t("profiles.dirty")}</> : <span className="muted">{t.inputs("profiles.subtitle", extraInputs)}</span>}
+          {/* 바뀐 것이 없으면 막대 자체가 숨겨져 있으므로 안내 문구를 두지 않는다. */}
+          {dirty && <><span className="dirty-dot" aria-hidden="true" />{t("profiles.dirty")}</>}
           {Object.keys(errors).length > 0 && (
             <span className="errors" role="alert">
               {Object.entries(errors).map(([k, v]) => <span key={k} className="error-text"><Icon name="alert" />{k === "_" ? t.error(v) : `${slotName(k, t)}: ${t.error(v)}`}</span>)}
