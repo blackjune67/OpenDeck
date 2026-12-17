@@ -227,7 +227,7 @@ export default function FolderEditor({ pages, assignments, extraInputs, assignme
                   onClick={() => select(i)}>
                   <span className="key-num">{i + 1}</span>
                   <SlotFace item={item} t={t} missing={missing.includes(item?.path)}
-                            reservedLabel={locked ? assignmentLabel?.(i) || t("profiles.none") : undefined} />
+                            reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />
                 </button>;
               })}
             </div>
@@ -242,7 +242,7 @@ export default function FolderEditor({ pages, assignments, extraInputs, assignme
           </div>
           {error && <p role="alert" className="error-text home-error"><Icon name="alert" />{error}</p>}
           {reserved(slot) ? <div className="page-default">
-            <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("profiles.none") })}</p>
+            <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("action.keyOff") })}</p>
             {hiddenText(key, t) && <p className="hidden-under"><Icon name="alert" />{hiddenText(key, t)}</p>}
             {folder(key) && <button type="button" className="btn btn-sm folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
               <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />

@@ -522,6 +522,41 @@
   color: var(--text-2);
 }
 
+/* 저장 전 확인: 바뀌거나 사라지는 기능 목록 */
+.change-list {
+  display: grid;
+  gap: 6px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0 0 0 18px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* 프로필 키가 홈 칸을 가릴 때의 경고 (홈 탭의 '가려져 있어요' 안내와 같은 말투) */
+.cover-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--warn-soft, rgba(234, 179, 8, 0.12));
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cover-warning .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--warn);
+}
+
 .page-default {
   display: flex;
   flex-direction: column;

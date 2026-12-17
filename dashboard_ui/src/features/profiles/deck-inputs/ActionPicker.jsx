@@ -17,7 +17,10 @@ export function ActionPicker({ slot, value, deck, onChange, disabled }) {
         options.push({ id: value, label: t("action.profileLegacy", { name }) });
       }
     } else if (a.id === NONE && slot.startsWith("btn:")) {
-      options.push({ id: "", label: t("profiles.pageDefault") }, { id: a.id, label: t.action(a.id, a.label) });
+      // 키의 none 은 "아래 홈 칸 대신 아무것도 하지 않음"이다. 비우기(페이지 기본 동작)와 헷갈리지 않게 이름을 따로 둔다.
+      options.push({ id: "", label: t("profiles.pageDefault") }, { id: a.id, label: t("action.keyOff") });
+    } else if (a.id === NONE) {
+      options.push({ id: a.id, label: t("profiles.none") }); // 물리 버튼·노브: 지정 안 함
     } else options.push({ id: a.prefix ? a.id + ":" : a.id, label: t.action(a.id, a.label) });
   }
   const current = base === "profile" ? value : specs.find((a) => a.id === base)?.prefix ? base + ":" : base;
