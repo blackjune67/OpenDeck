@@ -16,7 +16,7 @@ const actions = ["none", "page", "up", "home", "page_next", "page_prev", "volume
 }));
 const profile = (id, extra = {}) => ({
   id, name: `P${id}`, assignments: { "btn:1": "page:2" }, physical: { "phys:0": "volume_up" },
-  home_pages: [row("summary", "limits", "media_next", "machines", "stocks", "up", folder)], ...extra,
+  home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", folder)], ...extra,
 });
 const deckState = (items = [profile("A"), profile("B")]) => ({
   actions, revision: 1, slots: [], global_assignments: {}, live: null,
@@ -75,6 +75,9 @@ test("both tabs edit one draft and the PUT body carries only what changed", asyn
   // Home tab: change slot 3's function in the same draft.
   await s.click(s.homeKeys()[2]);
   const fn = s.cls("home-inspector")[0].findAll((n) => n.type === "select")[0];
+  // Slot 3 holds the retired Agents shortcut: it is shown as retired so it can be replaced.
+  assert.equal(fn.props.value, "agents");
+  assert.ok(fn.findAll((n) => n.type === "option" && n.props.value === "agents").some((o) => [o.props.children].flat().join("") === "Agents (retired)"));
   await s.change(fn, "home");
   s.answers.push({ body: deckState() });
   await s.click(s.saveButton());
@@ -148,5 +151,6 @@ test("dragging one deck key onto another swaps actions and, on home, the shortcu
   await s.click(s.saveButton());
   const put = s.requests.find((r) => r.method === "PUT");
   assert.deepEqual(put.body.assignments, { "btn:3": "page:2" });
-  assert.deepEqual(put.body.home_pages[0].slice(0, 4), ["summary", "machines", "media_next", "limits"]);
+  // The retired Agents slot stays in the saved layout until it is cleared.
+  assert.deepEqual(put.body.home_pages[0].slice(0, 4), ["summary", "machines", "agents", "limits"]);
 });

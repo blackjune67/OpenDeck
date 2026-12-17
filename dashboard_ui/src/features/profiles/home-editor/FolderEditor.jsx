@@ -244,6 +244,7 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
                       {key?.type === "app" && <option value="app">{key.name}</option>}
                       <option value="">{t("home.emptyOption")}</option>
                       {key === "limits" && <option value="limits">{t("home.limits")}</option>}
+                      {key === "agents" && <option value="agents">{t("home.agents")}</option>}
                       {[...features, "page_prev", "page_next", "up", "home"].map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
                     </select>
                   </span>
