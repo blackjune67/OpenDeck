@@ -208,6 +208,9 @@ export default function FolderEditor({ pages, assignments, extraInputs, assignme
                 }}><Icon name="plus" /></button>
             </div>
           </div>
+          {/* D200 has no hardware Up: tell how the unassigned wide key leaves a folder. D200X has buttons and knobs. */}
+          {path.length > 0 && !extraInputs && !assignments?.["btn:13"] &&
+            <p className="home-wide-hint"><Icon name="arrowUp" />{t("home.wideHoldUp")}</p>}
           <div className="home-screen">
             <div className="folder-slots">
               {keys.map((item, i) => {

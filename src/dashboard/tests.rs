@@ -676,6 +676,25 @@ mod navigation_tests {
     }
 
     #[test]
+    fn an_unassigned_wide_key_is_the_exit_its_long_press_provides() {
+        let app = json!({"type":"app","name":"Example","path":"/Applications/Example.app"});
+        let mut folder = json!({"name":"Dev","pages":[vec![""; 10], vec![""; 10]]});
+        folder["pages"][0][9] = json!("up");
+        folder["pages"][0][8] = json!("page_next");
+        let mut profile = json!({"home_pages":[[folder]],"assignments":{"btn:10":app,"btn:11":app,"btn:12":app}});
+        for extra in [false, true] {
+            assert!(domain::navigation::validate_navigation(&profile, extra).is_ok());
+        }
+        for covered in [json!("none"), json!("volume_up"), app.clone()] {
+            profile["assignments"]["btn:13"] = covered;
+            let err = domain::navigation::validate_navigation(&profile, false).unwrap_err();
+            assert!(format!("{err:?}").contains("Dev page 2"), "{err:?}");
+        }
+        profile["assignments"]["btn:13"] = json!("up");
+        assert!(domain::navigation::validate_navigation(&profile, false).is_ok());
+    }
+
+    #[test]
     fn navigation_validates_combined_draft_and_all_nested_page_paths() {
         let blank = json!(vec![""; 10]);
         let mut pages = json!([blank]);
@@ -690,7 +709,7 @@ mod navigation_tests {
         let mut cfg = json!({});
         domain::profile::normalize(&mut cfg, &RULES);
         let mut draft = json!({"home_pages":pages,"assignments":{
-            "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:1":"home"
+            "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:13":"none","btn:1":"home"
         }});
         let original = cfg.clone();
         let err = assignments(&mut cfg, &draft, false).unwrap_err();

@@ -326,3 +326,25 @@ test("trashing a home folder says its contents go to the trash too", async (t) =
   await act(async () => { await s.saveButton().props.onClick(); });
   assert.match(text(s.dialog()), /‘Work’ folder → trash\. Its 0 subfolders and 2 buttons go to the trash/);
 });
+
+test("covering the wide key warns when its long press was a folder page's only exit", async (t) => {
+  const s = await setup(t);
+  const app = { type: "app", name: "Example", path: "/Applications/Example.app" };
+  const trapped = { name: "Dev", pages: [row("up"), row()] };
+  trapped.pages[0][8] = "page_next";
+  const items = [profile("A", { assignments: { "btn:10": app, "btn:11": app, "btn:12": app }, home_pages: [row(...Array(7).fill(""), trapped)] }), profile("B")];
+  await s.serverUpdate(deckState(items));
+  await s.click(s.cls("view-tab")[1]);
+  await s.click(s.deckKeys()[13]);
+  assert.equal(s.cls("cover-warning").length, 0);
+  await s.change(s.select("btn:13"), "volume_up");
+  assert.match(text(s.one("cover-warning")), /turns off holding it to go up, so ‘Dev’ page 2 has no way out/);
+  assert.equal(s.saveButton().props.disabled, true, "the save stays blocked as before");
+  await s.change(s.select("btn:13"), "");
+  assert.equal(s.cls("cover-warning").length, 0);
+  await s.click(s.deckKeys()[10]);
+  await s.change(s.select("btn:10"), "page_prev");
+  await s.click(s.deckKeys()[13]);
+  await s.change(s.select("btn:13"), "volume_up");
+  assert.equal(s.cls("cover-warning").length, 0, "page 2 can page back to Up: no warning");
+});
