@@ -282,7 +282,7 @@ export const MESSAGES = {
   "partTitle.right": "Turn right",
   "partTitle.press": "Press",
 
-  "action.profileOption": "Switch to profile {name}",
+  "action.profileLegacy": "Switch to profile {name} (old style)",
   "action.profileChip": "Profile {name}",
   "action.withArg": "{label} {arg}",
   "model.notDetected": "Model not detected, assumed {model}",

@@ -8,11 +8,14 @@ export function ActionPicker({ slot, value, deck, onChange, disabled }) {
   const rotation = slot.endsWith(":left") || slot.endsWith(":right");
   const [base, arg] = split(value?.type === "app" ? "app" : value);
   const specs = deck.actions.filter((a) => !rotation || a.directional);
-  const profileOptions = deck.profiles.items.map((p) => ({ id: `profile:${p.id}`, label: t("action.profileOption", { name: p.name }) }));
   const options = value?.type === "app" ? [{ id: "app", label: value.name }] : [];
   for (const a of specs) {
     if (a.id === "profile") {
-      if (!rotation) options.push(...profileOptions);
+      // 프로필 하나로 바로 가는 예전 지정(profile:ID)은 새로 고를 수 없다. 이미 지정된 칸에서만 그 값을 보여 준다.
+      if (base === "profile") {
+        const name = deck.profiles.items.find((p) => p.id === arg)?.name ?? arg;
+        options.push({ id: value, label: t("action.profileLegacy", { name }) });
+      }
     } else if (a.id === NONE && slot.startsWith("btn:")) {
       options.push({ id: "", label: t("profiles.pageDefault") }, { id: a.id, label: t.action(a.id, a.label) });
     } else options.push({ id: a.prefix ? a.id + ":" : a.id, label: t.action(a.id, a.label) });
