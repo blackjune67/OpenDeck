@@ -19,33 +19,34 @@ function useStatus() {
   });
 }
 
-// D200X 의 물리 노브 3개와 버튼 2개. 각 컨트롤 아래에 지금 활성 프로필에서 맡은 기능을 적는다.
+// D200X 의 물리 버튼 2개와 노브 3개를 실제 기기처럼 한 줄로(버튼 1, 2, 노브 1, 2, 3) 그린다.
+// 각 컨트롤 아래에 지금 활성 프로필에서 맡은 기능을 적는다. 좁으면 줄을 바꾼다.
 function DeckControls({ deck, physical }) {
   const t = useT();
   const name = (slot) => actionName(physical[slot], deck, t);
   return (
     <div className="preview-controls">
-      <ul className="preview-knobs" aria-label={t("profiles.knobs")}>
-        {[0, 1, 2].map((k) => {
-          const turn = rotationName(k, physical, deck, t);
-          const press = name(`knob:${k}:press`);
-          return (
-            <li key={k} className="preview-knob">
-              <span className="preview-dial" aria-hidden="true" />
-              <span className="preview-control-name">{t("slot.knob", { n: k + 1 })}{turn && ` · ${turn}`}</span>
-              {press && <span className="preview-control-sub">{t("part.press")} · {press}</span>}
-            </li>
-          );
-        })}
-      </ul>
       <ul className="preview-buttons" aria-label={t("profiles.buttons")}>
         {[0, 1].map((i) => {
           const slot = `phys:${i}`;
           const fn = name(slot);
           return (
-            <li key={slot} className="preview-button">
-              <span className="preview-pbtn" aria-hidden="true" />
+            <li key={slot} className="preview-control">
+              <span className="preview-face" aria-hidden="true"><span className="preview-pbtn" /></span>
               <span className="preview-control-name">{slotName(slot, t)}{fn && ` · ${fn}`}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <ul className="preview-knobs" aria-label={t("profiles.knobs")}>
+        {[0, 1, 2].map((k) => {
+          const turn = rotationName(k, physical, deck, t);
+          const press = name(`knob:${k}:press`);
+          return (
+            <li key={k} className="preview-control">
+              <span className="preview-face" aria-hidden="true"><span className="preview-dial" /></span>
+              <span className="preview-control-name">{t("slot.knob", { n: k + 1 })}{turn && ` · ${turn}`}</span>
+              {press && <span className="preview-control-sub">{t("part.press")} · {press}</span>}
             </li>
           );
         })}

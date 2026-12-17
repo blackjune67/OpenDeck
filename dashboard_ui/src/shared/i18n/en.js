@@ -178,8 +178,6 @@ export const MESSAGES = {
   "settings.sections": "Sections",
   "settings.on": "On",
   "settings.off": "Off",
-  "profiles.subtitle": "Choose what each key, button and knob does",
-  "profiles.subtitle.d200": "Choose what each key does",
   "profiles.renameAction": "Rename {name}",
   "profiles.renameHint": "Enter to save, Esc to cancel",
   "profiles.renamed": "Renamed to “{name}”",

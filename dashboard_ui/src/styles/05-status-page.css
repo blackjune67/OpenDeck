@@ -172,11 +172,13 @@
 }
 
 /* D200X physical controls under the keys (inside the always-dark deck) */
+/* 버튼 2개와 노브 3개가 한 줄. 두 묶음 사이만 조금 더 띄우고, 좁으면 묶음째 또는 안에서 줄바꿈한다. */
 .preview-controls {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 18px 40px;
   margin-top: 24px;
 }
 
@@ -185,28 +187,27 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  gap: 16px 24px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.preview-knobs {
-  gap: 16px 48px;
-}
-
-.preview-buttons {
-  gap: 12px 40px;
-}
-
-.preview-knob,
-.preview-button {
+.preview-control {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  width: 112px;
   min-width: 0;
-  max-width: 160px;
   text-align: center;
+}
+
+/* 모양 자리 높이를 노브에 맞춰, 작은 버튼도 이름 줄이 노브와 같은 높이에서 시작하게 한다. */
+.preview-face {
+  display: grid;
+  place-items: center;
+  height: 52px;
 }
 
 .preview-dial {
@@ -230,12 +231,13 @@
   background: var(--text-2);
 }
 
+/* 물리 버튼: 노브보다 작고 납작한 원형. 눈금 없이 가장자리만 살짝 솟은 느낌. */
 .preview-pbtn {
-  width: 48px;
-  height: 18px;
-  border-radius: var(--r-pill);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #232528, #16171a);
+  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 0 rgba(0, 0, 0, 0.5);
 }
 
 .preview-control-name {

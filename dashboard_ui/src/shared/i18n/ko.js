@@ -178,8 +178,6 @@ export const MESSAGES = {
   "settings.sections": "섹션",
   "settings.on": "켬",
   "settings.off": "끔",
-  "profiles.subtitle": "키·버튼·노브가 할 일을 정해요",
-  "profiles.subtitle.d200": "키가 할 일을 정해요",
   "profiles.renameAction": "{name} 이름 바꾸기",
   "profiles.renameHint": "Enter 저장 · Esc 취소",
   "profiles.renamed": "이름을 “{name}”(으)로 바꿨어요",
