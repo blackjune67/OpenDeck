@@ -3,3 +3,6 @@ __pycache__/
 config.json
 .DS_Store
 dashboard_ui/node_modules/
+
+# Local planning notes and work logs
+/docs/
