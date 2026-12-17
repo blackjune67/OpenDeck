@@ -65,3 +65,40 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   assert.equal(draft[0][0].pages[0][0], "machines");
   assert.equal(draft[0][0].pages[1][2], "summary");
 });
+
+// A profile key over a home folder (a key assigned on the Keys tab while the deck showed that
+// folder) must not make the folder look gone: the slot says what it hides and can still open it.
+test("a profile key over a home folder says what it hides and the folder still opens", async t => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  t.after(() => vite.close());
+  const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  const dev = newFolder("Dev");
+  dev.pages[0][0] = { type: "app", name: "Ghostty", path: "/Applications/Ghostty.app" };
+  const app = { type: "app", name: "Notes", path: "/System/Applications/Notes.app" };
+  const pages = [[dev, app, "summary", "", ...Array(6).fill("")]];
+  const assignments = { "btn:0": { type: "app", name: "Radio", path: "/Applications/Radio.app" }, "btn:1": "none", "btn:2": "volume_up", "btn:3": "none" };
+  let draft, ui;
+  act(() => {
+    ui = create(h(QueryClientProvider, { client }, h(Editor, {
+      pages, assignments, assignmentLabel: i => ({ 0: "Radio", 1: "None", 2: "Volume up", 3: "None" })[i],
+      onChange: next => { draft = next; },
+    })));
+  });
+  t.after(() => act(() => ui.unmount()));
+  const text = n => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
+  const slots = () => ui.root.findAllByType("button").filter(b => b.props.onDragStart);
+  const hidden = () => slots().map(b => b.findAll(n => n.props?.className === "home-key-hidden").map(text).join(""));
+  assert.deepEqual(hidden().slice(0, 4), ["Dev", "Notes", "Summary", ""], "each covered slot names what is under it; an empty one names nothing");
+  const inspector = () => text(ui.root.findByProps({ className: "home-inspector" }));
+  assert.match(inspector(), /The ‘Dev’ folder is hidden under this key/);
+  const open = ui.root.findAllByType("button").find(b => b.props.className?.split(" ").includes("folder-open"));
+  assert.ok(open, "the covered folder can still be opened");
+  act(() => open.props.onClick());
+  assert.equal(text(slots()[0]).includes("Ghostty"), true, "the folder shows its saved apps");
+  assert.equal(draft, undefined, "looking inside changes nothing");
+  act(() => ui.root.findAllByType("button").find(b => b.props.className?.includes("transfer-up")).props.onClick());
+  act(() => slots()[1].props.onClick());
+  assert.match(inspector(), /The ‘Notes’ app is hidden under this key/);
+  assert.ok(!ui.root.findAllByType("button").some(b => b.props.className?.split(" ").includes("folder-open")), "only folders get an open button");
+});

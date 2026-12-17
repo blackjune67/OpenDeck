@@ -24,13 +24,28 @@ function FolderIcon({ item }) {
   </span>;
 }
 
+// What a profile key hides on this home slot, as a sentence, or null when the slot is empty.
+// The hidden folder or app stays saved; it shows again once the profile key is cleared.
+function hiddenText(item, t) {
+  if (!item) return null;
+  if (folder(item)) return t("home.hiddenFolder", { name: item.name });
+  if (item.type === "app") return t("home.hiddenApp", { name: item.name });
+  return t("home.hiddenItem", { name: t("home." + item) });
+}
+
 // One home-screen key as the device would show it: picture or symbol on top, name below.
 function SlotFace({ item, reservedLabel, missing, t }) {
-  if (reservedLabel !== undefined) return <>
-    <span className="home-key-face"><Icon name="lock" /></span>
-    <span className="home-key-label">{reservedLabel}</span>
-    <span className="home-key-flag">{t("home.reservedShort")}</span>
-  </>;
+  if (reservedLabel !== undefined) {
+    const hidden = hiddenText(item, t);
+    return <>
+      <span className="home-key-face"><Icon name="lock" /></span>
+      <span className="home-key-label">{reservedLabel}</span>
+      <span className="home-key-flag">{t("home.reservedShort")}</span>
+      {hidden && <span className="home-key-hidden" title={hidden}>
+        <Icon name={folder(item) ? "folder" : "image"} />{folder(item) || item.type === "app" ? item.name : t("home." + item)}
+      </span>}
+    </>;
+  }
   if (item?.type === "app") return <>
     <span className="home-key-face">
       {item.icon ? <img draggable={false} width="36" height="36" alt="" src={"data:image/png;base64," + item.icon} />
@@ -228,6 +243,10 @@ export default function FolderEditor({ pages, assignments, extraInputs, assignme
           {error && <p role="alert" className="error-text home-error"><Icon name="alert" />{error}</p>}
           {reserved(slot) ? <div className="page-default">
             <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("profiles.none") })}</p>
+            {hiddenText(key, t) && <p className="hidden-under"><Icon name="alert" />{hiddenText(key, t)}</p>}
+            {folder(key) && <button type="button" className="btn btn-sm folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
+              <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
+            </button>}
             <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
             {onEditKey && <button type="button" className="btn btn-sm" onClick={() => onEditKey(slot)}>
               <Icon name="keyboard" />{t("home.editKey")}<Icon name="arrowRight" />
