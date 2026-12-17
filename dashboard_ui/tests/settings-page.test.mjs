@@ -68,6 +68,88 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("general").props["aria-selected"], true);
 });
 
+test("Claude usage is searchable, requires confirmation and never saves a settings draft", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("aquarium_fish"), 18);
+  s.answers.push({ body: { state: "off" } });
+  await s.change(s.all((p) => p.type === "search")[0], "클로드");
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  await settle();
+  await s.click(s.button("Connect"));
+  await s.click(s.button("Cancel"));
+  assert.equal(s.requests.length, 1);
+  const confirm = async (label, body) => {
+    s.answers.push({ body });
+    await s.click(s.button(label));
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await settle();
+  };
+  await confirm("Connect", { state: "linked", checked: 1000, five: 0, week: 25 });
+  assert.match(s.text(s.ui.root), /5h remaining100%Weekly remaining75%/);
+  await confirm("Disconnect", { state: "off" });
+  assert.deepEqual(s.requests.slice(1), ["connect", "disconnect"].map((action) => ({
+    method: "PUT", url: "api/claude", body: { action },
+  })));
+  assert.ok(s.dirty());
+});
+
+test("one usage card has identical fields and buttons, and only commits the confirmed connection", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  await s.change(s.control("aquarium_fish"), 18);
+  s.answers.push({ body: { state: "linked", checked: 1000, five: 0, week: 25 } },
+    { body: { state: "live", checked: 1000, five: 25, week: 100 } });
+  await s.click(s.tab("integrations"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  const cards = s.all((p) => p["aria-label"] === "Usage");
+  assert.equal(cards.length, 1);
+  const rows = cards[0].findAllByProps({ className: "usage-row" });
+  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex"]);
+  for (const r of rows) {
+    assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
+    assert.equal(s.text(r.findByType("button")), "Disconnect");
+  }
+  assert.match(s.text(rows[1]), /5h remaining75%Weekly remaining0%/);
+  assert.equal(s.control("codex.enabled"), undefined);
+  await s.click(rows[1].findByType("button"));
+  await s.click(s.button("Cancel"));
+  assert.deepEqual(s.requests.map((r) => r.url), ["api/claude", "api/codex"]);
+  await s.click(rows[1].findByType("button"));
+  s.answers.push({ body: settings({ "codex.enabled": false }) });
+  await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.deepEqual(s.requests.at(-1), { method: "PUT", url: "api/settings", body: { values: { "codex.enabled": false } } });
+  assert.equal(s.text(rows[1].findByType("button")), "Connect");
+  assert.ok(s.dirty());
+  assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
+  await s.click(s.tab("general"));
+  assert.equal(s.control("aquarium_fish").props.value, 18);
+});
+
+test("search finds disabled Codex without a usage request", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "codex.enabled": false }));
+  await s.change(s.all((p) => p.type === "search")[0], "코덱스");
+  assert.equal(s.all((p) => p.className === "usage-row").length, 1);
+  await s.click(s.button("Connect"));
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ body: settings() }, { body: { state: "waiting" } });
+  await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.deepEqual(s.requests.map((r) => r.url), ["api/settings", "api/codex"]);
+  assert.deepEqual(s.requests[0].body, { values: { "codex.enabled": true } });
+});
+
+test("weekly-only Codex accounts show the missing 5h limit as unavailable", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  s.answers.push({ body: { state: "live", checked: 1000, five: null, week: 42 } });
+  await s.change(s.all((p) => p.type === "search")[0], "Codex");
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  assert.match(s.text(s.ui.root), /5h remainingUnavailableWeekly remaining58%/);
+});
+
 test("advanced settings stay folded until opened, and open by themselves when changed", async (t) => {
   store["opendeck.settingsTab"] = "device";
   const s = await setup(t);

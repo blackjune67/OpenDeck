@@ -30,6 +30,7 @@ impl Deck {
         )
         .unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+            .env("CLAUDE_CONFIG_DIR", dir.path().join("Claude profile"))
             .arg("--config")
             .arg(&config)
             .stdout(Stdio::piped())
@@ -113,6 +114,93 @@ fn api(port: u16, method: &str, path: &str, body: Value, status: u16) -> Value {
 
 fn get(port: u16, path: &str) -> Value {
     api(port, "GET", path, Value::Null, 200)
+}
+
+#[test]
+fn disabling_codex_stops_dashboard_usage_lookups() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    assert_eq!(get(port, "/api/settings")["values"]["codex.enabled"], true);
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"codex.enabled":false}}),
+        200,
+    );
+    assert_eq!(get(port, "/api/codex"), json!({"state":"off"}));
+    assert_eq!(deck.disk()["codex"]["enabled"], false);
+    request(port, "POST", "/api/codex", None, 404);
+}
+
+#[test]
+fn claude_connect_forwards_input_and_restores_only_the_status_line() {
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt};
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let url = "/api/claude";
+    let dir = deck._dir.path().join("Claude profile");
+    assert_eq!(get(port, url)["state"], "missing");
+    assert!(!dir.exists());
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("settings.json");
+    let backup = dir.join(".opendeck-statusline.json");
+    let cache = dir.join(".opendeck-usage.json");
+    let settings = || -> Value { serde_json::from_slice(&fs::read(&file).unwrap()).unwrap() };
+    let connect = || api(port, "PUT", url, json!({"action":"connect"}), 200);
+    let disconnect = || api(port, "PUT", url, json!({"action":"disconnect"}), 200);
+    let run = |raw: &[u8]| {
+        let mut proc = Command::new("/bin/sh")
+            .args(["-c", settings()["statusLine"]["command"].as_str().unwrap()])
+            .env("CLAUDE_CONFIG_DIR", &dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        proc.stdin.take().unwrap().write_all(raw).unwrap();
+        let output = proc.wait_with_output().unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    let original = json!({"statusLine":{"type":"command","padding":2,
+        "command":"printf 'custom '; /bin/cat # my status"},"theme":"dark"});
+    fs::write(&file, original.to_string()).unwrap();
+    assert_eq!(get(port, url), json!({"state":"off"}));
+    assert_eq!(connect()["state"], "linked");
+    let installed = settings();
+    assert_eq!(installed["statusLine"]["padding"], 2);
+    assert_eq!(connect()["state"], "linked");
+    assert_eq!(installed, settings());
+    let input = br#"{"session_id":"private","rate_limits":{"five_hour":{"used_percentage":20,"resets_at":4102444800},"seven_day":{"used_percentage":42}}}"#;
+    assert_eq!(run(input), [b"custom ".as_slice(), input].concat());
+    for path in [&cache, &backup, &file] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert!(!fs::read_to_string(&cache).unwrap().contains("private"));
+    run(b"{}");
+    let status = get(port, url);
+    assert_eq!(status["five"], 20.0);
+    assert_eq!(status["week"], 42.0);
+    assert!(!status.to_string().contains("custom"));
+    let mut edited = installed;
+    edited["theme"] = json!("light");
+    fs::write(&file, edited.to_string()).unwrap();
+    assert_eq!(disconnect()["state"], "off");
+    assert_eq!(settings()["statusLine"], original["statusLine"]);
+    assert_eq!(settings()["theme"], "light");
+    assert!(!backup.exists() && !cache.exists());
+
+    fs::remove_file(&file).unwrap();
+    assert_eq!(connect()["state"], "linked");
+    run(br#"{"rate_limits":{"seven_day":{"used_percentage":0}}}"#);
+    assert_eq!(get(port, url)["week"], 0.0);
+    disconnect();
+    assert_eq!(settings(), json!({}));
 }
 
 fn raw(port: u16, path: &str, host: &str, origin: &str) -> String {

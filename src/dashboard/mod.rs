@@ -173,7 +173,10 @@ impl Dashboard {
     }
 
     pub fn publish(&self, app: &App, product: &str, connected: bool) {
-        self.live.update(live_state(app, product, connected));
+        self.live.update(
+            live_state(app, product, connected),
+            crate::limits::codex_enabled(&app.cfg),
+        );
     }
 
     pub fn api(

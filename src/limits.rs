@@ -3,11 +3,12 @@ use crate::{
     util::*,
 };
 use chrono::{DateTime, Local, Utc};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader},
     path::Path,
-    time::{Duration, SystemTime},
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime},
 };
 use walkdir::WalkDir;
 
@@ -61,7 +62,7 @@ fn iso(v: &Value) -> Option<DateTime<Utc>> {
         .ok()
         .map(|d| d.to_utc())
 }
-fn timestamp(v: &Value) -> Option<i64> {
+pub(crate) fn timestamp(v: &Value) -> Option<i64> {
     v.as_f64()
         .map(|x| x as i64)
         .or_else(|| iso(v).map(|x| x.timestamp()))
@@ -94,14 +95,26 @@ fn codex(d: &Value, live: bool) -> Llm {
     } else {
         (d, "primary", "secondary", "resets_at")
     };
-    // The reference displays the primary window as weekly and the secondary window as 5H.
-    m.windows = [
-        used(&data[five], "used_percent", reset, FIVE),
-        used(&data[week], "used_percent", reset, WEEK),
-    ];
+    // Prefer the actual duration. Older snapshots without it use the reference ordering.
+    let span = |w: &Value| {
+        w["limit_window_seconds"]
+            .as_i64()
+            .or_else(|| w["window_minutes"].as_i64()?.checked_mul(60))
+    };
+    let (five, week) = if span(&data[week]) == Some(FIVE) || span(&data[five]) == Some(WEEK) {
+        (week, five)
+    } else {
+        (five, week)
+    };
+    for (index, (key, duration)) in [(five, FIVE), (week, WEEK)].into_iter().enumerate() {
+        let w = &data[key];
+        if span(w).is_none_or(|s| s == duration) {
+            m.windows[index] = used(w, "used_percent", reset, duration);
+        }
+    }
     m
 }
-fn latest_codex(home: &Path) -> Value {
+fn latest_codex(home: &Path) -> Option<(i64, Value)> {
     let cutoff = SystemTime::now() - Duration::from_secs(8 * 86400);
     let mut latest: Option<(DateTime<Utc>, Value)> = None;
     for file in WalkDir::new(home.join(".codex/sessions"))
@@ -128,7 +141,11 @@ fn latest_codex(home: &Path) -> Value {
                 };
                 let p = &d["payload"];
                 let limits = &p["rate_limits"];
-                if p["type"] != "token_count" || !limits.as_object().is_some_and(|o| !o.is_empty())
+                if p["type"] != "token_count"
+                    || limits["limit_id"].as_str().is_some_and(|id| id != "codex")
+                    || !["primary", "secondary"]
+                        .iter()
+                        .any(|key| number(&limits[*key]["used_percent"]).is_some())
                 {
                     continue;
                 }
@@ -140,9 +157,17 @@ fn latest_codex(home: &Path) -> Value {
             }
         }
     }
-    latest.map(|(_, v)| v).unwrap_or_default()
+    latest.map(|(at, v)| (at.timestamp(), v))
 }
-fn codex_source(home: &Path) -> Llm {
+
+#[derive(Clone)]
+struct CodexSample {
+    model: Llm,
+    checked: i64,
+    live: bool,
+}
+
+fn codex_source(home: &Path) -> CodexSample {
     let d = read(home.join(".codex/auth.json"));
     let tokens = &d["tokens"];
     if let Some(token) = tokens["access_token"].as_str() {
@@ -156,10 +181,76 @@ fn codex_source(home: &Path) -> Llm {
             .ok()
             .and_then(|r| r.into_json::<Value>().ok());
         if let Some(data) = result {
-            return codex(&data, true);
+            let model = codex(&data, true);
+            if model.binding().is_some() {
+                return CodexSample {
+                    model,
+                    checked: now(),
+                    live: true,
+                };
+            }
         }
     }
-    codex(&latest_codex(home), false)
+    let (checked, data) = latest_codex(home).unwrap_or_default();
+    CodexSample {
+        model: codex(&data, false),
+        checked,
+        live: false,
+    }
+}
+
+pub fn codex_enabled(cfg: &Value) -> bool {
+    cfg["codex"]["enabled"] != false
+}
+
+// The deck and the integration card share a single lookup. Only worker threads
+// take this lock, never the USB loop. Keep credentials and raw responses out of it.
+#[derive(Default)]
+pub struct CodexUsage(Mutex<Option<(Instant, CodexSample)>>);
+
+impl CodexUsage {
+    fn sample(&self, home: &Path) -> Option<CodexSample> {
+        if !home.join(".codex").is_dir() {
+            return None;
+        }
+        let mut cache = self.0.lock().unwrap();
+        if cache
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(25))
+        {
+            let sample = codex_source(home);
+            *cache = Some((Instant::now(), sample));
+        }
+        let mut sample = cache.as_ref()?.1.clone();
+        let at = now();
+        for window in &mut sample.model.windows {
+            if window.reset.is_some_and(|t| t <= at)
+                || window.remaining.is_some_and(|n| !(0.0..=1.0).contains(&n))
+                || (!sample.live && sample.checked < at - window.span)
+            {
+                window.remaining = None;
+                window.reset = None;
+            }
+        }
+        Some(sample)
+    }
+
+    pub fn status(&self, home: &Path) -> Value {
+        let Some(sample) = self.sample(home) else {
+            return json!({"state":"missing"});
+        };
+        if sample.model.binding().is_none() {
+            return json!({"state": if sample.checked == 0 { "waiting" } else { "stale" }});
+        }
+        let [five, week] = sample.model.windows;
+        let used_percent = |window: Limit| window.remaining.map(|r| 100.0 - r * 100.0);
+        json!({
+            "state": if sample.live { "live" } else { "log" },
+            "checked": sample.checked,
+            "five": used_percent(five),
+            "week": used_percent(week),
+        })
+    }
 }
 fn agy(data: &Value, login: bool, collector: bool) -> Llm {
     let mut m = Llm::new("AGY", "#7aa2f7");
@@ -257,15 +348,22 @@ fn agy_source(target: &str) -> Llm {
         .unwrap_or_default();
     agy(&payload, login, false)
 }
-pub fn collect(home: &Path, cfg: &Value) -> Vec<Llm> {
+fn cached_claude(path: &Path, at: i64) -> Llm {
+    claude(&crate::claude_statusline::current(path, at))
+}
+
+pub fn collect(home: &Path, cfg: &Value, usage: &CodexUsage) -> Vec<Llm> {
     std::thread::scope(|s| {
-        let codex = home
-            .join(".codex")
-            .exists()
-            .then(|| s.spawn(|| codex_source(home)));
+        let codex = codex_enabled(cfg).then(|| s.spawn(|| usage.sample(home)));
         let agy = agy_host(cfg).map(|h| s.spawn(move || agy_source(h)));
-        let mut out = vec![claude(&read(home.join(".cache/d200/claude_status.json")))];
-        for task in [codex, agy].into_iter().flatten() {
+        let mut out = vec![cached_claude(
+            &crate::claude_statusline::cache_path(home),
+            now(),
+        )];
+        if let Some(sample) = codex.and_then(|task| task.join().unwrap()) {
+            out.push(sample.model);
+        }
+        if let Some(task) = agy {
             out.push(task.join().unwrap());
         }
         out
@@ -504,6 +602,32 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn status_line_cache_feeds_both_deck_views() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("claude_status.json");
+        let at = 1_800_000_000;
+        std::fs::write(
+            &path,
+            json!({"checked_at":at,"rate_limits":{
+                "five_hour":{"used_percentage":20,"resets_at":at+600},
+                "seven_day":{"used_percentage":42,"resets_at":at+86400}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let models = [cached_claude(&path, at)];
+        let summary = render(&models, at, false);
+        assert_eq!(summary[&0].title, "58%");
+        assert_eq!(percent(summary[&0].bars[0].1), "80%");
+        assert_eq!(percent(summary[&0].bars[1].1), "58%");
+        let grid = render(&models, at, true);
+        assert_eq!(grid[&0].title, "80%");
+        assert_eq!(grid[&5].title, "58%");
+        let stale = render(&[cached_claude(&path, at + 3601)], at + 3601, false);
+        assert_eq!(stale[&0].title, "-");
+    }
+
+    #[test]
     fn quota_inputs_pace_recommendation_and_next_reset() {
         let now = 1_800_000_000;
         let m = fixtures(&json!({
@@ -547,6 +671,69 @@ mod tests {
         assert_eq!(summary[&5].sub, "2일 뒤 바닥");
         assert_eq!(summary[&7].sub, "정보 없음");
         assert_eq!(pace(m[0].windows[1], now).unwrap().round(), 10.);
+    }
+
+    #[test]
+    fn codex_window_durations_override_position_and_skip_unknown_spans() {
+        let weekly_only = codex(
+            &json!({"rate_limit":{
+                "primary_window":{"used_percent":42,"limit_window_seconds":WEEK},
+                "secondary_window":null
+            }}),
+            true,
+        );
+        assert!(weekly_only.windows[0].remaining.is_none());
+        assert_eq!(percent(weekly_only.windows[1].remaining), "58%");
+        let live = codex(
+            &json!({"rate_limit":{
+                "primary_window":{"used_percent":25,"limit_window_seconds":FIVE},
+                "secondary_window":{"used_percent":70,"limit_window_seconds":WEEK}
+            }}),
+            true,
+        );
+        assert_eq!(percent(live.windows[0].remaining), "75%");
+        assert_eq!(percent(live.windows[1].remaining), "30%");
+        let partial = codex(
+            &json!({
+                "primary":{"used_percent":50,"window_minutes":1440},
+                "secondary":{"used_percent":100,"window_minutes":10080}
+            }),
+            false,
+        );
+        assert!(partial.windows[0].remaining.is_none());
+        assert_eq!(percent(partial.windows[1].remaining), "0%");
+    }
+
+    #[test]
+    fn codex_card_and_deck_share_a_sanitized_session_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let usage = CodexUsage::default();
+        assert_eq!(usage.status(home), json!({"state":"missing"}));
+        let sessions = home.join(".codex/sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let at = Utc::now();
+        let path = sessions.join("session.jsonl");
+        std::fs::write(&path, json!({"timestamp":at,"payload":{
+            "type":"token_count","rate_limits":{"limit_id":"codex",
+            "primary":{"window_minutes":300,"used_percent":25,"resets_at":at.timestamp()+100},
+            "secondary":{"window_minutes":10080,"used_percent":50,"resets_at":at.timestamp()-100}
+        }}}).to_string()).unwrap();
+        let models = collect(home, &json!({}), &usage);
+        assert_eq!(render(&models, at.timestamp(), true)[&1].title, "75%");
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(
+            usage.status(home),
+            json!({"state":"log","checked":at.timestamp(),"five":25.0,"week":null})
+        );
+        assert_eq!(
+            collect(home, &json!({"codex":{"enabled":false}}), &usage).len(),
+            1
+        );
+        assert_eq!(
+            CodexUsage::default().status(home),
+            json!({"state":"waiting"})
+        );
     }
 
     #[test]

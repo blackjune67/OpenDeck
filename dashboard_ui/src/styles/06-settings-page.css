@@ -70,6 +70,101 @@
   font-size: 13px;
 }
 
+.usage-card {
+  container-type: inline-size;
+}
+
+.usage-card .group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.usage-card .group-desc {
+  margin: 0;
+}
+
+.usage-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(370px, 2.5fr) 108px;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 18px 0;
+}
+
+.usage-row + .usage-row {
+  border-top: 1px solid var(--hair);
+}
+
+.usage-service .row-name {
+  font-size: 14px;
+}
+
+.usage-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.usage-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.6fr;
+  gap: 8px;
+  margin: 0;
+}
+
+.usage-state, .usage-note, .usage-details dt {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.usage-details dd {
+  margin: 3px 0 0;
+  font-size: 14px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-action {
+  justify-self: end;
+}
+
+.usage-action .btn {
+  min-width: 100px;
+}
+
+.usage-row > :is(.usage-note, .error-text) {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 680px) {
+  .usage-row {
+    grid-template-columns: 1fr auto;
+    gap: 14px 8px;
+  }
+
+  .usage-action {
+    grid-area: 1 / 2;
+  }
+
+  .usage-details {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 370px) {
+  .usage-details {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .usage-details > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 340px);

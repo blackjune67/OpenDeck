@@ -36,6 +36,7 @@ type Frame = Arc<String>;
 
 #[derive(Default)]
 struct Bus {
+    codex_enabled: bool,
     live: Value,
     seq: u64,
     next_id: u64,
@@ -60,11 +61,15 @@ impl Bus {
 }
 
 #[derive(Clone, Default)]
-pub struct Live(Arc<Mutex<Bus>>);
+pub struct Live {
+    bus: Arc<Mutex<Bus>>,
+    pub codex: Arc<crate::limits::CodexUsage>,
+}
 
 impl Live {
-    pub fn update(&self, live: Value) {
-        let mut bus = self.0.lock().unwrap();
+    pub fn update(&self, live: Value, codex_enabled: bool) {
+        let mut bus = self.bus.lock().unwrap();
+        bus.codex_enabled = codex_enabled;
         if bus.live != live {
             bus.live = live;
             bus.publish();
@@ -72,12 +77,12 @@ impl Live {
     }
 
     pub fn bump(&self) {
-        self.0.lock().unwrap().publish();
+        self.bus.lock().unwrap().publish();
     }
 
     fn subscribe(&self) -> Subscription {
         let (tx, rx) = mpsc::sync_channel(64);
-        let mut bus = self.0.lock().unwrap();
+        let mut bus = self.bus.lock().unwrap();
         let id = bus.next_id;
         bus.next_id += 1;
         tx.try_send(bus.frame()).unwrap();
@@ -98,7 +103,7 @@ struct Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.live.0.lock().unwrap().listeners.remove(&self.id);
+        self.live.bus.lock().unwrap().listeners.remove(&self.id);
     }
 }
 
@@ -171,7 +176,7 @@ impl Drop for Web {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
-        self.live.0.lock().unwrap().listeners.clear();
+        self.live.bus.lock().unwrap().listeners.clear();
     }
 }
 
@@ -282,6 +287,17 @@ fn serve(
         WebRoute::Events => return events(req, live.subscribe()),
         WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "agentdeck"})),
         WebRoute::Apps => Reply::json(200, json!(apps.list())),
+        WebRoute::Codex => {
+            let enabled = live.bus.lock().unwrap().codex_enabled;
+            let status = if enabled {
+                std::env::var_os("HOME")
+                    .map(|home| live.codex.status(std::path::Path::new(&home)))
+                    .unwrap_or_else(|| json!({"state":"missing"}))
+            } else {
+                json!({"state":"off"})
+            };
+            Reply::json(200, status)
+        }
         WebRoute::Static => static_site(path),
         WebRoute::NotFound => Reply::not_found(),
         WebRoute::Api => {
@@ -302,6 +318,25 @@ fn serve(
                 }
             }
             match api_route(&method, path) {
+                ApiRoute::Claude => {
+                    let action = if method == tiny_http::Method::Put {
+                        match body["action"].as_str() {
+                            Some(a @ ("connect" | "disconnect")) => Some(a),
+                            _ => {
+                                return send(
+                                    req,
+                                    Reply::json(400, json!({"error":"invalid action"})),
+                                )
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    match crate::claude_statusline::connection::handle(action) {
+                        Ok(status) => Reply::json(200, status),
+                        Err(_) => Reply::json(409, json!({"error":"Claude settings unavailable"})),
+                    }
+                }
                 ApiRoute::PickApp => {
                     let key = apps.pick(text(&body["path"]));
                     Reply::json(if key.is_some() { 200 } else { 404 }, json!(key))

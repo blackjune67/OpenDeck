@@ -45,9 +45,14 @@ Each profile owns its screen, physical button and knob bindings. On first
 startup, OpenDeck imports legacy physical bindings into existing profiles.
 If there are no profiles, it creates A with the legacy display bindings.
 Screen and volume controls use the native macOS key path with
-Accessibility permission and the CoreAudio and DisplayServices path without
-it. Media actions route through the system's Now Playing session when
-Accessibility is unavailable.
+Accessibility permission, which also shows the macOS volume and brightness
+overlay. Without it they use the CoreAudio and DisplayServices path, which
+changes the level without the overlay; the first such change prints a warning
+and opens the macOS permission request. A process started from a terminal is
+judged by that terminal app, so allow the terminal (or the app that starts
+agentdeck) in System Settings > Privacy & Security > Accessibility, then
+restart agentdeck. Media actions route through the system's Now Playing
+session when Accessibility is unavailable.
 
 ## Local web dashboard
 
@@ -67,6 +72,52 @@ by `--config` (default `config.json`). Use the Deck screen to edit assignments,
 switch profiles, and see the current key images. Without USB hardware, the
 dashboard still lets you edit settings and profiles. The live state shows the
 deck as disconnected and the current screen is empty until a device connects.
+
+### Connect Claude Code usage on each Mac
+
+1. Put OpenDeck in its permanent location. Run Claude Code in a trusted
+   terminal workspace and sign in with a subscription that reports plan limits.
+2. Open **Settings → Integrations → Usage → Claude Code → Connect** in the
+   local dashboard. Confirm once. This updates Claude Code's user settings
+   immediately, independently of the dashboard's Save button.
+3. Get a response in Claude Code. The integration card shows the last receipt
+   time and the remaining percentages. Summary and Limits pick them up on the
+   next refresh (normally within 30 seconds).
+
+The [Claude Code status line](https://code.claude.com/docs/en/statusline)
+provides the usage data after the first response. Web or Desktop activity
+alone cannot update the snapshot. If the card keeps waiting, check that
+Claude Code reports subscription limits and that project or managed settings
+have not overridden the user status line. A missing window is marked unavailable.
+OpenDeck ignores a window after its reset and hides snapshots older than one hour.
+
+OpenDeck uses the running binary's absolute path. It backs up the original
+`statusLine` in `~/.claude/.opendeck-statusline.json` and forwards the same
+input to your existing command. Without a custom command, it shows the
+directory, Git branch, model and context usage. The helper saves only usage
+percentages, reset times and receipt time in `~/.cache/d200/claude_status.json`
+using an atomic replacement with mode `0600`. For a custom profile, start both
+programs with the same absolute `CLAUDE_CONFIG_DIR`. Settings and backup then
+live there and the cache is `.opendeck-usage.json` in that directory.
+
+Choose **Disconnect** before uninstalling to restore the previous status
+line and clear the backup and cache. If you move OpenDeck, disconnect and
+reconnect from the new location. OpenDeck leaves manually configured
+`--claude-statusline` commands and externally modified status lines alone.
+
+### Codex usage
+
+Open **Settings → Integrations → Usage → Codex** to check the remaining
+5-hour and weekly allowances and the last update time. Collection is on by
+default. Choose **Disconnect** and confirm to stop Codex lookups and
+remove Codex from Summary and Limits. This keeps you signed in to Codex.
+Both **Connect** and **Disconnect** apply immediately after confirmation
+and leave other unsaved settings alone.
+
+OpenDeck uses the existing Codex sign-in on this Mac. When a live lookup
+is unavailable, the card labels the most recent local Codex session record
+and shows its timestamp. Expired windows are hidden. The card refreshes
+every 30 seconds and shares a short-lived in-memory result with the deck.
 
 ### Editing folders and shortcuts
 

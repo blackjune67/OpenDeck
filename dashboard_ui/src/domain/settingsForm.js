@@ -70,6 +70,7 @@ export const META = {
   "sound.enabled": { tab: "sound", inactive: true },
   "sound.volume": { tab: "sound", widget: "percent", dependsOn: "sound.enabled", inactive: true },
 
+  "codex.enabled": { tab: "integrations" },
   "parcels.enabled": { tab: "integrations" },
   "flow.enabled": { tab: "integrations", inactive: true },
   "higgsfield.enabled": { tab: "integrations", inactive: true },

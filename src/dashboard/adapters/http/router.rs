@@ -21,6 +21,7 @@ pub enum WebRoute {
     /// The SSE stream of live state.
     Events,
     Status,
+    Codex,
     /// The installed app list.
     Apps,
     /// A JSON API call: read the body, then see [`api_route`].
@@ -36,9 +37,12 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::Events
     } else if get && path == "/api/status" {
         WebRoute::Status
+    } else if get && path == "/api/codex" {
+        WebRoute::Codex
     } else if get && path == "/api/apps" {
         WebRoute::Apps
     } else if path == "/api/settings"
+        || path == "/api/claude"
         || ["/api/apps/", "/api/deck", "/api/profiles", "/api/trash"]
             .iter()
             .any(|prefix| path.starts_with(prefix))
@@ -73,6 +77,7 @@ pub fn body_error(path: &str) -> &'static str {
 /// up the device loop) and which go to the runtime.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ApiRoute {
+    Claude,
     PickApp,
     MissingApps,
     Runtime,
@@ -80,6 +85,7 @@ pub enum ApiRoute {
 
 pub fn api_route(method: &Method, path: &str) -> ApiRoute {
     match (method, path) {
+        (Method::Get | Method::Put, "/api/claude") => ApiRoute::Claude,
         (Method::Post, "/api/apps/pick") => ApiRoute::PickApp,
         (Method::Post, "/api/apps/missing") => ApiRoute::MissingApps,
         _ => ApiRoute::Runtime,

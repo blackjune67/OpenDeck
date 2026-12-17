@@ -1,5 +1,6 @@
 mod agents;
 mod apps;
+mod claude_statusline;
 mod controls;
 mod dashboard;
 mod deck;
@@ -38,7 +39,7 @@ enum Feed {
 impl Feed {
     fn config_changed(self, before: &Value, after: &Value) -> bool {
         let keys: &[&str] = match self {
-            Self::Limits => &["agy"],
+            Self::Limits => &["agy", "codex"],
             Self::Agents => &["hooks"],
             Self::Machines(_) => &["machines", "external_drives"],
             Self::Market(_) => &["market"],
@@ -831,6 +832,7 @@ impl Runtime {
         let cfg = app.cfg.clone();
         let home = self.home.clone();
         let send = self.send.clone();
+        let codex = self.dashboard.live.codex.clone();
         let market = if let Feed::Market(view) = feed {
             Some(self.market[view].clone())
         } else {
@@ -838,7 +840,7 @@ impl Runtime {
         };
         std::thread::spawn(move || {
             let value = match feed {
-                Feed::Limits => Update::Limits(limits::collect(&home, &cfg)),
+                Feed::Limits => Update::Limits(limits::collect(&home, &cfg, &codex)),
                 Feed::Agents => Update::Agents(agents::collect(&home, &cfg)),
                 Feed::Machines(detail) => {
                     Update::Machines(detail, machines::collect(&cfg, &home, detail))
@@ -1439,7 +1441,7 @@ fn snapshot(
             app.data.llms = fixture
                 .as_ref()
                 .map(limits::fixtures)
-                .unwrap_or_else(|| limits::collect(home, &app.cfg));
+                .unwrap_or_else(|| limits::collect(home, &app.cfg, &limits::CodexUsage::default()));
             if page == 1 && fixture.is_none() {
                 app.data.groups = agents::collect(home, &app.cfg);
             }
@@ -1465,6 +1467,12 @@ fn snapshot(
 }
 fn main_result() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1
+        && (args[0] == "--claude-statusline" || args[0] == "--claude-statusline-pass")
+    {
+        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is unavailable")?);
+        return claude_statusline::run(home, args[0] == "--claude-statusline-pass");
+    }
     let mut args = args.iter();
     let mut config = PathBuf::from("config.json");
     let mut page = None;
@@ -1474,7 +1482,8 @@ fn main_result() -> Result<()> {
         match arg.to_str() {
             Some("--help" | "-h") => {
                 println!(
-                    "agentdeck [--config PATH] [--snapshot PAGE [--view VIEW] [--fixture PATH]]"
+                    "agentdeck [--config PATH] [--snapshot PAGE [--view VIEW] [--fixture PATH]]\n\
+                     agentdeck --claude-statusline"
                 );
                 return Ok(());
             }

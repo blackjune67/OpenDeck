@@ -4,7 +4,7 @@ import { useBlocker } from "@tanstack/react-router";
 import {
   blockedBy, buildTabs, changedPaths, dashboardChange, draftProblems, matches, placeOf, same, withValue,
 } from "../../domain/settingsForm.js";
-import { readJson, sendJson } from "../../shared/api/client.js";
+import { readJson, requestJson, sendJson } from "../../shared/api/client.js";
 import { makeT, useT } from "../../shared/i18n/i18n.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
@@ -12,6 +12,7 @@ import { PageHead } from "../../shared/ui/PageHead.jsx";
 import { Skeleton } from "../../shared/ui/Skeleton.jsx";
 import { useToast } from "../../shared/ui/Toast.jsx";
 import { SettingRow, controlId } from "./SettingRow.jsx";
+import UsageCard from "./UsageCard.jsx";
 
 const TAB_KEY = "opendeck.settingsTab";
 const readTab = () => { try { return localStorage.getItem(TAB_KEY); } catch { return null; } };
@@ -105,7 +106,9 @@ export function SettingsView({ onUnsaved = () => {} }) {
   if (!data || !base) return <>{head}<Skeleton /></>;
 
   const schema = data.schema;
-  const paths = schema.map((s) => s.path);
+  // Usage connections are confirmed separately from the settings draft.
+  const codex = schema.find((s) => s.path === "codex.enabled");
+  const paths = schema.filter((s) => s !== codex).map((s) => s.path);
   const view = (path) => (path in draft ? draft[path] : base[path]);
   const values = { ...base, ...draft };
   const problems = draftProblems(schema, draft);
@@ -128,6 +131,17 @@ export function SettingsView({ onUnsaved = () => {} }) {
     setServerErrors((e) => { if (!(path in e)) return e; const { [path]: _, ...rest } = e; return rest; });
   };
   const discard = () => { setDraft({}); setServerErrors({}); setBase(server); setSeenServer(null); };
+
+  const changeCodex = async (enabled) => {
+    setSaving(true);
+    try {
+      const updated = await requestJson("api/settings", { method: "PUT", body: { values: { "codex.enabled": enabled } } });
+      await qc.cancelQueries({ queryKey: ["settings"] });
+      qc.setQueryData(["settings"], updated);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const doSave = async () => {
     setDialog(null);
@@ -183,7 +197,12 @@ export function SettingsView({ onUnsaved = () => {} }) {
 
   const q = query.trim();
   const found = (spec) => matches(q, spec.path, [t.setting(spec.path), t.help(spec.path), other.setting(spec.path), other.help(spec.path)]);
-  const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter(found) })).filter((r) => r.specs.length) : [];
+  const showClaude = q ? matches(q, "claude statusline", [t("claude.title"), other("claude.title"), "클로드"]) : current === "integrations";
+  const showCodex = !!codex && (q ? found(codex) : current === "integrations");
+  const usage = <UsageCard claude={showClaude} codex={showCodex} codexEnabled={server["codex.enabled"]}
+                           saving={saving} onCodexChange={changeCodex} />;
+  const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter((s) => s !== codex && found(s)) })).filter((r) => r.specs.length) : [];
+  const resultCount = results.reduce((n, r) => n + r.specs.length, Number(showClaude) + Number(showCodex));
   const shown = tabs.find((x) => x.id === current);
   const openAdv = !!advanced[current] || shown.advanced.some((s) => marked.has(s.path));
   const moveTab = (e, i) => {
@@ -250,14 +269,15 @@ export function SettingsView({ onUnsaved = () => {} }) {
 
         {q ? (
           <div className="settings" aria-live="polite">
-            {results.length === 0 ? (
+            {resultCount === 0 ? (
               <div className="empty-state">
                 <Icon name="search" />{t("settings.noMatch", { q })}
                 <button type="button" className="btn btn-sm" onClick={() => setQuery("")}>{t("settings.clearSearch")}</button>
               </div>
             ) : (
               <>
-                <p className="results-count">{t("settings.results", { n: results.reduce((a, r) => a + r.specs.length, 0) })}</p>
+                <p className="results-count">{t("settings.results", { n: resultCount })}</p>
+                {usage}
                 {results.map((r) => (
                   <section key={r.tab.id} className="card group" aria-label={t.tab(r.tab.id)}>
                     <header className="group-head">
@@ -272,8 +292,9 @@ export function SettingsView({ onUnsaved = () => {} }) {
         ) : (
           <section id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${current}`} className="settings">
             {t.tabDesc(shown.id) && <p className="view-desc">{t.tabDesc(shown.id)}</p>}
+            {usage}
             <div className="card group">
-              {shown.items.map((s) => row(s))}
+              {shown.items.filter((s) => s !== codex).map((s) => row(s))}
               {shown.advanced.length > 0 && (
                 <div className={`advanced${openAdv ? " is-open" : ""}`}>
                   <button type="button" className="advanced-toggle" aria-expanded={openAdv} aria-controls={`advanced-${shown.id}`}

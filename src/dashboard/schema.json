@@ -273,6 +273,12 @@
     "group": "sound"
   },
   {
+    "path": "codex.enabled",
+    "type": "bool",
+    "default": true,
+    "group": "extras"
+  },
+  {
     "path": "parcels.enabled",
     "type": "bool",
     "default": false,

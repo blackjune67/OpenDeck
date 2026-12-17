@@ -43,6 +43,7 @@
       "~/worktrees/*/*"
     ]
   },
+  "codex": {"enabled": true},
   "agy": {
     "enabled": false,
     "host": "studio-host"
