@@ -10,6 +10,19 @@ pub(super) enum Shape {
 }
 
 impl Wide {
+    /// Project the old top leaf, then the new bottom leaf, around a horizontal hinge.
+    pub fn fold_last_line(&mut self, old: String, x: u32, width: u32, height: u32, opening: bool) {
+        let mut previous = self.0.last().expect("flip card text").clone();
+        previous.0 = old;
+        self.2.push(Fold {
+            previous,
+            x,
+            width,
+            height,
+            opening,
+        });
+    }
+
     pub fn panel(&mut self, origin: Point, size: Point, radius: f32, fill: &'static str) {
         self.1.push(Shape::Panel(origin, size, radius, fill));
     }
@@ -20,6 +33,46 @@ impl Wide {
 
     pub fn dot(&mut self, center: Point, radius: f32, fill: &'static str) {
         self.stroke(center, center, radius * 2., fill);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Fold {
+    pub previous: super::Line,
+    x: u32,
+    width: u32,
+    height: u32,
+    opening: bool,
+}
+
+impl Fold {
+    pub fn draw(&self, image: &mut RgbImage, old: &RgbImage) {
+        let hinge = self.previous.2 as u32 + 1;
+        let half = self.height / 2;
+        // Keep the projected edge outside the digits so the stationary leaf
+        // behind it doesn't show an extra row of strokes.
+        let projected = half * 4 / 5;
+        let shade = |mut pixel: super::Rgb<u8>| {
+            for c in &mut pixel.0 {
+                *c = (u16::from(*c) * 3 / 4) as u8;
+            }
+            pixel
+        };
+        for x in self.x..self.x + self.width {
+            // Read the unfolded image first, before replacing the lower half.
+            for d in 0..half {
+                if self.opening && d < projected {
+                    let leaf = *image.get_pixel(x, hinge + d * half / projected);
+                    image.put_pixel(x, hinge + d, shade(leaf));
+                } else {
+                    image.put_pixel(x, hinge + d, *old.get_pixel(x, hinge + d));
+                }
+                if !self.opening && d < projected {
+                    let leaf = *old.get_pixel(x, hinge - 1 - d * half / projected);
+                    image.put_pixel(x, hinge - 1 - d, shade(leaf));
+                }
+            }
+        }
     }
 }
 

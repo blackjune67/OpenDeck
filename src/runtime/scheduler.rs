@@ -64,6 +64,7 @@ impl Schedule {
 pub(super) struct Redraw {
     tick: i64,
     minute: i64,
+    clock_frame: Option<i64>,
 }
 
 impl Redraw {
@@ -71,6 +72,7 @@ impl Redraw {
         Self {
             tick: -1,
             minute: -1,
+            clock_frame: None,
         }
     }
 
@@ -87,6 +89,12 @@ impl Redraw {
     pub(super) fn drawn(&mut self, tick: i64, minute: i64) {
         self.tick = tick;
         self.minute = minute;
+    }
+
+    /// Follow wall time, skipping missed frames after sleep or slow writes.
+    pub(super) fn clock_due(&mut self, wall: chrono::DateTime<chrono::Utc>) -> bool {
+        let frame = wall.timestamp_millis() * crate::presentation::clock::FPS / 1000;
+        self.clock_frame.replace(frame) != Some(frame)
     }
 }
 
@@ -155,6 +163,20 @@ mod tests {
         assert!(!s.config_due(start + Duration::from_millis(499), false));
         assert!(s.config_due(start + Duration::from_millis(500), false));
         assert!(!s.config_due(start + Duration::from_millis(500), false));
+    }
+
+    #[test]
+    fn clock_animation_samples_wall_time_without_catching_up() {
+        let mut redraw = Redraw::new();
+        let at = |ms| chrono::DateTime::from_timestamp_millis(ms).unwrap();
+        assert!(redraw.clock_due(at(0)));
+        assert!(!redraw.clock_due(at(333)));
+        assert!(redraw.clock_due(at(334)));
+        assert!(!redraw.clock_due(at(666)));
+        assert!(redraw.clock_due(at(667)));
+        assert!(redraw.clock_due(at(60000)));
+        assert!(!redraw.clock_due(at(60001)));
+        assert!(redraw.clock_due(at(1000)));
     }
 
     #[test]

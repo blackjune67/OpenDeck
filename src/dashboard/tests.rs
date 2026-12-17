@@ -95,7 +95,8 @@ fn http_assignments_drive_input_and_current_icons() {
     let draw = Renderer::new().unwrap();
     let render = || {
         let mut rig = rig.lock().unwrap();
-        let (mut original, mut original_wide) = presentation::layout::page(&rig.app, 0);
+        let (mut original, mut original_wide) =
+            presentation::layout::page(&rig.app, chrono::DateTime::UNIX_EPOCH);
         crate::locale::render(&mut original, &mut original_wide, true);
         let (sent, wide) = presentation::render(&rig.app, 0);
         let icons = draw.icons(&sent, &wide).unwrap();
@@ -450,7 +451,8 @@ fn attached_folder_round_trip() {
         );
         let now = crate::util::now();
         let (tiles, wide) = presentation::render(app, now);
-        deck.output.update(app, now);
+        deck.output
+            .update(app, chrono::DateTime::from_timestamp(now, 0).unwrap());
         let start = Instant::now();
         loop {
             if let Some(sent) = deck.output.poll(Instant::now()).unwrap() {

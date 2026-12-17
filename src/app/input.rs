@@ -24,13 +24,15 @@ pub enum Binding<'a> {
 
 impl App {
     /// Applies only after explicit bindings and the fallback Home key have had priority.
-    fn clock_visible(&self) -> bool {
+    pub(crate) fn clock_visible(&self) -> bool {
         self.toast().is_none()
             && match self.nav.page {
                 Page::Home | Page::Summary | Page::Machines => true,
                 Page::Limits => self.nav.limit_focus.is_none(),
                 Page::Stocks | Page::MachineDetail => false,
             }
+            && self.display_binding(13).is_none()
+            && self.fallback_home() != Some(13)
     }
 
     /// 화면 키 `i`의 할당: 앱 할당이 먼저고, 기능 화면의 레이아웃 이동 키, 프로필 할당 순이다.

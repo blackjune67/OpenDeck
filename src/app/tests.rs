@@ -755,7 +755,7 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(app.nav.page, page);
             assert_eq!(app.page_feed(), feed, "{page:?}");
             assert_eq!(intents.len(), usize::from(feed.is_some()));
-            let tiles = crate::presentation::layout::page(&app, 0).0;
+            let tiles = crate::presentation::layout::page(&app, chrono::DateTime::UNIX_EPOCH).0;
             assert_eq!(tiles[&11].header, header, "{page:?}");
         }
         // 지원하지 않는 번호는 무시한다.
