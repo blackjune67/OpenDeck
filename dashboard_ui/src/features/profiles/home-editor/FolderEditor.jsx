@@ -77,14 +77,18 @@ function Field({ label, htmlFor, children, hint }) {
 }
 
 // place/onPlace: the edit place ({ path, page, slot }) owned by the profile screen. Without
-// them the editor keeps its own place (tests and standalone use). onBegin reports the start
-// of an interaction that does not change anything yet (a drag, opening quick setup).
-export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
+// them the editor keeps its own place (tests and standalone use). slot is null when the
+// selection is not one of keys 1–10. onBegin reports the start of an interaction that does
+// not change anything yet (a drag, opening quick setup).
+// The device editor fills in what this part does not own: `bottom` (keys 11–14 under the
+// grid), `below` (the D200X buttons and knobs, notes), `panel` (the inspector for a
+// selection other than keys 1–10) and `slotActions(i)` (the device action of a first-home slot).
+export default function FolderEditor({ pages, place, onPlace, onBegin, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
   const [inner, setInner] = React.useState({ path: [], page: 0, slot: 0 });
-  const here = place ? { ...place, slot: place.slot ?? 0 } : inner;
+  const here = place ? { ...place, slot: place.slot === undefined ? 0 : place.slot } : inner;
   const { path, page, slot } = here;
   const move = (next) => (place ? onPlace(next) : setInner(next));
   const [name, setName] = React.useState("");
@@ -110,8 +114,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, 
   const missing = useMissingApps(current?.[page] || []);
   const latest = React.useRef();
   latest.current = current?.[page]?.[slot];
-  // waiting: the place comes from the deck and the layout read does not match it yet.
-  if (waiting || !current?.[page]) return place ? <p className="preview-empty" role="status">{t("profiles.syncingHint")}</p> : null;
+  if (!current?.[page]) return place ? <p className="preview-empty" role="status">{t("profiles.syncingHint")}</p> : null;
 
   const keys = current[page];
   const key = keys[slot];
@@ -241,11 +244,13 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, 
                 </button>;
               })}
             </div>
+            {bottom}
           </div>
+          {below}
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })} onFocusCapture={() => onBegin?.()}>
+        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })} onFocusCapture={() => onBegin?.()}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>
@@ -258,9 +263,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, 
               <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
             </button>}
             <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
-            {onEditKey && <button type="button" className="btn btn-sm" onClick={() => onEditKey(slot)}>
-              <Icon name="keyboard" />{t("home.editKey")}<Icon name="arrowRight" />
-            </button>}
+            {slotActions?.(slot)}
           </div> : <>
             {folder(key)
               ? <button type="button" className="btn btn-primary folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
@@ -282,6 +285,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, 
                     <AppPicker key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
                   </div>}
                 </Field>}
+            {!key && slotActions?.(slot)}
 
             {canMakeFolder && <form className="home-field" onSubmit={submit}>
               <label className="field-label" htmlFor={ids + "name"}>{t(folder(key) ? "home.folderName" : "home.newFolder")}</label>
@@ -334,7 +338,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, waiting, 
               }}><Icon name="trash" />{t("bin.delete")}</button>
             </div>}
           </>}
-        </aside>
+        </aside>}
       </div>
       <FolderTrash {...{ saved, trash, pages, assignments, emptied }} onChange={onTrash} />
     </section>

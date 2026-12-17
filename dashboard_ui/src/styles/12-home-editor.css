@@ -892,3 +892,54 @@
   width: 14px;
   height: 14px;
 }
+
+/* ---------- one device editor: bottom shared keys, scope note, device action ---------- */
+.deck-bottom {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 720px;
+  margin: 10px auto 0;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.deck-bottom .key {
+  aspect-ratio: 1;
+}
+
+.deck-bottom .key.is-wide {
+  aspect-ratio: auto;
+}
+
+.home-main .extras {
+  margin-top: 4px;
+  padding: 14px 16px;
+  background: var(--deck-body);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: var(--r-lg);
+  max-width: none;
+}
+
+.home-main .deck-note {
+  margin: 0;
+}
+
+.scope-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  word-break: keep-all;
+}
+
+.scope-hint.is-alert {
+  color: var(--danger, #e5484d);
+  font-weight: 590;
+}
+
+.slot-action .cover-warning {
+  margin-top: 6px;
+}

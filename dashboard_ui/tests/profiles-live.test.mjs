@@ -86,26 +86,24 @@ async function setup(t, { extra = false } = {}) {
 test("a new place id on the first home page never takes the keys away while reads catch up", async (t) => {
   const s = await setup(t);
   await s.state(at("v1"));
-  await s.click(s.cls("view-tab")[1]);
-  assert.equal(s.cls("key").length, 14);
+  assert.equal(s.cls("home-key").length, 10);
   // A save or a reconnect gives the same place a new id; the reads still answer v1.
   for (const id of ["v2", "v3"]) {
     await s.state(at(id));
-    assert.equal(s.cls("key").length, 14, `${id}: still editable`);
+    assert.equal(s.cls("home-key").length, 10, `${id}: still editable`);
     assert.equal(s.cls("protected-keys").length, 0, `${id}: never syncing`);
   }
   s.server.deck = deckState(at("v3"));
   s.server.screen = screenAt(at("v3"));
   await s.settle();
-  assert.equal(s.cls("key").length, 14);
+  assert.equal(s.cls("home-key").length, 10);
 });
 
-test("a folder waits for its own reads, then shows it; D200 shows no hardware there", async (t) => {
+test("a folder waits for its own reads, then opens in the editor; D200 shows no hardware there", async (t) => {
   const s = await setup(t);
-  await s.click(s.cls("view-tab")[1]);
   const folder = at("f1", [[0, 4]], 1);
   await s.state(folder);
-  assert.equal(s.cls("key").length, 0);
+  assert.equal(s.cls("home-key").length, 0);
   assert.equal(s.cls("preview-key").length, 0);
   assert.equal(s.cls("protected-keys").length, 1, "syncing");
   assert.equal(s.cls("extras").length, 0);
@@ -114,25 +112,41 @@ test("a folder waits for its own reads, then shows it; D200 shows no hardware th
   s.server.screen = screenAt(folder);
   await s.state(folder);
   await s.settle();
-  assert.equal(s.cls("place-keys").length, 1, "the folder's second page");
-  assert.equal(s.cls("preview-key").length, 14);
+  assert.equal(s.cls("transfer-up").length, 1, "inside Work");
+  assert.equal(s.cls("transfer-page")[1].props["aria-current"], "page", "on its second page");
+  assert.match(s.text(s.cls("home-key")[0]), /Stocks|주식/);
   assert.equal(s.cls("extras").length, 0, "no D200X controls on a D200");
   assert.equal(s.cls("phys").length, 0);
   assert.equal(s.cls("knob-dial").length, 0);
 });
 
-test("the same folder on a D200X keeps its buttons and knobs editable", async (t) => {
+test("a failed sync is not a dead end: the reason, a retry and Edit Home", async (t) => {
+  const s = await setup(t);
+  const folder = at("f1", [[0, 4]], 1);
+  await s.state(folder); // the reads keep answering the old place
+  for (let i = 0; i < 50 && !s.cls("switch-deck-view").length; i++) await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+  assert.equal(s.cls("home-key").length, 0);
+  assert.match(s.text(s.cls("deck")[0]), /could not be confirmed/, "says it could not catch up");
+  assert.ok(s.cls("deck-heading")[0].findAll((n) => n.type === "button").length === 2, "retry and Edit Home");
+
+  const editHome = s.cls("switch-deck-view")[0];
+  assert.ok(editHome, "Edit Home is offered once the sync gives up");
+  await s.click(editHome);
+  assert.equal(s.cls("home-key").length, 10, "the first home page opens");
+});
+
+test("the same folder on a D200X keeps its buttons and knobs editable next to its keys", async (t) => {
   const s = await setup(t, { extra: true });
-  await s.click(s.cls("view-tab")[1]);
   const folder = at("f1", [[0, 4]], 0);
   s.server.deck = deckState(folder, true);
   s.server.screen = screenAt(folder);
   await s.state(folder);
   await s.settle();
-  assert.equal(s.cls("place-keys").length, 1);
+  assert.equal(s.cls("transfer-up").length, 1);
   assert.equal(s.cls("extras").length, 1);
   await s.click(s.cls("phys")[0]);
-  assert.equal(s.cls("place-keys").length, 0, "the hardware inspector replaces the place one");
+  assert.ok(s.all((p) => p["aria-label"] === "phys:0")[0], "the input's own inspector");
+  assert.equal(s.cls("transfer-up").length, 1, "the folder stays on screen");
 });
 
 const devAndMedia = () => {
@@ -186,8 +200,7 @@ test("T06: a save from an old base is refused and compared; the draft survives a
   const home = at("v1");
   s.server.deck = withHome(deckState(home), [row()]);
   await s.move(home);
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.cls("key")[2]);
+  await s.click(s.cls("home-key")[2]);
   const pick = () => s.all((p) => p["aria-label"] === "btn:2")[0];
   await s.change(pick(), "volume_up");
   // Another window saves key 6 meanwhile; this window refetches on the event.
@@ -218,8 +231,7 @@ test("T06: a retry after a lost answer is not saved twice", async (t) => {
   const home = at("v1");
   s.server.deck = withHome(deckState(home), [row()]);
   await s.move(home);
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.cls("key")[2]);
+  await s.click(s.cls("home-key")[2]);
   await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
   // The first save landed but its answer was lost.
   s.server.answers.push({ lost: true });
@@ -248,8 +260,7 @@ test("T05: the deck switching profiles mid-edit neither moves the edit nor switc
   const home = at("v1");
   s.server.deck = twoProfiles(deckState(home), "A");
   await s.move(home);
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.cls("key")[2]);
+  await s.click(s.cls("home-key")[2]);
   await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
   // The deck switches to B.
   const onB = { ...at("b1"), profile_id: "B" };
@@ -265,7 +276,7 @@ test("T05: the deck switching profiles mid-edit neither moves the edit nor switc
   assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"));
   assert.equal(s.server.puts.length, 0);
   // Edit A again and save: A only, and no profile switch is requested.
-  await s.click(s.cls("key")[3]);
+  await s.click(s.cls("home-key")[3]);
   await s.change(s.all((p) => p["aria-label"] === "btn:3")[0], "volume_down");
   await s.click(saveButton(s));
   await s.settle();
@@ -311,8 +322,7 @@ test("a draft whose profile was deleted can be copied to a new profile and saved
   s.server.deck = two(deckState(home), [a, b], { A: "a1", B: "b1" });
   await s.move(home);
   await s.click(s.cls("profile-tab")[1]);
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.cls("key")[2]);
+  await s.click(s.cls("home-key")[2]);
   await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
   s.server.deck = two(s.server.deck, [a], { A: "a1" });
   await s.event("assignments");
@@ -346,8 +356,7 @@ test("a save into a profile created again under the same id keeps the draft, say
   s.server.deck = two(deckState(home), [a, b], { A: "a1", B: "b1" });
   await s.move(home);
   await s.click(s.cls("profile-tab")[1]);
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.cls("key")[2]);
+  await s.click(s.cls("home-key")[2]);
   await s.change(s.all((p) => p["aria-label"] === "btn:2")[0], "volume_up");
   s.server.answers.push({ status: 409, body: { error: "profile_replaced" } });
   await s.click(saveButton(s));

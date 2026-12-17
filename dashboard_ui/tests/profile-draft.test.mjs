@@ -261,3 +261,37 @@ test("save conflicts: units, what landed, and applying mine again on the latest"
   const home = conflict(origin, origin, { assignments: origin.assignments, global: origin.physical, pages: [row("stocks")] });
   assert.deepEqual(home.mine, ["home"]);
 });
+
+test("one device editor: what a selection edits, where it applies, and which keys trade places", async () => {
+  const { slotScope, sharedSwap, crossScope, swapShared, offersActions } = await import("../src/domain/deviceEditor.js");
+  const home = { path: [], page: 0, feature: null };
+  const folder = { path: [[0, 4]], page: 1, feature: null };
+  const feature = { path: [], page: 0, feature: 6 };
+  const legacy = { "btn:2": "volume_up" };
+  assert.deepEqual(slotScope("btn:2", home, true, legacy), { kind: "slot", scope: "page", firstHome: true, legacy: true });
+  assert.deepEqual(slotScope("btn:2", folder, true, legacy), { kind: "slot", scope: "page", firstHome: false, legacy: false });
+  assert.deepEqual(slotScope("btn:10", folder), { kind: "shared", scope: "shared", wide: false });
+  assert.equal(slotScope("btn:13", home).wide, true);
+  for (const btn of ["btn:0", "btn:10", "btn:13"]) assert.deepEqual(slotScope(btn, feature, true), { kind: "locked" });
+  // Buttons and knobs: the profile on a D200X; never on a D200 or an unknown model, feature screens included.
+  assert.deepEqual(slotScope("knob:1:press", feature, true), { kind: "input", scope: "profile" });
+  for (const extra of [false, undefined, null, "true"]) assert.deepEqual(slotScope("phys:0", home, extra), { kind: "hidden" });
+  // 11–14 trade only among themselves; the wide key takes no app; two empty keys have nothing to trade.
+  const app = { type: "app", name: "A", path: "/A.app" };
+  assert.equal(sharedSwap({ "btn:10": "home" }, 10, 12), true);
+  assert.equal(sharedSwap({ "btn:10": "home" }, 10, 3), false);
+  assert.equal(sharedSwap({}, 10, 11), false);
+  assert.equal(sharedSwap({ "btn:10": app }, 10, 13), false);
+  assert.equal(sharedSwap({ "btn:13": "home", "btn:11": app }, 13, 11), false);
+  assert.equal(crossScope(3, 10), true);
+  assert.equal(crossScope(10, 13), false);
+  assert.deepEqual(swapShared({ assignments: { "btn:10": "home", "btn:1": "x" } }, 10, 13).assignments, { "btn:1": "x", "btn:13": "home" });
+  assert.equal(swapShared({ assignments: { "btn:10": "home" } }, 10, 2), null);
+  // Device actions on 1–10: first home page only, on an empty slot or one that already has one.
+  assert.equal(offersActions("", {}, home, 7), true);
+  assert.equal(offersActions("summary", {}, home, 0), false, "never covers a slot that holds something");
+  assert.equal(offersActions("summary", { "btn:0": "home" }, home, 0), true, "an existing cover can be changed or cleared");
+  assert.equal(offersActions("", {}, folder, 7), false);
+  assert.equal(offersActions("", {}, { path: [], page: 1 }, 7), false);
+  assert.equal(offersActions("", {}, home, 10), false);
+});

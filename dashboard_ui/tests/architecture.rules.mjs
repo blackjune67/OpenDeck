@@ -2,8 +2,9 @@
 // See architecture.test.mjs.
 //
 // Layers: app → features → shared → domain. Inside features, each top-level feature only
-// imports itself; inside profiles, the two tabs (deck-inputs, home-editor) do not import
-// each other, and both may use app-picker and the profiles root.
+// imports itself; inside profiles, the two parts (deck-inputs, home-editor) do not import
+// each other, and both may use app-picker and the profiles root. The root (DeviceEditor)
+// composes both into one editor and hands pieces across through props.
 //
 // ArchUnitTS reads only `import … from` declarations and ignores package imports, so two
 // adhereTo rules parse each file with TypeScript to also cover `export … from`, dynamic
@@ -20,7 +21,7 @@ export const BROWSER_GLOBALS = [
   "window", "document", "fetch", "crypto", "localStorage", "sessionStorage", "navigator",
   "EventSource", "XMLHttpRequest", "globalThis", "location", "history", "Image",
 ];
-export const PROFILE_TABS = ["deck-inputs", "home-editor", "app-picker"];
+export const PROFILE_PARTS = ["deck-inputs", "home-editor", "app-picker"];
 
 // "src/features/profiles/deck-inputs/X.jsx" → { layer: "features", feature: "profiles", part: "deck-inputs" }
 export function layerOf(rel) {
@@ -29,7 +30,7 @@ export function layerOf(rel) {
   const layer = p.length > 2 ? p[1] : "root";
   if (layer !== "features") return { layer };
   const feature = p[2];
-  const part = feature === "profiles" && PROFILE_TABS.includes(p[3]) && p.length > 4 ? p[3] : null;
+  const part = feature === "profiles" && PROFILE_PARTS.includes(p[3]) && p.length > 4 ? p[3] : null;
   return { layer, feature, part };
 }
 

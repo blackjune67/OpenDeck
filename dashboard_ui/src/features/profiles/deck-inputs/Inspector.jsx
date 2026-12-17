@@ -43,7 +43,7 @@ export default function Inspector({ selected, view, deck, cover, onChange, onCha
     <aside className="card inspector" aria-label={t("profiles.selectedInput")}>
       <div className="inspector-head">
         <h2 className="inspector-title">{title}</h2>
-        <span className="inspector-scope">{t(shared ? "profiles.scopeProfile" : "profiles.scopeHome")}</span>
+        <span className="inspector-scope">{t(shared ? "profiles.scopeProfile" : Number(idx) >= 10 ? "profiles.scopeShared" : "profiles.scopeHome")}</span>
       </div>
       {slots.map((slot) => (
         <div key={slot} className={`assign${slots.length > 1 && slot === selected ? " is-selected" : ""}`}>

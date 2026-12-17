@@ -209,7 +209,8 @@
    declared, so the semantic names are re-declared here as well as the palette. */
 .preview-body,
 .deck,
-.home-screen {
+.home-screen,
+.home-main .extras {
   --void: #08090a;
   --carbon: #0f1011;
   --obsidian: #161718;

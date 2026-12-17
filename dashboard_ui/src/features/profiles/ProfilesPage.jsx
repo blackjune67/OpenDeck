@@ -19,10 +19,9 @@ import { useToast } from "../../shared/ui/Toast.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import ProfileToolbar from "./ProfileToolbar.jsx";
 import ConflictDialog from "./ConflictDialog.jsx";
-import { actionName, slotName } from "../../shared/deck/slotLabels.js";
+import { slotName } from "../../shared/deck/slotLabels.js";
 import { useProfileDraft } from "./useProfileDraft.js";
-import DeckInputsTab from "./deck-inputs/DeckInputsTab.jsx";
-import FolderEditor from "./home-editor/FolderEditor.jsx";
+import DeviceEditor from "./DeviceEditor.jsx";
 
 import { newId } from "../../shared/id/newId.js";
 
@@ -30,7 +29,6 @@ const api = sendJson;
 const CONFLICTS = ["profile_changed", "profile_trashed", "profile_deleted", "profile_replaced"];
 // The editor at the nearest place that exists in `pages`.
 const nearest = (editor, pages) => ({ ...editor, ...nearestPlace(pages, editor.path, editor.page), selected: null });
-const slotIndex = (selected) => (selected?.startsWith("btn:") && Number(selected.slice(4)) < 10 ? Number(selected.slice(4)) : 0);
 
 // The profile screen. It keeps three things apart:
 // - DeviceView: where the deck is (live events and deck reads), never changed here;
@@ -63,9 +61,6 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const [dialog, setDialog] = React.useState(null);
   const [clash, setClash] = React.useState(null); // 저장 충돌: { latest, token, mine, theirs, both }
   const [replaced, setReplaced] = React.useState(null); // 같은 ID로 다시 만들어진 프로필에 저장하려 한 경우의 ID
-  // 홈 화면 배치와 키·버튼·노브 지정은 서로 다른 일이라 한 번에 하나만 보여 준다 (초안은 함께 유지)
-  const [tab, setTab] = React.useState(() => sessionStorage.getItem("opendeck.profileTab") || "home");
-  const pickTab = (id) => { setTab(id); sessionStorage.setItem("opendeck.profileTab", id); };
 
   React.useEffect(() => { onDirty?.(dirty); }, [dirty]);
   // "Created again" belongs to the draft that hit it: once no changes are left, it is over.
@@ -106,7 +101,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const activeId = device.active ?? deck.profiles.active;
   const backToDeck = () => (editId === activeId && device.connected ? following : editor);
 
-  // What the keys tab shows. Following: the deck's own place (deckView.js). Pinned: the
+  // What the editor shows. Following: the deck's own place (deckView.js). Pinned: the
   // pinned place, with the deck's picture only while the deck is there.
   const there = !editor.follow && deckIsThere(place, device) && sameView(device.view, screen?.view) ? screen : null;
   const display = editor.follow
@@ -313,48 +308,13 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
                       }}
                       onPurge={(p) => act("DELETE", `api/trash/${p.id}`, undefined, t("profiles.purged"))} />
 
-      <div className="view-tabs" role="tablist" aria-label={t("profiles.inputsFor", { name: serverProfile.name })}>
-        {[["home", "home", "profiles.tabHome"], ["inputs", "keyboard", "profiles.tabInputs"]].map(([id, icon, label]) => (
-          <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id}
-                  tabIndex={tab === id ? 0 : -1} className={`view-tab${tab === id ? " is-selected" : ""}`}
-                  onClick={() => pickTab(id)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                    const next = id === "home" ? "inputs" : "home";
-                    pickTab(next);
-                    document.getElementById(`tab-${next}`)?.focus();
-                  }}>
-            <Icon name={icon} />{id === "inputs" ? t.inputs(label, extraInputs) : t(label)}
-          </button>
-        ))}
-      </div>
-      <p className="view-desc">{tab === "home" ? t("profiles.tabHomeDesc") : t.inputs("profiles.tabInputsDesc", extraInputs)}</p>
-
-      <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>
-      <FolderEditor key={editId} pages={pages} assignments={view.assignments} extraInputs={extraInputs}
-                    place={{ path: place.path, page: place.page, slot: slotIndex(place.selected) }}
-                    waiting={editor.follow && display.mode === "syncing"}
-                    onPlace={(next) => { begin(); setEditor(openPlace(place, next.path, next.page, `btn:${next.slot}`)); }}
-                    onBegin={() => hold()}
-                    assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
-                    onEditKey={i => { hold({ selected: `btn:${i}` }); pickTab("inputs"); }}
-                    saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
-                    emptied={view.emptied || []} onTrash={change => edit({ ...view, ...change })}
-                    quickPages={view.quickPages}
-                    onChange={(pages, created) => edit({
-                      ...view, pages,
-                      quickPages: created ? [...(view.quickPages || []), created] : view.quickPages,
-                    })} />
-      </div>
-      <div role="tabpanel" id="panel-inputs" aria-labelledby="tab-inputs" hidden={tab !== "inputs"} className="editor">
-        <DeckInputsTab key={`${editId}-${display.mode}`} deck={deck} profile={serverProfile} draft={draft} view={view}
-                       mode={display.mode} screen={display.screen} place={display.place}
-                       pinned={!editor.follow} deckAway={!editor.follow && !deckIsThere(place, device)}
-                       onEditHome={(on) => (on ? hold({ path: [], page: 0, feature: null, viewId: null, selected: null }) : leaveTo(following))}
-                       onEditPlace={(at, slot) => { hold({ path: at.path, page: at.page, feature: null, viewId: null, selected: `btn:${slot}` }); pickTab("home"); }}
-                       syncFailed={syncFailed} onRetry={retrySync} selected={place.selected ?? "btn:0"} onSelect={(slot) => hold({ selected: slot })}
-                       onBegin={() => hold()} onDraft={edit} onNotice={setNotice} />
-      </div>
+      <DeviceEditor key={editId} deck={deck} profile={serverProfile} draft={draft} view={view}
+                    display={display} place={place} selected={place.selected ?? "btn:0"} extraInputs={extraInputs}
+                    deckAway={!editor.follow && !deckIsThere(place, device)} syncFailed={syncFailed} onRetry={retrySync}
+                    onEditHome={() => hold({ path: [], page: 0, feature: null, viewId: null, selected: null })}
+                    onPlace={(next) => { begin(); setEditor(openPlace(place, next.path, next.page, next.slot == null ? place.selected : `btn:${next.slot}`)); }}
+                    onSelect={(slot) => hold({ selected: slot })}
+                    onBegin={() => hold()} onDraft={edit} />
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">

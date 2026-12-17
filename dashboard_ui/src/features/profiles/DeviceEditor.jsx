@@ -1,0 +1,210 @@
+import React from "react";
+import { NONE, WIDE_KEY } from "../../domain/deckSlots.js";
+import { crossScope, offersActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
+import { coveredSlots, draftBase, setSlot, setSlots } from "../../domain/profileDraft.js";
+import { blockedFolder } from "../../domain/navigation.js";
+import { useT } from "../../shared/i18n/i18n.jsx";
+import { Icon } from "../../shared/ui/Icon.jsx";
+import { actionName, screenLabel, slotName } from "../../shared/deck/slotLabels.js";
+import ScreenPreview from "../../shared/deck/ScreenPreview.jsx";
+import { ActionPicker } from "./deck-inputs/ActionPicker.jsx";
+import { Cap } from "./deck-inputs/Cap.jsx";
+import Inspector from "./deck-inputs/Inspector.jsx";
+import { Knob } from "./deck-inputs/Knob.jsx";
+import FolderEditor from "./home-editor/FolderEditor.jsx";
+import { coverText } from "./coverText.js";
+
+const SHARED = [10, 11, 12, WIDE_KEY];
+
+// The D200X buttons and knobs. Never rendered unless the deck reports extra_inputs === true.
+function Extras({ view, deck, selected, onSelect }) {
+  const t = useT();
+  return (
+    <div className="extras">
+      <div className="extras-group">
+        <span className="extras-label">{t("profiles.buttons")}</span>
+        <div className="extras-items">
+          {[0, 1].map((i) => {
+            const slot = `phys:${i}`;
+            return (
+              <button key={slot} type="button" className={`phys${selected === slot ? " is-selected" : ""}`}
+                      aria-label={slotName(slot, t)} aria-pressed={selected === slot} onClick={() => onSelect(slot)}>
+                <span className="key-num">B{i + 1}</span>
+                <Cap value={view.global[slot]} deck={deck} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="extras-group">
+        <span className="extras-label">{t("profiles.knobs")}</span>
+        <div className="extras-items">
+          {[0, 1, 2].map((k) => <Knob key={k} k={k} view={view} deck={deck} selected={selected} onSelect={onSelect} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The profile's one editor, shaped like the deck. Home and folders: the folder editor's grid
+// for keys 1–10, the shared keys 11–14 under it, the D200X inputs below, and one inspector
+// for whatever is selected. Feature screens: the deck's picture, locked, with the inputs.
+// display: { mode: "home" | "location" | "preview" | "syncing", screen } (ProfilesPage).
+export default function DeviceEditor({
+  deck, profile, draft, view, display, place, selected, extraInputs, deckAway, syncFailed,
+  onRetry, onEditHome, onPlace, onSelect, onBegin, onDraft,
+}) {
+  const t = useT();
+  const [drag, setDrag] = React.useState(null); // { from, over } among keys 11–14
+  const [broken, setBroken] = React.useState({}); // screen pictures that failed: show the name
+  const [refused, setRefused] = React.useState(false); // a key 1–10 is being dragged onto 11–14
+  const extra = extraInputs === true;
+  const pages = view.pages || profile.home_pages;
+  const sel = !extra && !selected.startsWith("btn:") ? "btn:0" : selected;
+  const scope = slotScope(sel, place, extra, view.assignments);
+  const base = () => draftBase(draft, profile);
+  const editing = display.mode === "home" || display.mode === "location";
+  const screen = display.screen;
+
+  const swap = (a, b) => {
+    const next = swapShared(base(), a, b);
+    if (!next) return;
+    onDraft(next);
+    onSelect(`btn:${b}`);
+  };
+  // The wide key's long press leaves a folder while it has no profile key; warn when covering it traps a page.
+  const wideCover = () => {
+    if (sel !== `btn:${WIDE_KEY}` || !view.assignments[sel]) return null;
+    const { [sel]: _, ...uncovered } = view.assignments;
+    const trap = blockedFolder(pages, view.assignments, view.global, extra);
+    return trap && !blockedFolder(pages, uncovered, view.global, extra) ? t("cover.wideExit", trap) : null;
+  };
+  const inspector = (
+    <div className="inspector-focus" onFocusCapture={() => onBegin()}>
+      <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
+                 cover={wideCover()}
+                 clockStyle={view.clockStyle ?? profile.clock_style}
+                 onClockChange={(clockStyle) => onDraft({ ...base(), clockStyle })}
+                 onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}
+                 onSwap={swap} canDrop={(a, b) => sharedSwap(view.assignments, a, b)} />
+    </div>
+  );
+
+  // Keys 11–14: the same on the profile's home and every folder.
+  const sharedKey = (i) => {
+    const slot = `btn:${i}`;
+    const value = view.assignments[slot];
+    const off = value === NONE;
+    const assigned = off ? t("action.keyOff") : actionName(value, deck, t);
+    const label = assigned || screenLabel(screen, slot) || t("profiles.pageDefault");
+    // The deck's own picture, only while it still shows what is saved for this key.
+    const k = screen?.keys?.find((x) => x.slot === slot);
+    const unchanged = JSON.stringify(value) === JSON.stringify(profile.assignments[slot]);
+    const src = value?.icon ? "data:image/png;base64," + value.icon
+      : unchanged && !assigned && k?.icon ? `api/deck/screen/icon/${i}.png?rev=${k.rev}` : null;
+    const icon = src && !broken[src];
+    const canMove = SHARED.some((j) => sharedSwap(view.assignments, i, j));
+    const ok = drag && sharedSwap(view.assignments, drag.from, i);
+    return (
+      <button key={slot} type="button"
+              className={`key is-shared${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}${canMove ? " is-movable" : ""}${drag?.from === i ? " is-dragging" : ""}${drag && drag.over === i && ok ? " is-drop-target" : ""}${drag && !ok && drag.from !== i ? " is-drop-blocked" : ""}`}
+              aria-label={`${slotName(slot, t)} · ${label}`} aria-pressed={sel === slot} onClick={() => onSelect(slot)}
+              draggable={canMove}
+              onDragStart={(e) => { onBegin(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-opendeck-shared", String(i)); setDrag({ from: i, over: null }); }}
+              onDragEnter={(e) => { if (ok) { e.preventDefault(); setDrag((d) => d && { ...d, over: i }); } }}
+              onDragOver={(e) => {
+                if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; return; }
+                // A key 1–10 dragged here: say why it cannot land (below the grid).
+                if (!drag && !refused) setRefused(true);
+              }}
+              onDragLeave={() => { setRefused(false); setDrag((d) => (d && d.over === i ? { ...d, over: null } : d)); }}
+              onDrop={(e) => { e.preventDefault(); setRefused(false); if (drag && !crossScope(drag.from, i)) swap(drag.from, i); setDrag(null); }}
+              onDragEnd={() => setDrag(null)}>
+        {icon && <img className="key-icon" src={src} alt="" draggable={false} onError={() => setBroken((b) => ({ ...b, [src]: true }))} />}
+        <span className="key-num">{i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
+        {assigned
+          ? off ? <span className="keycap" title={assigned}>{assigned}</span> : <Cap value={value} deck={deck} />
+          : !icon && <span className="key-default" title={label}>{label}</span>}
+      </button>
+    );
+  };
+  const inputs = extra
+    ? <Extras view={view} deck={deck} selected={sel} onSelect={onSelect} />
+    : <p className="deck-note">{t("profiles.d200xOnly")}</p>;
+
+  // The old fixed-key format: a device action on a first-home slot (stage 4 moves it into the layout).
+  const slotActions = (i) => {
+    const slot = `btn:${i}`;
+    if (!offersActions((pages[0] || [])[i], view.assignments, place, i)) return null;
+    const covered = coveredSlots(view.assignments, pages[0]).find((c) => c.i === i);
+    return (
+      <div className="home-field slot-action">
+        <span className="field-label">{t("home.deviceAction")}</span>
+        <ActionPicker slot={slot} value={view.assignments[slot]} deck={deck} onChange={(v) => onDraft(setSlot(base(), slot, v))} />
+        <p className="field-hint">{t(view.assignments[slot] ? "home.deviceActionClear" : "home.deviceActionHint")}</p>
+        {covered && <p className="cover-warning" role="status"><Icon name="alert" />{coverText(covered, t)}</p>}
+      </div>
+    );
+  };
+
+  if (editing) {
+    const homeSlot = scope.kind === "slot" ? Number(sel.split(":")[1]) : null;
+    return (
+      <FolderEditor pages={pages} assignments={view.assignments} extraInputs={extra}
+                    place={{ path: place.path, page: place.page, slot: homeSlot }}
+                    onPlace={onPlace} onBegin={onBegin}
+                    assignmentLabel={(i) => actionName(view.assignments[`btn:${i}`], deck, t)}
+                    saved={profile.folder_trash || []} trash={view.trash ?? profile.folder_trash ?? []}
+                    emptied={view.emptied || []} onTrash={(change) => onDraft({ ...view, ...change })}
+                    quickPages={view.quickPages}
+                    onChange={(next, created) => onDraft({
+                      ...view, pages: next,
+                      quickPages: created ? [...(view.quickPages || []), created] : view.quickPages,
+                    })}
+                    bottom={<div className="deck-bottom" role="group" aria-label={t("profiles.sharedKeys")}>{SHARED.map(sharedKey)}</div>}
+                    below={<>
+                      {inputs}
+                      {/* Why keys 1–10 and 11–14 never trade places, said louder while one is dragged across. */}
+                      <p className={`scope-hint${refused || drag ? " is-alert" : ""}`} role={refused ? "alert" : undefined}>
+                        <Icon name="layers" />{t(refused || drag ? "profiles.scopeDrag" : "profiles.scopeHint")}
+                      </p>
+                    </>}
+                    panel={homeSlot == null ? inspector : null}
+                    slotActions={slotActions} />
+    );
+  }
+
+  // A feature screen or a place still syncing: the 14 keys cannot be picked, edited or dropped on.
+  const preview = display.mode === "preview";
+  return (
+    <div className="editor">
+      <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: profile.name })}>
+        <div className="section-label deck-heading">
+          {preview
+            ? <span className="protected-label"><Icon name="lock" />{t("profiles.previewTitle", { page: screen?.page_name || t("profiles.featureScreen") })}</span>
+            : <span className="protected-label" role="status"><Icon name="rotateCw" />{t("profiles.syncing")}</span>}
+          {!preview && <button type="button" className="btn btn-sm" onClick={onRetry}><Icon name="rotateCw" />{t("profiles.syncRetry")}</button>}
+          {(preview || syncFailed) && (
+            <button type="button" className="btn btn-sm switch-deck-view" onClick={onEditHome}>
+              <Icon name="home" />{t("profiles.editHome")}
+            </button>
+          )}
+        </div>
+        <div className="deck">
+          {preview
+            ? (screen ? <ScreenPreview screen={screen} /> : <p className="preview-empty">{t(deckAway ? "profiles.deckAway" : "status.waiting")}</p>)
+            : <p className="preview-empty" role="status">{t(syncFailed ? "profiles.syncFailed" : "profiles.syncingHint")}</p>}
+          {extra && <Extras view={view} deck={deck} selected={sel} onSelect={onSelect} />}
+        </div>
+        {!extra && <p className="deck-note">{t("profiles.d200xOnly")}</p>}
+      </section>
+      {sel.startsWith("btn:") ? (
+        <aside className="card inspector protected-keys">
+          <h2 className="inspector-title">{t(preview ? "profiles.protectedTitle" : "profiles.syncing")}</h2>
+          <p>{t(preview ? "profiles.protectedHint" : "profiles.syncingKeys")}</p>
+          {extra && <p>{t("profiles.hardwareHint")}</p>}
+        </aside>
+      ) : inspector}
+    </div>
+  );
+}
