@@ -1071,11 +1071,24 @@ fn app_picker_saves_icons_keeps_missing_keys_and_repicks_in_place() {
     let mut deck = Deck::start(port, true);
     deck.ready();
     let catalog = get(port, "/api/apps");
-    let mut apps = catalog
-        .as_array()
-        .unwrap()
+    let listed = catalog.as_array().unwrap();
+    // Only the picker's two groups are listed; helpers and background apps are not.
+    for app in listed {
+        let path = app["path"].as_str().unwrap();
+        let group = app["group"].as_str().unwrap();
+        assert!(group == "mine" || group == "system", "{app}");
+        assert!(!path.starts_with("/Library/"), "{path}");
+    }
+    let mut apps = listed
         .iter()
-        .filter(|p| p.as_str().unwrap().starts_with("/System/Applications/"));
+        .filter(|a| {
+            a["group"] == "system"
+                && a["path"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("/System/Applications/")
+        })
+        .map(|a| &a["path"]);
     let pick = |path: &Value| api(port, "POST", "/api/apps/pick", json!({"path":path}), 200);
     let first = pick(apps.next().unwrap());
     let second = pick(apps.next().unwrap());

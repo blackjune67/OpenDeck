@@ -3,7 +3,12 @@
 use crate::{deck, util};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, io::Cursor, path::Path, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Cursor,
+    path::Path,
+    process::Command,
+};
 
 fn bundle(path: &str) -> bool {
     let p = Path::new(path);
@@ -16,7 +21,38 @@ pub fn installed(path: &str) -> bool {
     bundle(path) && Path::new(path).join("Contents/Info.plist").is_file()
 }
 
-pub fn catalog() -> BTreeSet<String> {
+/// The app picker's lists: "mine" (apps the user installed) and "system". Anything
+/// else (helpers, updaters, background apps under /Library or Application Support)
+/// has no group and is left out of the list. A saved key keeps working either way.
+pub fn group(path: &str, home: Option<&Path>) -> Option<&'static str> {
+    let p = Path::new(path);
+    let system = [
+        "/System/Applications",
+        "/System/Library/CoreServices/Applications",
+    ];
+    let mine = home.map(|h| h.join("Applications"));
+    let in_mine = p.starts_with("/Applications") || mine.is_some_and(|m| p.starts_with(m));
+    if system.iter().any(|root| p.starts_with(root))
+        || (p.file_name() == Some("Safari.app".as_ref()) && (in_mine || p.starts_with("/System")))
+    {
+        Some("system")
+    } else if in_mine {
+        Some("mine")
+    } else {
+        None
+    }
+}
+
+/// Installed apps the picker lists, by path, with their group.
+pub fn catalog() -> BTreeMap<String, &'static str> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    found()
+        .into_iter()
+        .filter_map(|p| group(&p, home.as_deref()).map(|g| (p, g)))
+        .collect()
+}
+
+fn found() -> BTreeSet<String> {
     // Spotlight includes apps installed outside the standard Applications folders.
     let indexed = util::output(util::run(
         Command::new("/usr/bin/mdfind")
@@ -33,6 +69,7 @@ pub fn catalog() -> BTreeSet<String> {
     let mut roots = vec![
         Path::new("/Applications").to_owned(),
         Path::new("/System/Applications").to_owned(),
+        Path::new("/System/Library/CoreServices/Applications").to_owned(),
     ];
     if let Some(home) = std::env::var_os("HOME") {
         roots.push(Path::new(&home).join("Applications"));
@@ -282,5 +319,37 @@ end idle"#,
         device
             .send(1, &deck::bundle_icons(&icons).unwrap())
             .unwrap();
+    }
+
+    #[test]
+    fn picker_groups_keep_user_and_system_apps_and_drop_helpers() {
+        let home = Path::new("/Users/sam");
+        let g = |p| group(p, Some(home));
+        for p in [
+            "/Applications/Slack.app",
+            "/Applications/Adobe Photoshop/Adobe Photoshop.app",
+            "/Users/sam/Applications/Tool.app",
+        ] {
+            assert_eq!(g(p), Some("mine"), "{p}");
+        }
+        for p in [
+            "/System/Applications/Notes.app",
+            "/System/Applications/Utilities/Terminal.app",
+            "/System/Library/CoreServices/Applications/Archive Utility.app",
+            "/Applications/Safari.app",
+            "/System/Cryptexes/App/System/Applications/Safari.app",
+        ] {
+            assert_eq!(g(p), Some("system"), "{p}");
+        }
+        for p in [
+            "/System/Library/CoreServices/Finder.app",
+            "/Library/Application Support/Vendor/Updater.app",
+            "/Users/sam/Library/Application Support/JetBrains/jcef Helper.app",
+            "/Applicationsish/Odd.app",
+            "/Users/other/Applications/Theirs.app",
+        ] {
+            assert_eq!(g(p), None, "{p}");
+        }
+        assert_eq!(group("/Users/sam/Applications/Tool.app", None), None);
     }
 }

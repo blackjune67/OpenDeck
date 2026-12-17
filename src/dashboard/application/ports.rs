@@ -12,8 +12,10 @@ pub trait ConfigStore {
 /// The apps installed on this machine. Separate from the format check of an app key
 /// (`Rules::valid_app`): an app that is not installed can still be a valid saved key.
 pub trait AppCatalog {
-    /// Installed app bundle paths, sorted.
-    fn list(&self) -> std::collections::BTreeSet<String>;
+    /// The installed apps the picker lists, by path, with their group ("mine" or
+    /// "system"). Helpers and background apps are not listed but can still be picked
+    /// and checked by path.
+    fn list(&self) -> std::collections::BTreeMap<String, &'static str>;
     /// The key for an installed app (path, name, icon), or `None` if it is not installed.
     fn pick(&self, path: &str) -> Option<Value>;
     fn installed(&self, path: &str) -> bool;

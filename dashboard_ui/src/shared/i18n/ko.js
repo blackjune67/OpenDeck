@@ -222,6 +222,8 @@ export const MESSAGES = {
   "bin.empty": "폴더 휴지통 비우기",
   "bin.emptyDraft": "저장하면 비운 항목이 영구 삭제됩니다.",
   "apps.pick": "설치된 앱 선택",
+  "apps.group.mine": "내 앱",
+  "apps.group.system": "시스템 앱",
   "apps.search": "앱 이름으로 찾기",
   "apps.none": "일치하는 앱이 없어요",
   "apps.repick": "앱 다시 선택",

@@ -336,7 +336,14 @@ fn serve(
         WebRoute::Events => return events(req, live.subscribe()),
         WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "opendeck"})),
         WebRoute::ClockPreview => clock_preview(path),
-        WebRoute::Apps => Reply::json(200, json!(apps.list())),
+        WebRoute::Apps => Reply::json(
+            200,
+            json!(apps
+                .list()
+                .into_iter()
+                .map(|(path, group)| json!({"path": path, "group": group}))
+                .collect::<Vec<_>>()),
+        ),
         WebRoute::Codex => {
             let enabled = live.bus.lock().unwrap().codex_enabled;
             let status = if enabled {
