@@ -16,6 +16,20 @@ struct Deck {
 
 impl Deck {
     fn start(port: u16, enabled: bool) -> Self {
+        Self::with_commands(port, enabled, &[])
+    }
+
+    fn with_commands(port: u16, enabled: bool, commands: &[(&str, &str)]) -> Self {
+        Self::spawn(port, enabled, commands, false)
+    }
+
+    /// 임시 폴더를 HOME으로 쓴다. Codex 상태가 실제 계정 파일을 읽지 않는다.
+    fn with_home(port: u16) -> Self {
+        Self::spawn(port, true, &[], true)
+    }
+
+    fn spawn(port: u16, enabled: bool, commands: &[(&str, &str)], home: bool) -> Self {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.json");
         std::fs::write(
@@ -29,7 +43,19 @@ impl Deck {
             .to_string(),
         )
         .unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentdeck"));
+        if !commands.is_empty() {
+            for (name, script) in commands {
+                let path = dir.path().join(name);
+                std::fs::write(&path, script).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            cmd.env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()));
+        }
+        if home {
+            cmd.env("HOME", dir.path());
+        }
+        let child = cmd
             .env("CLAUDE_CONFIG_DIR", dir.path().join("Claude profile"))
             .arg("--config")
             .arg(&config)
@@ -114,6 +140,66 @@ fn api(port: u16, method: &str, path: &str, body: Value, status: u16) -> Value {
 
 fn get(port: u16, path: &str) -> Value {
     api(port, "GET", path, Value::Null, 200)
+}
+
+#[test]
+fn agy_uses_the_selected_cli_and_returns_only_usage_fields() {
+    let port = available_port();
+    let mut deck = Deck::with_commands(
+        port,
+        true,
+        &[
+            (
+                "agy",
+                r#"#!/bin/sh
+case "$*" in
+  --version) echo 1.5.32 ;;
+  "usage --json")
+    if [ -f "${0%/*}/login" ]; then
+      echo 'Error: Please sign in to view account usage.' >&2
+      exit 1
+    fi
+    echo '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"private","buckets":[{"window":"5h","remaining_fraction":0.75},{"window":"weekly","remaining_fraction":0.5}]}]}}}'
+    ;;
+  *) exit 1 ;;
+esac
+"#,
+            ),
+            (
+                "ssh",
+                r#"#!/bin/sh
+cat >/dev/null
+echo "{\"checked\":$(date +%s),\"code\":3}"
+"#,
+            ),
+        ],
+    );
+    deck.ready();
+    assert_eq!(get(port, "/api/agy"), json!({"state":"off"}));
+    let change = |enabled: bool, host: &str| {
+        api(
+            port,
+            "PUT",
+            "/api/settings",
+            json!({"values":{"agy.enabled":enabled,"agy.host":host}}),
+            200,
+        )
+    };
+    change(true, "");
+    let local = get(port, "/api/agy");
+    assert!(local["checked"].as_i64().unwrap() > 0);
+    assert_eq!(
+        local,
+        json!({"state":"live","checked":local["checked"],"five":25.0,"week":50.0})
+    );
+    change(true, "test-mac");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"login"}));
+    std::fs::write(deck._dir.path().join("login"), "").unwrap();
+    change(true, "");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"login"}));
+    change(false, "");
+    assert_eq!(get(port, "/api/agy"), json!({"state":"off"}));
+    request(port, "POST", "/api/agy", None, 404);
 }
 
 #[test]
@@ -1302,4 +1388,37 @@ fn refactor_contracts_error_bodies_and_edge_routes() {
         api(port, "POST", "/api/profiles/B/restore", Value::Null, 409),
         json!({"error":"limit","message":"at most 5 active profiles; delete one first"})
     );
+}
+
+#[test]
+fn codex_status_uses_only_the_session_log_under_home() {
+    let port = available_port();
+    let mut deck = Deck::with_home(port);
+    deck.ready();
+    assert_eq!(get(port, "/api/settings")["values"]["codex.enabled"], true);
+    assert_eq!(get(port, "/api/codex"), json!({"state":"missing"}));
+    // `~/.codex`가 없으면 캐시하지 않으므로 로그를 두면 바로 읽는다. auth.json이 없어 네트워크는 쓰지 않는다.
+    let sessions = deck._dir.path().join(".codex/sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let at = chrono::Utc::now();
+    std::fs::write(
+        sessions.join("session.jsonl"),
+        json!({"timestamp":at,"payload":{"type":"token_count","rate_limits":{
+            "limit_id":"codex",
+            "primary":{"window_minutes":300,"used_percent":25,"resets_at":at.timestamp()+600},
+            "secondary":{"window_minutes":10080,"used_percent":40,"resets_at":at.timestamp()+86400}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let status = get(port, "/api/codex");
+    assert_eq!(
+        status,
+        json!({"state":"log","checked":at.timestamp(),"five":25.0,"week":40.0})
+    );
+    // 덱과 함께 쓰는 25초 캐시 안에서는 같은 결과를 준다.
+    std::fs::remove_dir_all(&sessions).unwrap();
+    assert_eq!(get(port, "/api/codex"), status);
+    request(port, "POST", "/api/codex", None, 404);
+    request(port, "PUT", "/api/codex", None, 404);
 }

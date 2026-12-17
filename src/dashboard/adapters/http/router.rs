@@ -22,6 +22,7 @@ pub enum WebRoute {
     Events,
     Status,
     Codex,
+    Agy,
     /// The installed app list.
     Apps,
     /// A JSON API call: read the body, then see [`api_route`].
@@ -39,6 +40,8 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::Status
     } else if get && path == "/api/codex" {
         WebRoute::Codex
+    } else if get && path == "/api/agy" {
+        WebRoute::Agy
     } else if get && path == "/api/apps" {
         WebRoute::Apps
     } else if path == "/api/settings"

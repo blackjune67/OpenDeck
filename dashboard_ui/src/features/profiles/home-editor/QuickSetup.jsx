@@ -40,7 +40,7 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
       <div className="setup-preview">
         <span className="setup-label">{t("quick.contents", { name })}</span>
         <ul className="setup-items">
-          {presets[name].map(id => <li key={id}>{t("home." + id)}</li>)}
+          {presets[name].map(id => <li key={id}>{t(id === "summary" ? "quick.summary" : "home." + id)}</li>)}
           {name === "모니터링" && <li className="is-sub">CPU · {t("quick.metrics")}</li>}
           {app ? <li className="is-app">{app.name}
             <button type="button" className="setup-remove" aria-label={t("quick.removeApp", { name: app.name })} onClick={() => setApp(null)}><Icon name="x" /></button>

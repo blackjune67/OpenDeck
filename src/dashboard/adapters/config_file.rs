@@ -37,7 +37,7 @@ impl ConfigFile {
             return None;
         }
         self.signature = signature;
-        Some(crate::load_config(&self.path))
+        Some(crate::config::load_config(&self.path))
     }
 
     /// Replace the file with `cfg`. On failure the file and the recorded signature are unchanged.

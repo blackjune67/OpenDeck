@@ -40,7 +40,7 @@ fn percentage(window: &Value) -> Option<f64> {
 fn window(value: &Value) -> Option<Value> {
     Some(json!({
         "used_percentage": percentage(value)?,
-        "resets_at": value.get("resets_at").filter(|v| crate::limits::timestamp(v).is_some()),
+        "resets_at": value.get("resets_at").filter(|v| crate::util::timestamp(v).is_some()),
     }))
 }
 
@@ -80,8 +80,7 @@ pub fn current(path: &Path, at: i64) -> Value {
     };
     let mut cached = cached;
     for key in ["five_hour", "seven_day"] {
-        if crate::limits::timestamp(&cached["rate_limits"][key]["resets_at"])
-            .is_some_and(|t| t <= at)
+        if crate::util::timestamp(&cached["rate_limits"][key]["resets_at"]).is_some_and(|t| t <= at)
         {
             cached["rate_limits"][key] = Value::Null;
         }

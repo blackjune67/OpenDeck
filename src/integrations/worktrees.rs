@@ -20,6 +20,21 @@ pub struct Worktree {
     agents: Vec<Value>,
 }
 impl Worktree {
+    /// 다른 모듈의 테스트가 정리 가능(병합됨·깨끗함) 여부만 정해 만든다.
+    #[cfg(test)]
+    pub(crate) fn sample(path: &str, removable: bool) -> Self {
+        Self {
+            path: path.into(),
+            repo: String::new(),
+            name: path.into(),
+            branch: String::new(),
+            dirty: usize::from(!removable),
+            age: None,
+            base: String::new(),
+            ahead: Some(0),
+            agents: vec![],
+        }
+    }
     fn state(&self) -> usize {
         if self.agents.iter().any(|a| a["status"] == "working") {
             3

@@ -1,8 +1,9 @@
 //! Native screen capture and image preparation.
 
 use crate::{
-    deck::{self, Device, Icons, Renderer},
-    locale, App, Tiles, Wide,
+    app::{App, Page},
+    deck::{self, Device, Icons, Renderer, Tiles, Wide},
+    presentation,
 };
 use anyhow::{bail, Context, Result};
 use std::{
@@ -20,7 +21,7 @@ const RECOVERY: Duration = Duration::from_millis(350);
 
 #[derive(PartialEq)]
 pub struct Frame {
-    pub page: u8,
+    pub page: Page,
     pub en: bool,
     pub original: Tiles,
     tiles: Tiles,
@@ -29,14 +30,14 @@ pub struct Frame {
 
 impl Frame {
     fn new(app: &App, now: i64, blink: bool) -> Self {
-        let (mut original, mut wide) = app.render_page(now, blink);
-        let mut tiles = original.clone();
-        app.overlay_inputs(&mut tiles, &mut wide);
-        locale::render(&mut tiles, &mut wide, app.en);
-        locale::render(&mut original, &mut Wide::default(), app.en);
+        let presentation::Composed {
+            original,
+            tiles,
+            wide,
+        } = presentation::compose(app, now, blink);
         Self {
-            page: app.page,
-            en: app.en,
+            page: app.nav().page,
+            en: app.en(),
             original,
             tiles,
             wide,
@@ -68,7 +69,7 @@ fn write(device: &Device, renderer: &Renderer, command: Command) -> Result<Done>
             let bytes = deck::bundle_icons(&icons)?;
             device
                 .send(1, &bytes)
-                .with_context(|| format!("page={} bytes={}", frame.page, bytes.len()))?;
+                .with_context(|| format!("page={} bytes={}", frame.page.id(), bytes.len()))?;
             Ok(Done::Screen(Sent { frame, icons }))
         }
         Command::Clock => {
@@ -229,7 +230,7 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Event;
+    use crate::deck::Event;
     use serde_json::json;
 
     fn ready() -> (Output, Receiver<Command>, mpsc::Sender<Result<Done>>) {
@@ -243,7 +244,7 @@ mod tests {
         let Command::Screen(frame) = commands.try_recv().unwrap() else {
             panic!("expected screen")
         };
-        assert_eq!(frame.page, page);
+        assert_eq!(frame.page.id(), page);
         Done::Screen(Sent {
             frame,
             icons: Icons::new(),
@@ -264,20 +265,29 @@ mod tests {
         let now = Instant::now();
         let mut at = now;
         let time = 1700000000;
-        app.go(1);
+        app.go(Page::Summary);
         out.update(&app, time, false);
         out.poll(now).unwrap();
         let first = screen(&commands, 1);
         for key in [12, 12, 10, 11] {
             at += Duration::from_secs(2);
-            app.press(key, Duration::ZERO);
+            for action in [1, 0] {
+                app.handle(
+                    Event {
+                        index: key,
+                        encoder: false,
+                        action,
+                    },
+                    false,
+                );
+            }
             out.update(&app, time, false);
             out.brightness(50);
             assert!(out.poll(at).unwrap().is_none());
             assert!(commands.try_recv().is_err());
         }
         results.send(Ok(first)).unwrap();
-        assert_eq!(out.poll(at).unwrap().unwrap().frame.page, 1);
+        assert_eq!(out.poll(at).unwrap().unwrap().frame.page, Page::Summary);
         assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
         results.send(Ok(Done::Brightness(50))).unwrap();
         out.poll(at).unwrap();
@@ -289,7 +299,7 @@ mod tests {
         let home = out.poll(at).unwrap().unwrap().frame;
         assert_eq!(
             [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
-            ["요약", "한도", "작업 현황", "머신", "주식"]
+            ["요약", "", "작업 현황", "머신", "주식"]
         );
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
@@ -305,13 +315,13 @@ mod tests {
         results.send(Ok(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
         at += FRAME_GAP;
-        app.go(3);
+        app.go(Page::Agents);
         out.update(&app, 0, false);
         out.poll(at).unwrap();
         screen(&commands, 3);
         results.send(Err(fail())).unwrap();
         assert!(out.poll(at).unwrap().is_none());
-        app.go(0);
+        app.go(Page::Home);
         out.update(&app, 0, false);
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
@@ -347,14 +357,14 @@ mod tests {
     #[test]
     #[ignore = "requires exclusive D200 access; cycles the display for about a minute"]
     fn sustained_page_writes() -> Result<()> {
-        let cfg = crate::load_config(std::path::Path::new("config.json"))?;
+        let cfg = crate::config::load_config(std::path::Path::new("config.json"))?;
         let mut app = App::new(cfg);
-        let (mut deck, _) = crate::connect(&mut app)?;
+        let (mut deck, _) = crate::runtime::connect(&mut app)?;
         let start = Instant::now();
         let mut slowest = Duration::ZERO;
         let mut failures = 0;
         for n in 0..=300 {
-            app.go([0, 1, 2, 3, 4, 6][n % 6]);
+            app.go(Page::ALL[n % 6]);
             deck.output.update(&app, crate::util::now(), false);
             let at = Instant::now();
             loop {
@@ -363,7 +373,7 @@ mod tests {
                 let sent = deck.output.poll(Instant::now())?;
                 failures += usize::from(deck.output.failures > before);
                 if let Some(sent) = sent {
-                    assert_eq!(sent.frame.page, app.page);
+                    assert_eq!(sent.frame.page, app.nav().page);
                     break;
                 }
                 assert!(at.elapsed() < Duration::from_secs(10));
@@ -400,7 +410,7 @@ mod tests {
                 },
                 false,
             );
-            assert_eq!(app.page, page, "key {index}, action {action}");
+            assert_eq!(app.nav().page.id(), page, "key {index}, action {action}");
         }
     }
 }

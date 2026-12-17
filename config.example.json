@@ -46,7 +46,7 @@
   "codex": {"enabled": true},
   "agy": {
     "enabled": false,
-    "host": "studio-host"
+    "host": ""
   },
   "market": {
     "enabled": true,

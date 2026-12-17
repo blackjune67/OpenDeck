@@ -27,7 +27,10 @@ pub mod web {
 #[cfg(test)]
 mod tests;
 
-use crate::{deck, App};
+use crate::{
+    app::{App, Page},
+    deck,
+};
 use adapters::config_file::ConfigFile;
 use application::service::{self, Done};
 use domain::settings;
@@ -45,7 +48,7 @@ fn is_media(id: &str) -> bool {
 }
 
 fn is_home_item(id: &str) -> bool {
-    crate::HOME_ITEMS.iter().any(|item| item.0 == id)
+    crate::app::HOME_ITEMS.iter().any(|item| item.0 == id)
 }
 
 fn valid_icon(icon: &str) -> bool {
@@ -57,7 +60,7 @@ static RULES: domain::Rules = domain::Rules {
     action_spec: crate::controls::action_spec,
     is_media,
     is_home_item,
-    home_default: crate::HOME_DEFAULT,
+    home_default: crate::app::HOME_DEFAULT,
     valid_app: crate::apps::valid,
     valid_icon,
     active_profile: crate::controls::profile,
@@ -84,31 +87,32 @@ impl Screen {
 
     pub fn publish(
         &mut self,
-        page: u8,
+        page: Page,
         en: bool,
         original: &deck::Tiles,
         icons: BTreeMap<u8, Vec<u8>>,
     ) {
         self.revision += 1;
-        self.page = Some(page);
+        self.page = Some(page.id());
+        // 머신 상세는 지금 응답처럼 이름을 비워 둔다.
         self.page_name = match (page, en) {
-            (0, false) => Some("홈"),
-            (0, true) => Some("Home"),
-            (1, false) => Some("요약"),
-            (1, true) => Some("Summary"),
-            (2, false) => Some("한도"),
-            (2, true) => Some("Limits"),
-            (3, false) => Some("작업 현황"),
-            (3, true) => Some("Agents"),
-            (4, false) => Some("머신"),
-            (4, true) => Some("Machines"),
-            (6, false) => Some("주식"),
-            (6, true) => Some("Stocks"),
-            (16, false) => Some("워크트리"),
-            (16, true) => Some("Worktrees"),
-            _ => None,
+            (Page::Home, false) => Some("홈"),
+            (Page::Home, true) => Some("Home"),
+            (Page::Summary, false) => Some("요약"),
+            (Page::Summary, true) => Some("Summary"),
+            (Page::Limits, false) => Some("한도"),
+            (Page::Limits, true) => Some("Limits"),
+            (Page::Agents, false) => Some("작업 현황"),
+            (Page::Agents, true) => Some("Agents"),
+            (Page::Machines, false) => Some("머신"),
+            (Page::Machines, true) => Some("Machines"),
+            (Page::Stocks, false) => Some("주식"),
+            (Page::Stocks, true) => Some("Stocks"),
+            (Page::Worktrees, false) => Some("워크트리"),
+            (Page::Worktrees, true) => Some("Worktrees"),
+            (Page::MachineDetail, _) => None,
         };
-        self.keys = crate::screen_keys(original);
+        self.keys = crate::presentation::keys::screen_keys(original);
         for (i, key) in self.keys.iter_mut().enumerate() {
             let icon = icons.get(&(i as u8));
             if icon != self.icons.get(&(i as u8)) || self.key_revs[i] == 0 {
@@ -175,7 +179,8 @@ impl Dashboard {
     pub fn publish(&self, app: &App, product: &str, connected: bool) {
         self.live.update(
             live_state(app, product, connected),
-            crate::limits::codex_enabled(&app.cfg),
+            crate::features::usage::providers::codex::enabled(&app.cfg),
+            crate::features::usage::providers::agy::host(&app.cfg),
         );
     }
 
@@ -243,7 +248,7 @@ impl Dashboard {
                         if let Some(cfg) = saved {
                             self.revision += 1;
                             let previous = std::mem::replace(&mut app.cfg, cfg);
-                            crate::reconcile_view(app, &previous);
+                            app.reconcile_view(&previous);
                         }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {
@@ -274,7 +279,7 @@ impl Dashboard {
 fn live_state(app: &App, product: &str, connected: bool) -> Value {
     let (model, model_source) = crate::controls::model_info(product, &app.cfg);
     json!({
-        "active_profile": app.cfg["profiles"]["active"], "page": app.page,
+        "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
         "scene": null, "saver_active": false,
     })

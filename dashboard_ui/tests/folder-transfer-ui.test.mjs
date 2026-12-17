@@ -14,6 +14,7 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   const folder = newFolder("Work");
   folder.pages[0][0] = "summary";
   folder.pages[0][1] = newFolder("Child");
+  folder.pages[0][4] = "limits";
   folder.pages.push(blankPage().fill("agents"));
   const pages = [[folder, "", newFolder("Other"), ...Array(7).fill("")]];
   let draft, ui;
@@ -31,6 +32,12 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   assert.ok(destinations().every(label => !/Work|Child/.test(label)));
   assert.ok(buttons().every(button => !/into Other/.test(button.children.join(""))));
   act(() => control("folder-open").props.onClick());
+  const limitsOptions = () => ui.root.findAllByType("option").filter(o => o.props.value === "limits");
+  assert.equal(limitsOptions().length, 0);
+  assert.ok(ui.root.findAllByType("p").some(n => n.children.join("").includes("5-hour and weekly limits")));
+  act(() => slot(4).props.onClick());
+  assert.equal(limitsOptions().length, 1, "a saved Limits shortcut remains editable");
+  act(() => slot(0).props.onClick());
   assert.ok(destinations().includes("Work / Child"));
   const selector = ui.root.findByProps({ className: "transfer-destination" }).findByType("select");
   const other = selector.findAllByType("option").find(o => o.children.join("").includes("Other") &&

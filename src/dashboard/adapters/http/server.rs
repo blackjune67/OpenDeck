@@ -37,6 +37,7 @@ type Frame = Arc<String>;
 #[derive(Default)]
 struct Bus {
     codex_enabled: bool,
+    agy_host: Option<String>,
     live: Value,
     seq: u64,
     next_id: u64,
@@ -63,13 +64,14 @@ impl Bus {
 #[derive(Clone, Default)]
 pub struct Live {
     bus: Arc<Mutex<Bus>>,
-    pub codex: Arc<crate::limits::CodexUsage>,
+    pub usage: Arc<crate::features::usage::UsageService>,
 }
 
 impl Live {
-    pub fn update(&self, live: Value, codex_enabled: bool) {
+    pub fn update(&self, live: Value, codex_enabled: bool, agy_host: Option<&str>) {
         let mut bus = self.bus.lock().unwrap();
         bus.codex_enabled = codex_enabled;
+        bus.agy_host = agy_host.map(str::to_owned);
         if bus.live != live {
             bus.live = live;
             bus.publish();
@@ -291,7 +293,7 @@ fn serve(
             let enabled = live.bus.lock().unwrap().codex_enabled;
             let status = if enabled {
                 std::env::var_os("HOME")
-                    .map(|home| live.codex.status(std::path::Path::new(&home)))
+                    .map(|home| live.usage.codex_status(std::path::Path::new(&home)))
                     .unwrap_or_else(|| json!({"state":"missing"}))
             } else {
                 json!({"state":"off"})
@@ -300,6 +302,14 @@ fn serve(
         }
         WebRoute::Static => static_site(path),
         WebRoute::NotFound => Reply::not_found(),
+        WebRoute::Agy => {
+            let target = live.bus.lock().unwrap().agy_host.clone();
+            let status = target.map_or_else(
+                || json!({"state":"off"}),
+                |host| live.usage.agy_status(&host),
+            );
+            Reply::json(200, status)
+        }
         WebRoute::Api => {
             let mut body = json!({});
             if reads_body(&method, path) {

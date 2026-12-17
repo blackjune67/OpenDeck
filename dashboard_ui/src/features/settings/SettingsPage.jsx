@@ -132,10 +132,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
   };
   const discard = () => { setDraft({}); setServerErrors({}); setBase(server); setSeenServer(null); };
 
-  const changeConnection = async (path, enabled) => {
+  const changeConnection = async (values) => {
     setSaving(true);
     try {
-      const updated = await requestJson("api/settings", { method: "PUT", body: { values: { [path]: enabled } } });
+      const updated = await requestJson("api/settings", { method: "PUT", body: { values } });
       await qc.cancelQueries({ queryKey: ["settings"] });
       qc.setQueryData(["settings"], updated);
     } finally {
@@ -198,9 +198,12 @@ export function SettingsView({ onUnsaved = () => {} }) {
   const q = query.trim();
   const found = (spec) => matches(q, spec.path, [t.setting(spec.path), t.help(spec.path), other.setting(spec.path), other.help(spec.path)]);
   const showClaude = q ? matches(q, "claude statusline", [t("claude.title"), other("claude.title"), "클로드"]) : current === "integrations";
-  const connections = tabs.find((x) => x.id === "integrations")?.items.filter(
-    (s) => !isDraftSetting(s) && (q ? found(s) : current === "integrations"),
-  ) || [];
+  // The Agy host is edited in its connection dialog. Both keys find the same row.
+  const connections = (tabs.find((x) => x.id === "integrations")?.items || []).filter((s) => {
+    if (isDraftSetting(s) || s.path === "agy.host") return false;
+    if (!q) return current === "integrations";
+    return found(s) || (s.path === "agy.enabled" && found({ path: "agy.host" }));
+  });
   const integrations = <IntegrationCards claude={showClaude} specs={connections} values={server}
                                           saving={saving} onChange={changeConnection} />;
   const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter((s) => isDraftSetting(s) && found(s)) })).filter((r) => r.specs.length) : [];

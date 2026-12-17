@@ -52,8 +52,8 @@ test("the draft holds only values that differ from where the edit started", () =
 });
 
 test("dependent settings wait for their switch; independent switches do not", () => {
-  assert.equal(blockedBy("agy.host", { "agy.enabled": false }), "agy.enabled");
-  assert.equal(blockedBy("agy.host", { "agy.enabled": true }), null);
+  assert.equal(placeOf(buildTabs(schema), "agy.host").tab, "integrations");
+  assert.equal(placeOf(buildTabs(schema), "agy.enabled").tab, "integrations");
   assert.equal(blockedBy("sound.volume", {}), "sound.enabled");
   assert.equal(blockedBy("market.sectors", { "market.enabled": false }), "market.enabled");
   for (const p of ["studio.host", "studio.worktree_globs", "flow.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);

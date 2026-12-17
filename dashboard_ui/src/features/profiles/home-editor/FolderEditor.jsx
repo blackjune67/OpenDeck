@@ -11,7 +11,7 @@ import { Icon } from "../../../shared/ui/Icon.jsx";
 import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
-const features = ["summary", "limits", "agents", "machines", "stocks", ...presets["미디어"]];
+const features = ["summary", "agents", "machines", "stocks", ...presets["미디어"]];
 const NAV_ICONS = { up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight" };
 
 function FolderIcon({ item }) {
@@ -237,11 +237,13 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
               ? <button type="button" className="btn btn-primary folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
                   <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
                 </button>
-              : <Field label={t("home.function")} htmlFor={ids + "fn"}>
+              : <Field label={t("home.function")} htmlFor={ids + "fn"}
+                       hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
                   <span className="picker">
                     <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
                       {key?.type === "app" && <option value="app">{key.name}</option>}
                       <option value="">{t("home.emptyOption")}</option>
+                      {key === "limits" && <option value="limits">{t("home.limits")}</option>}
                       {[...features, "page_prev", "page_next", "up", "home"].map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
                     </select>
                   </span>

@@ -48,8 +48,6 @@ export const META = {
 
   agent_source: { tab: "agents", inactive: true },
   "hooks.hosts": { tab: "agents", widget: "chips" },
-  "agy.enabled": { tab: "agents" },
-  "agy.host": { tab: "agents", dependsOn: "agy.enabled" },
 
   machines: { tab: "machines" },
   external_drives: { tab: "machines" },
@@ -71,6 +69,8 @@ export const META = {
   "sound.volume": { tab: "sound", widget: "percent", dependsOn: "sound.enabled", inactive: true },
 
   "codex.enabled": { tab: "integrations", connection: "usage" },
+  "agy.enabled": { tab: "integrations", connection: "usage" },
+  "agy.host": { tab: "integrations", connection: "agyHost" },
   "flow.enabled": { tab: "integrations", connection: "usage", inactive: true },
   "higgsfield.enabled": { tab: "integrations", connection: "usage", inactive: true },
   "parcels.enabled": { tab: "integrations", connection: "parcels" },

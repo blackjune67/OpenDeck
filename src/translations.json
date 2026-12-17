@@ -1,5 +1,6 @@
 {
   "words": [
+    ["서비스를 눌러 한도 보기", "Tap a service for limits"],
     ["두더지 · 순서 · 짝 · 슬롯 · 블랙잭 · 포커 · 경마", "Mole · Memory · Pairs · Slots · BJ · Poker · Race"],
     ["두더지 · 순서 · 짝 · 슬롯 · 블랙잭 · 포커", "Mole · Memory · Pairs · Slots · BJ · Poker"],
     ["두더지 · 순서 기억 · 짝 맞추기 · 슬롯머신", "Mole · Memory · Pairs · Slots"],
@@ -202,7 +203,7 @@
     ["조회 실패", "lookup failed"],
     ["기타 총괄", "Other leads"],
     ["작업 현황", "Agents"],
-    ["한도·작업", "limits · agents"],
+    ["서비스 사용량", "Service usage"],
     ["도착 예상", "ETA"],
     ["작업 현황", "Agents"],
     ["최신 버전", "Up to date"],

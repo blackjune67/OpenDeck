@@ -33,7 +33,8 @@ The test ends on Home and reports slow transfers and write errors.
 
 | Dashboard page | Controls and data |
 | --- | --- |
-| 1 · Summary and 2 · Limits | Claude's statusline snapshot, Codex live limits and log fallback, and the agy SSH collector or CLI. Summary shows the recommendation, the next reset, and weekly pace. |
+| 1 · Summary | Compare Claude Code, Codex and Agy usage and weekly pace. Tap a service or its pace tile to open Limits. |
+| 2 · Limits | The selected column is highlighted. The wide display shows its 5-hour and weekly balances and resets. Tap another column to switch services. Back, Previous or Up returns to Summary when opened from there. |
 | 3 · Agent status | Reads the existing hook records. Press a project to focus its local session. Press repeatedly within 30 seconds to cycle its sessions. The wide tile opens worktrees. |
 | 4 · Machines | Local and SSH resource probes, external volumes, and Mole health where configured. Press a machine to open device detail. |
 | 6 · Stocks | Uses Naver's stock data when `market.enabled` is true. Tap the center button to change the view or any quote position to open a Chrome tab for HeatTab. |
@@ -41,6 +42,11 @@ The test ends on Home and reports slow transfers and write errors.
 | 17 · Device detail | CPU, memory, disk, health, and Mole cleanup. Hold the same cleanup button twice within ten seconds to run it. |
 
 Hold the default center button to cycle deck brightness through 20, 50, 80, and 100.
+The default home leaves the second slot free. Existing Limits shortcuts and
+`page:2` bindings still open the full comparison grid directly.
+Summary reserves one column per service, up to five. The fourth column
+replaces the recommendation, and the fifth replaces the next reset and
+refresh time. Agent status is on page 3.
 Each profile owns its screen, physical button and knob bindings. On first
 startup, OpenDeck imports legacy physical bindings into existing profiles.
 If there are no profiles, it creates A with the legacy display bindings.
@@ -118,6 +124,20 @@ OpenDeck uses the existing Codex sign-in on this Mac. When a live lookup
 is unavailable, the card labels the most recent local Codex session record
 and shows its timestamp. Expired windows are hidden. The card refreshes
 every 30 seconds and shares a short-lived in-memory result with the deck.
+
+### Agy usage
+
+Run `agy` to sign in, then choose **Settings → Integrations → Usage → Agy →
+Connect**. Leave the SSH host blank to use the Antigravity CLI on this Mac.
+To use a remote installation, enter its SSH host instead. Disconnect and
+reconnect to change hosts. Disconnecting leaves the CLI signed in.
+
+OpenDeck uses [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/)
+on CLI 1.5.22 and later, with the older `/usage` command for supported
+earlier versions. On remote hosts it first checks the existing collector
+cache. Each window shows the lowest remaining percentage among active
+model groups. Missing windows stay unavailable. The deck and dashboard
+share the result for 25 seconds.
 
 ### Editing folders and shortcuts
 

@@ -101,6 +101,20 @@ pub fn configured(cfg: &Value) -> Vec<Machine> {
         })
 }
 impl Machine {
+    /// 다른 모듈의 테스트가 휴지통 상세를 가진 기기를 만든다.
+    #[cfg(test)]
+    pub(crate) fn sample(name: &str, online: bool, trash: Option<(i64, f64)>) -> Self {
+        Self {
+            name: name.into(),
+            online,
+            trash,
+            ..Self::default()
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn trash(&self) -> Option<(i64, f64)> {
+        self.trash
+    }
     pub fn keep_detail(&mut self, old: &Self) {
         if self.name == old.name && self.host() == old.host() && self.online {
             self.trash = old.trash;

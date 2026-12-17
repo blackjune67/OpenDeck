@@ -187,25 +187,6 @@ pub fn totals(groups: &[Group], acked: &HashSet<String>) -> [usize; 4] {
         acc
     })
 }
-pub fn summary(groups: &[Group], acked: &HashSet<String>, blink: bool) -> crate::deck::Tile {
-    let [attention, done, working, _] = totals(groups, acked);
-    let (title, sub, color) = if attention > 0 {
-        (format!("결정 {attention}"), "눌러서 이동", YELLOW)
-    } else if done > 0 {
-        (format!("완료 {done}"), "눌러서 이동", GREEN)
-    } else {
-        return tile("스튜디오", "ON", format!("작업 {working}"), GREEN);
-    };
-    let mut t = tile("스튜디오", title, sub, color);
-    if blink {
-        t.bg = color.into();
-        t.accent = BG;
-        t.fg = BG;
-    } else {
-        t.border = Some(color);
-    }
-    t
-}
 pub fn render(groups: &[Group], acked: &HashSet<String>, blink: bool) -> Tiles {
     let mut p = blank();
     for (i, g) in groups.iter().take(10).enumerate() {

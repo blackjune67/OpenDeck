@@ -94,7 +94,7 @@ test("Claude usage is searchable, requires confirmation and never saves a settin
   assert.ok(s.dirty());
 });
 
-test("four services share the usage card, parcels stay separate and all actions use the same button", async (t) => {
+test("five services share the usage card, parcels stay separate and all actions use the same button", async (t) => {
   store["opendeck.settingsTab"] = "general";
   const s = await setup(t);
   await s.change(s.control("aquarium_fish"), 18);
@@ -105,17 +105,17 @@ test("four services share the usage card, parcels stay separate and all actions 
   const cards = s.all((p) => p["aria-label"] === "Usage");
   assert.equal(cards.length, 1);
   const rows = cards[0].findAllByProps({ className: "usage-row" });
-  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Flow", "Higgsfield"]);
+  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Agy", "Flow", "Higgsfield"]);
   const allRows = s.all((p) => p.className === "usage-row");
-  assert.equal(allRows.length, 5);
-  assert.equal(allRows[4].props["aria-label"], "Parcel tracking");
+  assert.equal(allRows.length, 6);
+  assert.equal(allRows[5].props["aria-label"], "Parcel tracking");
   assert.deepEqual(s.rowPaths(), []);
   for (const r of allRows) assert.equal(r.findByType("button").props.className, "btn btn-sm");
-  for (const r of rows.slice(0, 2)) {
+  for (const r of rows.slice(0, 3)) {
     assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
-    assert.equal(s.text(r.findByType("button")), "Disconnect");
+    assert.equal(s.text(r.findByType("button")), r === rows[2] ? "Connect" : "Disconnect");
   }
-  for (const r of rows.slice(2)) {
+  for (const r of rows.slice(3)) {
     assert.equal(s.text(r.findByType("button")), "Connect");
     assert.match(s.text(r), /Usage tracking is not yet supported/);
     assert.equal(r.findAllByType("dl").length, 0);
@@ -225,16 +225,52 @@ test("search shows matches from every tab, by either language or the key, and cl
   assert.equal(s.all((p) => p.type === "search")[0].props.value, "");
 });
 
-test("a dependent setting is locked while its switch is off and keeps its draft when switched back off", async (t) => {
+test("Agy connects locally or over SSH, and cancel and disconnect never start a lookup", async (t) => {
   store["opendeck.settingsTab"] = "agents";
-  const s = await setup(t, settings({ "agy.enabled": false, "agy.host": "old" }));
-  assert.equal(s.control("agy.host").props.disabled, true);
-  await s.change(s.control("agy.enabled"), true);
-  assert.equal(s.control("agy.host").props.disabled, false);
-  await s.change(s.control("agy.host"), "new-host");
-  await s.change(s.control("agy.enabled"), false);
-  assert.equal(s.control("agy.host").props.disabled, true);
-  assert.equal(s.control("agy.host").props.value, "new-host");
+  const s = await setup(t, settings({ "agy.host": "studio-host" }));
+  assert.ok(!s.rowPaths().includes("agy.enabled") && !s.rowPaths().includes("agy.host"));
+  const search = s.all((p) => p.type === "search")[0];
+  for (const q of ["agy.host", "안티그래비티", "Antigravity", "agy"]) {
+    await s.change(search, q);
+    assert.equal(s.all((p) => p.className === "usage-row").length, 1);
+  }
+  const host = () => s.all((p) => p.placeholder === "This Mac")[0];
+  const confirm = async (...responses) => {
+    s.answers.push(...responses.map(body => ({ body })));
+    await s.click(s.all((p) => p.role === "dialog")[0].findAllByType("button")[0]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  };
+  await s.click(s.button("Connect"));
+  await s.change(host(), "cancelled");
+  await s.click(s.button("Cancel"));
+  assert.equal(s.requests.length, 0);
+  await s.click(s.button("Connect"));
+  assert.equal(host().props.value, "");
+  await confirm(settings({ "agy.enabled": true }), { state: "login" });
+  assert.deepEqual(s.requests[0].body.values, { "agy.enabled": true, "agy.host": "" });
+  assert.match(s.text(s.ui.root), /Run agy.*sign in/);
+  await s.click(s.button("Disconnect"));
+  await confirm(settings());
+  assert.deepEqual(s.requests[2].body.values, { "agy.enabled": false });
+  await s.click(s.button("Connect"));
+  await s.change(host(), " mac-lab ");
+  const remote = { "agy.enabled": true, "agy.host": "mac-lab" };
+  await confirm(settings(remote), { state: "live", checked: 100, five: 20, week: 60 });
+  assert.deepEqual(s.requests[3].body.values, remote);
+  assert.deepEqual(s.requests.map(r => r.url), ["api/settings", "api/agy", "api/settings", "api/settings", "api/agy"]);
+  assert.match(s.text(s.ui.root), /5h remaining80%Weekly remaining40%.*mac-lab/);
+});
+
+test("a dependent setting is locked while its switch is off and keeps its draft when switched back off", async (t) => {
+  store["opendeck.settingsTab"] = "sound";
+  const s = await setup(t, settings({ "sound.enabled": false, "sound.volume": 0.5 }));
+  assert.equal(s.control("sound.volume").props.disabled, true);
+  await s.change(s.control("sound.enabled"), true);
+  assert.equal(s.control("sound.volume").props.disabled, false);
+  await s.change(s.control("sound.volume"), 80);
+  await s.change(s.control("sound.enabled"), false);
+  assert.equal(s.control("sound.volume").props.disabled, true);
+  assert.equal(s.control("sound.volume").props.value, 80);
 });
 
 test("out-of-range numbers block saving; putting a value back clears the change", async (t) => {

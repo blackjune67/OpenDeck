@@ -88,6 +88,9 @@ def limit_keys(binary, config, fixture):
             for page in (1, 2):
                 body = pages.page_summary(models, StudioState(True, [], "hooks"), now) if page == 1 else pages.page_grid(models, now)
                 expected = dashboard.screen_keys({**body, **pages.nav(page, 8, 80)})
+                if page == 1:
+                    # OpenDeck keeps agent status on page 3 and reserves this key for service four.
+                    expected[8] = {**expected[8], "header": "", "title": "", "sub": ""}
                 native = snapshot(binary, config, fixture, page)["keys"]
                 assert native == expected, (lang, page, native, expected)
 
