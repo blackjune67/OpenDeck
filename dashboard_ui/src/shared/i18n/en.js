@@ -42,7 +42,7 @@ export const MESSAGES = {
   "quick.desc": "Add a feature key straight to an empty home slot, or a common set as a folder. You can change them freely afterwards.",
   "quick.contents": "{name} folder contents",
   "quick.removeApp": "Remove {name}",
-  "quick.needApp": "Pick a media app below",
+  "quick.needApp": "Pick an app below",
   "profiles.tabHome": "Home screen",
   "profiles.tabInputs": "Keys, buttons & knobs",
   "profiles.tabInputs.d200": "Keys",

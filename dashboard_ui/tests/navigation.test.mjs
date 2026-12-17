@@ -9,15 +9,16 @@ import { blockedFolder } from "../src/domain/navigation.js";
 const blank = () => Array(10).fill("");
 const disabled = { "btn:10": "none", "btn:11": "volume_down", "btn:12": "none", "btn:13": "none" };
 
-test("new folders have one movable Up and the screen picker offers all navigation actions", async () => {
+test("new folders start empty, leave by the wide key's hold, and the picker offers all navigation actions", async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { default: Editor, newFolder } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
     const folder = newFolder("개발");
     const page = folder.pages[0];
-    assert.deepEqual(page.filter(Boolean), ["up"]);
+    assert.deepEqual(page.filter(Boolean), [], "no Up key is added");
     const pages = [[folder]];
-    page[page.indexOf("up")] = "";
+    const { "btn:13": _, ...wideFree } = disabled;
+    assert.equal(blockedFolder(pages, wideFree, {}, false), null, "the unassigned wide key is the way out");
     assert.deepEqual(blockedFolder(pages, disabled, {}, false), { name: "개발", page: 1 });
     for (let i = 0; i < 10; i++) {
       page[i] = "up";

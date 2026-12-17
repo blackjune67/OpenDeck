@@ -20,7 +20,7 @@ pub(super) fn inputs(app: &App, tiles: &mut Tiles, wide: &mut Wide) {
                 } else if id == "none" {
                     tiles.insert(i, deck::Tile::default());
                 } else {
-                    tiles.insert(i, controls::action_tile(&app.cfg, id));
+                    tiles.insert(i, controls::action_tile(&app.cfg, id, en));
                 }
             }
             None => {}

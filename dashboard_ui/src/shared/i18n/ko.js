@@ -42,7 +42,7 @@ export const MESSAGES = {
   "quick.desc": "기능 키는 홈 빈칸에 바로, 자주 쓰는 구성은 폴더로 한 번에 추가해요. 추가한 뒤에도 자유롭게 고칠 수 있어요.",
   "quick.contents": "{name} 폴더에 들어갈 기능",
   "quick.removeApp": "{name} 빼기",
-  "quick.needApp": "아래에서 미디어 앱을 골라 주세요",
+  "quick.needApp": "아래에서 앱을 골라 주세요",
   "profiles.tabHome": "홈 화면",
   "profiles.tabInputs": "키 · 버튼 · 노브",
   "profiles.tabInputs.d200": "키",
