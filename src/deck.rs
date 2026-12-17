@@ -65,8 +65,11 @@ pub fn blank() -> Tiles {
     (0..10).map(|i| (i, Tile::default())).collect()
 }
 
+mod graphics;
+/// Snapshots retain the original list of text lines. Decorations are drawn on the device.
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
-pub struct Wide(pub Vec<Line>);
+#[serde(transparent)]
+pub struct Wide(pub Vec<Line>, #[serde(skip)] Vec<graphics::Shape>);
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line(
     pub String,
@@ -352,8 +355,11 @@ impl Renderer {
         }
         png(img)
     }
-    fn wide(&self, wide: &Wide) -> Result<Vec<u8>> {
+    pub(crate) fn wide(&self, wide: &Wide) -> Result<Vec<u8>> {
         let mut img = RgbImage::from_pixel(458, 196, color("#0d0e14"));
+        for shape in &wide.1 {
+            shape.draw(&mut img);
+        }
         for line in &wide.0 {
             self.line(&mut img, line, 432.);
         }

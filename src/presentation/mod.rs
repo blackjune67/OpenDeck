@@ -1,5 +1,6 @@
 //! 화면 구성: 기본 화면, 키 오버레이, 번역을 조합한다. 기기 전송과 별개로 시험할 수 있다.
 
+pub mod clock;
 pub mod keys;
 pub mod layout;
 mod overlay;

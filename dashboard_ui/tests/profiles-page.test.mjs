@@ -65,6 +65,36 @@ async function setup(t) {
   };
 }
 
+test("wide clock choices follow the profile draft and never replace a key action", async (t) => {
+  const s = await setup(t);
+  const deck = { ...deckState(), clock_styles: ["classic", "dial", "flip", "matrix", "calendar", "progress"] };
+  await s.serverUpdate(deck);
+  await s.click(s.cls("view-tab")[1]);
+  assert.equal(s.cls("clock-picker").length, 0);
+  await s.click(s.deckKeys()[13]);
+  const radio = i => s.cls("clock-choice")[i].findByType("input");
+  assert.equal(s.cls("clock-choice").length, 6);
+  assert.equal(radio(0).props.checked, true);
+  await s.change(radio(1), "dial");
+  assert.equal(s.dirty(), true);
+  await s.change(radio(0), "classic");
+  assert.equal(s.dirty(), false);
+  await s.change(radio(2), "flip");
+  await s.change(s.select("btn:13"), "up");
+  assert.equal(s.cls("clock-picker").length, 0);
+  await s.change(s.select("btn:13"), "");
+  assert.equal(radio(2).props.checked, true);
+  await s.click(s.discardButton());
+  assert.equal(radio(0).props.checked, true);
+  await s.change(radio(3), "matrix");
+  s.answers.push({ body: { ...deck, profiles: { ...deck.profiles, items: [profile("A", { clock_style: "matrix" })] } } });
+  await s.click(s.saveButton());
+  assert.deepEqual(s.requests.find(r => r.method === "PUT").body,
+    { profile_id: "A", clock_style: "matrix", global_assignments: {} });
+  assert.equal(s.dirty(), false);
+  assert.equal(radio(3).props.checked, true);
+});
+
 test("both tabs edit one draft and the PUT body carries only what changed", async (t) => {
   const s = await setup(t);
   assert.equal(s.dirty(), false);

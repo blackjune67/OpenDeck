@@ -147,6 +147,67 @@ fn get(port: u16, path: &str) -> Value {
 }
 
 #[test]
+fn clock_faces_are_validated_per_profile_and_previewed_without_hardware() {
+    let port = available_port();
+    let mut deck = Deck::with_home(port);
+    deck.ready();
+    let state = get(port, "/api/deck");
+    let faces = &state["clock_styles"];
+    assert_eq!(
+        faces,
+        &json!(["classic", "dial", "flip", "matrix", "calendar", "progress"])
+    );
+    let mut images = std::collections::HashSet::new();
+    for style in faces.as_array().unwrap() {
+        let path = format!("/api/clocks/ko/{}.png", style.as_str().unwrap());
+        let response = request(port, "GET", &path, None, 200);
+        assert_eq!(response.header("Content-Type"), Some("image/png"));
+        let mut png = Vec::new();
+        response.into_reader().read_to_end(&mut png).unwrap();
+        let img = image::load_from_memory(&png).unwrap();
+        assert_eq!((img.width(), img.height()), (458, 196));
+        assert!(images.insert(png));
+    }
+    request(port, "GET", "/api/clocks/en/dial.png", None, 200);
+    request(port, "GET", "/api/clocks/ko/unknown.png", None, 404);
+    let path = "/api/deck/assignments";
+    let before = deck.disk();
+    api(
+        port,
+        "PUT",
+        path,
+        json!({"clock_style":"bad","assignments":{"btn:13":"up"}}),
+        422,
+    );
+    assert_eq!(before, deck.disk());
+    let saved = api(port, "PUT", path, json!({"clock_style":"dial"}), 200);
+    assert_eq!(
+        saved["profiles"]["items"][0]["assignments"],
+        state["profiles"]["items"][0]["assignments"]
+    );
+    let copy = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
+    assert_eq!(copy["profile"]["clock_style"], "dial");
+    api(
+        port,
+        "PUT",
+        path,
+        json!({"profile_id":"B","clock_style":"flip"}),
+        200,
+    );
+    api(
+        port,
+        "PUT",
+        path,
+        json!({"profile_id":"B","assignments":{"btn:13":"none"}}),
+        200,
+    );
+    let profiles = &deck.disk()["profiles"];
+    assert_eq!(profiles["active"], "A");
+    assert_eq!(profiles["items"][0]["clock_style"], "dial");
+    assert_eq!(profiles["items"][1]["clock_style"], "flip");
+}
+
+#[test]
 fn agy_uses_the_selected_cli_and_returns_only_usage_fields() {
     let port = available_port();
     let mut deck = Deck::with_commands(
@@ -479,7 +540,8 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     let mut deck = Deck::start(port, true);
     deck.ready();
     let state = get(port, "/api/deck");
-    assert_eq!(state.as_object().unwrap().len(), 7);
+    assert_eq!(state.as_object().unwrap().len(), 8);
+    assert_eq!(state["clock_styles"][0], "classic");
     assert_eq!(
         state["live"],
         json!({

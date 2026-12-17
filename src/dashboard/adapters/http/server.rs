@@ -32,6 +32,35 @@ const JS: &[u8] = include_bytes!("../../../../dashboard_dist/assets/index.js");
 const KEEPALIVE: Duration = Duration::from_secs(10);
 const MAX_BODY: u64 = 4 * 1024 * 1024;
 
+// Same renderer as the device. A fixed sample keeps all faces comparable and cacheable.
+fn clock_preview(path: &str) -> Reply {
+    use crate::{deck, locale, presentation::clock};
+    use std::sync::LazyLock;
+    static PREVIEWS: LazyLock<HashMap<String, Vec<u8>>> = LazyLock::new(|| {
+        let mut previews = HashMap::new();
+        let Ok(renderer) = deck::Renderer::new() else {
+            return previews;
+        };
+        let sample = chrono::NaiveDate::from_ymd_opt(2026, 7, 24)
+            .unwrap()
+            .and_hms_opt(10, 8, 0)
+            .unwrap();
+        for style in clock::STYLES {
+            for lang in ["ko", "en"] {
+                let mut face = clock::draw(style, sample);
+                locale::render(&mut deck::Tiles::new(), &mut face, lang == "en");
+                if let Ok(png) = renderer.wide(&face) {
+                    previews.insert(format!("/api/clocks/{lang}/{style}.png"), png);
+                }
+            }
+        }
+        previews
+    });
+    PREVIEWS.get(path).map_or_else(Reply::not_found, |png| {
+        Reply::bytes(200, png.clone(), "image/png")
+    })
+}
+
 type Frame = Arc<String>;
 
 #[derive(Default)]
@@ -288,6 +317,7 @@ fn serve(
     let reply = match web_route(&method, path) {
         WebRoute::Events => return events(req, live.subscribe()),
         WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "agentdeck"})),
+        WebRoute::ClockPreview => clock_preview(path),
         WebRoute::Apps => Reply::json(200, json!(apps.list())),
         WebRoute::Codex => {
             let enabled = live.bus.lock().unwrap().codex_enabled;

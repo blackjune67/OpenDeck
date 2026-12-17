@@ -23,6 +23,16 @@ pub enum Binding<'a> {
 }
 
 impl App {
+    /// Applies only after explicit bindings and the fallback Home key have had priority.
+    fn clock_visible(&self) -> bool {
+        self.toast().is_none()
+            && match self.nav.page {
+                Page::Home | Page::Summary | Page::Machines => true,
+                Page::Limits => self.nav.limit_focus.is_none(),
+                Page::Stocks | Page::MachineDetail => false,
+            }
+    }
+
     /// 화면 키 `i`의 할당: 앱 할당이 먼저고, 기능 화면의 레이아웃 이동 키, 프로필 할당 순이다.
     /// 폴더나 둘째 홈에서는 위 열 칸이 레이아웃 칸이므로 할당이 없다.
     pub fn display_binding(&self, i: u8) -> Option<Binding<'_>> {
@@ -167,6 +177,9 @@ impl App {
             return vec![];
         }
         if e.action == 1 {
+            if e.index == 13 && !self.clock_visible() {
+                return vec![];
+            }
             self.presses
                 .pressed
                 .entry(e.index)
@@ -186,6 +199,7 @@ impl App {
 
     pub(in crate::app) fn press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
         match (self.nav.page, i) {
+            (_, 13) if held >= LONG && self.clock_visible() => self.navigate(Action::Up),
             (_, 11) if held >= LONG => {
                 vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
             }

@@ -438,6 +438,69 @@
   font-size: 12px;
 }
 
+.clock-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.clock-picker legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 590;
+}
+.clock-faces {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.clock-choice {
+  cursor: pointer;
+  border: 1px solid var(--hair);
+  border-radius: var(--r);
+  padding: 4px;
+  color: var(--text-2);
+}
+.clock-choice:hover {
+  border-color: var(--hair-strong);
+}
+.clock-choice:has(:checked) {
+  color: var(--text);
+  border-color: var(--indicator);
+  background: var(--accent-soft);
+}
+.clock-choice:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.clock-choice img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+  background: #0d0e14;
+}
+.clock-choice span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 2px;
+  font-size: 12px;
+  font-weight: 510;
+}
+.clock-choice input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--indicator);
+}
+.clock-picker p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
 .page-default {
   display: flex;
   flex-direction: column;

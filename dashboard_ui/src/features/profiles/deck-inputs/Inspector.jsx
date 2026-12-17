@@ -6,7 +6,30 @@ import { actionName, screenLabel, slotName } from "../slotLabels.js";
 import { ActionPicker } from "./ActionPicker.jsx";
 import { RotatePicker } from "./Knob.jsx";
 
-export default function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, screen, onSwap, canDrop }) {
+function ClockPicker({ styles, value, onChange }) {
+  const t = useT();
+  const current = styles.includes(value) ? value : styles[0];
+  return (
+    <fieldset className="clock-picker">
+      <legend>{t("clock.design")}</legend>
+      <div className="clock-faces">
+        {styles.map(style => (
+          <label key={style} className="clock-choice">
+            <img src={`api/clocks/${t.lang}/${style}.png`} width="458" height="196" alt="" />
+            <span>
+              <input type="radio" name="clock-style" value={style} checked={style === current}
+                     onChange={() => onChange(style)} />
+              {t(`clock.${style}`)}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p>{t("clock.hint")}</p>
+    </fieldset>
+  );
+}
+
+export default function Inspector({ selected, view, deck, onChange, onChangeMany, onSelect, screen, onSwap, canDrop, clockStyle, onClockChange }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
@@ -36,6 +59,9 @@ export default function Inspector({ selected, view, deck, onChange, onChangeMany
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
+      {selected === `btn:${WIDE_KEY}` && !valueOf(selected) && deck.clock_styles?.length > 0 && (
+        <ClockPicker styles={deck.clock_styles} value={clockStyle} onChange={onClockChange} />
+      )}
       {kind === "btn" && Number(idx) < WIDE_KEY && <div>
         {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
         <AppPicker key={selected} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
@@ -53,7 +79,7 @@ export default function Inspector({ selected, view, deck, onChange, onChangeMany
           </span>
         </label>
       )}
-      {kind === "btn" && !actionName(valueOf(selected), deck, t) && (
+      {kind === "btn" && Number(idx) !== WIDE_KEY && !actionName(valueOf(selected), deck, t) && (
         <div className="page-default">
           <p>
             {t("profiles.pageDefault")}

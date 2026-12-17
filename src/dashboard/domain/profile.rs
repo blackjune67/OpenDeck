@@ -137,6 +137,7 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
     let p = &cfg["profiles"];
     json!({
         "slots": allowed,
+        "clock_styles": rules.clock_styles,
         "actions": rules.actions.iter().map(|&(id, label, directional, prefix)| {
             json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
         }).collect::<Vec<_>>(),
@@ -320,8 +321,8 @@ pub fn execute(
                 ));
             }
             let id = next_id(cfg);
-            let (default, assignments, home_pages, physical) = if source.is_empty() {
-                (id.clone(), json!({}), empty_home(), json!({}))
+            let (default, assignments, home_pages, physical, clock_style) = if source.is_empty() {
+                (id.clone(), json!({}), empty_home(), json!({}), None)
             } else {
                 let p = &cfg["profiles"]["items"][active_index(cfg, source)?];
                 (
@@ -329,6 +330,7 @@ pub fn execute(
                     p["assignments"].clone(),
                     p["home_pages"].clone(),
                     p["physical"].clone(),
+                    p.get("clock_style"),
                 )
             };
             let label = name(if requested.is_empty() {
@@ -336,7 +338,10 @@ pub fn execute(
             } else {
                 requested
             })?;
-            let profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
+            let mut profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
+            if let Some(style) = clock_style {
+                profile["clock_style"] = style.clone();
+            }
             cfg["profiles"]["items"]
                 .as_array_mut()
                 .unwrap()

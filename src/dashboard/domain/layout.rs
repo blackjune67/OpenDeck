@@ -180,6 +180,15 @@ pub fn assignments(
         return Err(DomainError::Fields(errors));
     }
     let mut candidate = cfg["profiles"]["items"][index].clone();
+    if let Some(style) = body.get("clock_style") {
+        if !rules.clock_styles.contains(&text(style)) {
+            return Err(DomainError::invalid(
+                "invalid_clock_style",
+                "Invalid clock style",
+            ));
+        }
+        candidate["clock_style"] = style.clone();
+    }
     if let Some(pages) = body.get("home_pages") {
         validate_pages(pages, 0, &mut Default::default(), rules)?;
         candidate["home_pages"] = pages.clone();
