@@ -115,18 +115,75 @@ fn rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, hex: &str) {
         }
     }
 }
+const HOUSE: char = '\u{2302}';
+
+/// A filled house `w` wide whose floor sits on `baseline`: a roof over a body with a door cut
+/// out, blended into `img` with 4x4 supersampling.
+fn house(img: &mut RgbImage, left: f32, baseline: f32, w: f32, fg: Rgb<u8>) {
+    let h = w * 0.86;
+    let (top, eave) = (baseline - h, baseline - h * 0.55);
+    let cx = left + w / 2.;
+    let inside = |x: f32, y: f32| {
+        let roof = y >= top && y <= eave && (x - cx).abs() <= (y - top) / (eave - top) * w / 2.;
+        let body = y > eave && y <= baseline && (x - cx).abs() <= w * 0.36;
+        let door = y > baseline - h * 0.34 && (x - cx).abs() <= w * 0.11;
+        (roof || body) && !door
+    };
+    let (x0, x1) = (left.floor() as i32, (left + w).ceil() as i32);
+    let (y0, y1) = (top.floor() as i32, baseline.ceil() as i32);
+    for py in y0.max(0)..y1 {
+        for px in x0.max(0)..x1 {
+            let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
+                continue;
+            };
+            if ux >= img.width() || uy >= img.height() {
+                continue;
+            }
+            let hits = (0..16)
+                .filter(|i| {
+                    inside(
+                        px as f32 + (i % 4) as f32 / 4. + 0.125,
+                        py as f32 + (i / 4) as f32 / 4. + 0.125,
+                    )
+                })
+                .count() as u16;
+            if hits == 0 {
+                continue;
+            }
+            let a = hits * 255 / 16;
+            let bg = img.get_pixel_mut(ux, uy);
+            for c in 0..3 {
+                bg[c] = ((u16::from(bg[c]) * (255 - a) + u16::from(fg[c]) * a) / 255) as u8;
+            }
+        }
+    }
+}
+
+// Pretendard SemiBold (SIL OFL 1.1, assets/fonts/Pretendard-LICENSE.txt): legible Korean at
+// key size, and it has the U+2212 minus that market changes use.
+const FONT: &[u8] = include_bytes!("../assets/fonts/Pretendard-SemiBold.otf");
+
 pub struct Renderer(Font);
 impl Renderer {
     pub fn new() -> Result<Self> {
-        let data = std::fs::read("/System/Library/Fonts/AppleSDGothicNeo.ttc")?;
-        Font::from_bytes(data, FontSettings::default())
+        Font::from_bytes(FONT, FontSettings::default())
             .map(Self)
             .map_err(anyhow::Error::msg)
     }
     fn width(&self, s: &str, size: f32) -> f32 {
-        s.chars()
-            .map(|c| self.0.metrics(c, size).advance_width)
-            .sum()
+        s.chars().map(|c| self.advance(c, size)).sum()
+    }
+    // Pretendard has no U+2302 HOUSE, so the home key draws its own house instead of the
+    // font's empty-glyph box.
+    fn drawn(&self, c: char) -> bool {
+        c == HOUSE && self.0.lookup_glyph_index(c) == 0
+    }
+    fn advance(&self, c: char, size: f32) -> f32 {
+        if self.drawn(c) {
+            size * 0.9
+        } else {
+            self.0.metrics(c, size).advance_width
+        }
     }
     fn line(&self, img: &mut RgbImage, line: &Line, max: f32) {
         let Line(s, x, y, mut size, hex, align) = line;
@@ -144,6 +201,11 @@ impl Renderer {
         let baseline = *y as f32 + (metrics.ascent + metrics.descent) / 2.;
         let fg = color(hex);
         for ch in s.chars() {
+            if self.drawn(ch) {
+                house(img, ox + size * 0.05, baseline, size * 0.8, fg);
+                ox += self.advance(ch, size);
+                continue;
+            }
             let (m, alpha) = self.0.rasterize(ch, size);
             let left = ox.round() as i32 + m.xmin;
             let top = baseline.round() as i32 - m.ymin - m.height as i32;
@@ -528,6 +590,30 @@ impl Device {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn home_key_draws_a_house_where_the_font_has_no_glyph() {
+        let renderer = Renderer::new().unwrap();
+        assert!(renderer.drawn(HOUSE));
+        let tile = crate::controls::navigation("home", false).unwrap();
+        let png = renderer.icon(&tile).unwrap();
+        if let Ok(path) = std::env::var("HOUSE_PNG") {
+            std::fs::write(path, &png).unwrap();
+        }
+        let img = image::load_from_memory(&png).unwrap().into_rgb8();
+        let bg = color(&tile.bg);
+        let ink = |x0: u32, x1: u32, y0: u32, y1: u32| {
+            (y0..y1)
+                .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                .filter(|&(x, y)| *img.get_pixel(x, y) != bg)
+                .count()
+        };
+        // The symbol area, above the label, holds a roof narrower at the top than at the eaves.
+        let rows: Vec<usize> = (40..112).map(|y| ink(40, 156, y, y + 1)).collect();
+        let first = rows.iter().position(|&n| n > 0).unwrap();
+        let widest = rows.iter().copied().max().unwrap();
+        assert!(widest > 30, "house too small: {widest}px");
+        assert!(rows[first + 2] < widest / 2);
+    }
     #[test]
     fn another_session_cannot_write_until_both_handles_close() {
         let dir = tempfile::tempdir().unwrap();

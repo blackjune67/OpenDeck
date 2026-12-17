@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addSetup, blankPage, newFolder, planSetup, presets } from "./src/quickSetup.js";
+import { addSetup, blankPage, newFolder, planSetup, presets } from "./src/domain/quickSetup.js";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -68,8 +68,8 @@ test("preview and insertion use later vacancies before creating a new home page"
 test("dashboard previews each placement, retains full-home notices and opens duplicates without edits", async t => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
   t.after(() => vite.close());
-  const { default: Editor } = await vite.ssrLoadModule("/src/FolderEditor.jsx");
-  const { default: Picker } = await vite.ssrLoadModule("/src/AppPicker.jsx");
+  const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
+  const { default: Picker } = await vite.ssrLoadModule("/src/features/profiles/app-picker/AppPicker.jsx");
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
   const assignments = { "btn:0": "page:3" };
   let ui;

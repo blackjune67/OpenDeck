@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { transferKey, transferTo } from "./src/folderTransfer.js";
+import { transferKey, transferTo } from "./src/domain/folderTransfer.js";
 
 const app = { type: "app", name: "Demo", icon: "cached", path: "/Demo.app" };
 const full = () => Array(10).fill("summary");

@@ -1,0 +1,19 @@
+/*
+ * Dashboard styles, in cascade order. Later files override earlier ones on equal
+ * specificity (for example 09-motion-responsive adjusts the pages above it, and
+ * 13-shell-narrow adjusts 03-shell), so keep this order when adding or moving rules.
+ */
+@import "./01-tokens.css";
+@import "./02-base.css";
+@import "./03-shell.css";
+@import "./04-components.css";
+@import "./05-status-page.css";
+@import "./06-settings-page.css";
+@import "./07-profiles-page.css";
+@import "./08-dialog.css";
+@import "./09-motion-responsive.css";
+@import "./10-key-drag.css";
+@import "./11-profile-tabs.css";
+@import "./12-home-editor.css";
+@import "./13-shell-narrow.css";
+@import "./14-deleted-profiles.css";

@@ -267,8 +267,9 @@ impl App {
         let count = util::list(self.layout_pages()).len();
         if !self.folder_path.is_empty() || (self.page == 0 && count > 0) {
             self.go(0);
-            self.layout_page =
-                (self.layout_page as isize + d as isize).rem_euclid(count.max(1) as isize) as usize;
+            // Like browser back/forward: stop at the first and last page instead of wrapping.
+            self.layout_page = (self.layout_page as isize + d as isize)
+                .clamp(0, count.saturating_sub(1) as isize) as usize;
             return vec![];
         }
         let p = PAGES
@@ -1743,7 +1744,7 @@ mod tests {
                 }
                 tap(&mut app);
                 let expected = match action {
-                    "page_prev" => (2, 2),
+                    "page_prev" => (2, 0),
                     "page_next" => (2, 1),
                     "up" => (1, 1),
                     _ => (0, 0),
