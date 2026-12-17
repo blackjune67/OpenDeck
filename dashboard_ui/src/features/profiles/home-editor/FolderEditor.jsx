@@ -98,8 +98,8 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
   const [over, setOver] = React.useState(null); // drop highlight
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
   const current = locate(pages);
-  const navigate = (nextPath, nextPage) => {
-    move({ path: nextPath, page: nextPage, slot: 0 });
+  const navigate = (nextPath, nextPage, nextSlot = 0) => {
+    move({ path: nextPath, page: nextPage, slot: nextSlot });
     setName("");
     setError("");
   };

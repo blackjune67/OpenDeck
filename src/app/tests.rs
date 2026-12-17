@@ -1408,3 +1408,36 @@ fn home_items_are_not_actions() {
         assert!(controls::action(id, false).is_none(), "{id}");
     }
 }
+
+#[test]
+fn layout_format_2_actions_inside_folders_render_and_run_like_on_home() {
+    let blank = json!(vec![""; 10]);
+    let mut folder_page = blank.clone();
+    folder_page[5] = json!("volume_up");
+    let mut home = blank.clone();
+    home[1] = json!({"name":"미디어","pages":[folder_page]});
+    home[6] = json!("volume_up");
+    let mut app = App::new(
+        json!({"layout_format":2,"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[home],"assignments":{}}
+        ]}}),
+    );
+    let on_home = render(&app, 1700000000).0[&6].clone();
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    assert!(tap(&mut app, 1).is_empty(), "opens the folder");
+    assert_eq!(app.nav.folder_path.len(), 1);
+    assert_eq!(render(&app, 1700000000).0[&5], on_home);
+    assert!(matches!(
+        tap(&mut app, 5).as_slice(),
+        [Intent::System(controls::Job::Volume(1))]
+    ));
+    assert_eq!(
+        app.nav.folder_path.len(),
+        1,
+        "an action stays in the folder"
+    );
+}
