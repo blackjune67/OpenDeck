@@ -9,7 +9,8 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
   const [name, setName] = React.useState("");
   const [app, setApp] = React.useState(null);
   const { existing, at, page, slot } = name ? planSetup(pages, assignments, name) : {};
-  const media = name === "미디어";
+  // Folder presets need an app: 미디어 for its player, 개발 for what it holds.
+  const media = !!name && !isFeatureSetup(name);
   const feature = isFeatureSetup(name);
   // Feature chips name the key in the current language; folder chips are the folder's name.
   const label = id => isFeatureSetup(id) ? t("home." + id) : id;

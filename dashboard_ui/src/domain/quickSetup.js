@@ -4,17 +4,18 @@ import { isFolder } from "./folderTransfer.js";
 // folders gather several keys. Folders made by older presets (such as 모니터링) are left alone.
 export const featureSetups = ["summary", "stocks", "machines"];
 export const presets = {
-  "개발": ["summary", "machines"],
+  // An app folder: only the apps you pick. Every folder preset needs one app (see addSetup).
+  "개발": [],
   "미디어": ["media_previous", "media_play_pause", "media_next", "media_mute"],
 };
 export const isFeatureSetup = (name) => featureSetups.includes(name);
 
 export const blankPage = () => Array(10).fill("");
 
+// New folders start empty. Holding the unassigned wide key goes up on the deck, so no Up key
+// is added; the save check still asks for an exit when the wide key is covered.
 export function newFolder(name) {
-  const first = blankPage();
-  first[9] = "up";
-  return { name, pages: [first] };
+  return { name, pages: [blankPage()] };
 }
 
 function findFolder(pages, name) {
@@ -53,7 +54,7 @@ export function planSetup(pages, assignments, name) {
 
 export function addSetup(pages, assignments, name, app) {
   const { existing, page, slot } = planSetup(pages, assignments, name);
-  if (existing || (name === "미디어" && (app?.type !== "app" || !app.path))) return pages;
+  if (existing || (!isFeatureSetup(name) && (app?.type !== "app" || !app.path))) return pages;
   if (isFeatureSetup(name)) {
     const next = pages.slice();
     next[page] = pages[page]?.slice() ?? blankPage();

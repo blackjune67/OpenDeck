@@ -6,17 +6,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blankPage, newFolder } from "../src/domain/quickSetup.js";
 
+// This fixture predates empty new folders: it keeps an Up key in slot 10 of each folder.
+const withUp = name => { const f = newFolder(name); f.pages[0][9] = "up"; return f; };
+
 test("editor supports destination copies, Up and breadcrumb drops and cross-page drag swaps", async t => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
   t.after(() => vite.close());
   const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
-  const folder = newFolder("Work");
+  const folder = withUp("Work");
   folder.pages[0][0] = "summary";
-  folder.pages[0][1] = newFolder("Child");
+  folder.pages[0][1] = withUp("Child");
   folder.pages[0][4] = "limits";
   folder.pages.push(blankPage().fill("machines"));
-  const pages = [[folder, "", newFolder("Other"), ...Array(7).fill("")]];
+  const pages = [[folder, "", withUp("Other"), ...Array(7).fill("")]];
   let draft, ui;
   act(() => {
     ui = create(h(QueryClientProvider, { client }, h(Editor, {

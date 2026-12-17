@@ -8,7 +8,7 @@ import { createServer } from "vite";
 
 const app = { type: "app", name: "Chosen", path: "/Applications/Chosen.app", icon: "picked" };
 const expected = {
-  개발: ["summary", "machines"],
+  개발: [app],
   미디어: ["media_previous", "media_play_pause", "media_next", "media_mute", app],
 };
 
@@ -18,14 +18,16 @@ test("quick setup adds only the named folder and its exact editable defaults", (
   home[0][0] = "limits";
   const assigned = { "btn:1": "page:3" };
   for (const [name, keys] of Object.entries(expected)) {
-    const next = addSetup(home, assigned, name, name === "미디어" ? app : undefined);
+    assert.equal(addSetup(home, assigned, name), home, "every folder preset needs an app");
+    const next = addSetup(home, assigned, name, app);
     const folder = newFolder(name);
     folder.pages[0].splice(0, keys.length, ...keys);
     assert.deepEqual(next, [["limits", "", folder, ...Array(7).fill("")]]);
+    assert.ok(!next[0][2].pages[0].includes("up"), "no Up key is added");
     assert.deepEqual(home, [["limits", ...Array(9).fill("")]]);
   }
   assert.equal(addSetup(home, assigned, "미디어"), home);
-  assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0].slice(0,4), ["summary", "machines", app, ""]);
+  assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0], [app, ...Array(9).fill("")], "개발 holds only the picked app");
   const other = { ...app, path: "/Applications/Other.app" };
   assert.deepEqual(addSetup(home, assigned, "미디어", other)[0][2].pages[0][4], other);
 });
@@ -55,7 +57,7 @@ test("preview and insertion use later vacancies before creating a new home page"
   const pages = [blankPage().fill("limits"), blankPage().fill("summary")];
   pages[1][7] = "";
   assert.deepEqual(planSetup(pages, {}, "개발"), { page: 1, slot: 7 });
-  const full = addSetup(pages, {}, "개발");
+  const full = addSetup(pages, {}, "개발", app);
   assert.equal(full[1][7].name, "개발");
   assert.deepEqual(planSetup(full, {}, "stocks"), { page: 2, slot: 0 });
   const next = addSetup(full, {}, "stocks");
@@ -97,7 +99,7 @@ test("dashboard previews each placement, retains full-home notices and opens dup
                           : `Add ${name} to Home page 2, slot 7.`;
       assert.ok(statuses().includes(notice));
       assert.equal(changes.length, 0);
-      if (name === "미디어") {
+      {
         assert.equal(button("+ " + name).props.disabled, true);
         act(() => ui.root.findAllByType(Picker)[0].props.onPick(app));
       }
@@ -106,7 +108,7 @@ test("dashboard previews each placement, retains full-home notices and opens dup
       const [[pages, created]] = changes;
       const wanted = structuredClone(before);
       if (full) wanted.push(blankPage());
-      wanted.at(-1)[full ? 0 : 6] = { name, pages: [[...defaults, ...Array(9 - defaults.length).fill(""), "up"]] };
+      wanted.at(-1)[full ? 0 : 6] = { name, pages: [[...defaults, ...Array(10 - defaults.length).fill("")]] };
       assert.deepEqual(pages, wanted);
       assert.deepEqual(home, before);
       render(pages, created ? [created] : []);

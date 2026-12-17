@@ -1200,3 +1200,16 @@ fn saved_switch_to_one_profile_keys_still_work() {
     assert_eq!(controls::action("profile_next", true), None, "never on a knob turn");
     assert_eq!(controls::action("profile_next", false), Some(controls::Action::ProfileNext));
 }
+
+#[test]
+fn profile_key_tiles_follow_the_deck_language() {
+    for (lang, volume, mute) in [("ko", "음량 올리기", "소리 끄기"), ("en", "Volume up", "Mute")] {
+        let app = App::new(json!({"ui_lang":lang,"profiles":{"active":"A","items":[{"id":"A",
+            "home_pages":[["","","","","","","","","",""]],
+            "assignments":{"btn:0":"volume_up","btn:1":"media_mute"}}]}}));
+        let tiles = render(&app, 1700000000).0;
+        assert_eq!(tiles[&0].title, volume, "{lang}");
+        assert_eq!(tiles[&0].header, if lang == "ko" { "음량" } else { "VOLUME" });
+        assert_eq!((tiles[&1].header.as_str(), tiles[&1].title.as_str()), ("", mute), "{lang}");
+    }
+}

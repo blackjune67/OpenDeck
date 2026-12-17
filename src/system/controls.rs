@@ -256,32 +256,60 @@ pub fn media_label(id: &str, en: bool) -> Option<&'static str> {
     Some(if en { action_spec(id)?.1 } else { ko })
 }
 
-pub fn action_tile(cfg: &Value, a: &str) -> Tile {
+/// The deck's Korean name for an action, matching the dashboard's wording.
+/// Media keys use the same short names as the home media shortcuts.
+fn korean_action(id: &str) -> Option<&'static str> {
+    if let Some(name) = media_label(id, false) {
+        return Some(name);
+    }
+    Some(match id {
+        "none" => "지정 안 함",
+        "up" => "상위로",
+        "home" => "홈",
+        "page_next" => "다음 페이지",
+        "page_prev" => "이전 페이지",
+        "refresh" => "지금 새로고침",
+        "device_brightness_up" => "기기 밝기 올리기",
+        "device_brightness_down" => "기기 밝기 내리기",
+        "profile_next" => "프로필 전환",
+        "volume_up" => "음량 올리기",
+        "volume_down" => "음량 내리기",
+        "brightness_up" => "화면 밝기 올리기",
+        "brightness_down" => "화면 밝기 내리기",
+        _ => return None,
+    })
+}
+
+/// A profile key's tile, named in the deck's language. The header is set here (raw),
+/// so the English pass in `locale::render` leaves it alone.
+pub fn action_tile(cfg: &Value, a: &str, en: bool) -> Tile {
     let (base, arg) = a.split_once(':').unwrap_or((a, ""));
-    let icon = [
-        ("device_brightness", "DECK"),
-        ("brightness", "BRIGHT"),
-        ("volume", "VOLUME"),
-        ("profile", "PROFILE"),
-        ("refresh", "REFRESH"),
+    let (english, korean) = [
+        ("device_brightness", ("DECK", "기기")),
+        ("brightness", ("BRIGHT", "밝기")),
+        ("volume", ("VOLUME", "음량")),
+        ("profile", ("PROFILE", "프로필")),
+        ("refresh", ("REFRESH", "새로고침")),
         // Media keys read as their name alone, like the home media shortcuts.
-        ("media", ""),
-        ("page", "PAGE"),
+        ("media", ("", "")),
+        ("page", ("PAGE", "페이지")),
     ]
     .into_iter()
     .find(|(p, _)| base.starts_with(p))
-    .map_or("ACTION", |(_, i)| i);
+    .map_or(("ACTION", "동작"), |(_, h)| h);
     let label = action_spec(a).map_or(a, |spec| spec.1);
     let title = match base {
-        "page" if !arg.is_empty() => format!("Go to page {arg}"),
+        "page" if !arg.is_empty() && en => format!("Go to page {arg}"),
+        "page" if !arg.is_empty() => format!("{arg}페이지로 이동"),
         "profile" => profiles(cfg)
             .iter()
             .find(|p| p["id"] == arg)
             .map_or(arg, |p| text(&p["name"]))
             .into(),
-        _ => label.into(),
+        _ if en => label.into(),
+        _ => korean_action(base).unwrap_or(label).into(),
     };
-    let mut t = tile(icon, title, "", "#7aa2f7");
+    let mut t = tile(if en { english } else { korean }, title, "", "#7aa2f7");
     t.bg = "#1a1b26".into();
     t.raw_header = true;
     t
@@ -792,7 +820,7 @@ mod tests {
         assert_eq!(level_index(&config), 1);
         assert!(model("ulanzi", &config));
         assert!(!model("D200", &config));
-        let display = |slot| action_tile(&config, assignment(&config, slot).unwrap());
+        let display = |slot| action_tile(&config, assignment(&config, slot).unwrap(), true);
         let brightness = display("btn:0");
         let deck = display("btn:2");
         assert_eq!(
@@ -846,8 +874,26 @@ mod tests {
         assert_eq!(action_spec("media_mute").map(|s| s.1), Some("Mute"));
         assert_eq!(media_label("media_mute", false), Some("소리 끄기"));
         assert_eq!(media_label("media_mute", true), Some("Mute"));
-        let tile = action_tile(&json!({}), "media_mute");
+        let tile = action_tile(&json!({}), "media_mute", true);
         assert_eq!((tile.header.as_str(), tile.title.as_str()), ("", "Mute"));
+        // Profile keys follow the deck language: Korean names and headers on a Korean deck.
+        let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","name":"Work"}]}});
+        for (id, ko, en) in [
+            ("volume_up", ("음량", "음량 올리기"), ("VOLUME", "Volume up")),
+            ("media_mute", ("", "소리 끄기"), ("", "Mute")),
+            ("media_next", ("", "다음 곡"), ("", "Next track")),
+            ("brightness_down", ("밝기", "화면 밝기 내리기"), ("BRIGHT", "Screen brightness down")),
+            ("device_brightness_up", ("기기", "기기 밝기 올리기"), ("DECK", "Device brightness up")),
+            ("refresh", ("새로고침", "지금 새로고침"), ("REFRESH", "Refresh now")),
+            ("profile_next", ("프로필", "프로필 전환"), ("PROFILE", "Switch profile")),
+            ("profile:A", ("프로필", "Work"), ("PROFILE", "Work")),
+            ("page:3", ("페이지", "3페이지로 이동"), ("PAGE", "Go to page 3")),
+        ] {
+            for (lang, (header, title)) in [(false, ko), (true, en)] {
+                let t = action_tile(&cfg, id, lang);
+                assert_eq!((t.header.as_str(), t.title.as_str()), (header, title), "{id} en={lang}");
+            }
+        }
         assert!(action("does_not_exist", false).is_none());
     }
 
