@@ -13,7 +13,7 @@ import { Skeleton } from "../../shared/ui/Skeleton.jsx";
 import { useToast } from "../../shared/ui/Toast.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import ProfileToolbar from "./ProfileToolbar.jsx";
-import { actionName, slotName } from "./slotLabels.js";
+import { actionName, slotName } from "../../shared/deck/slotLabels.js";
 import { useProfileDraft } from "./useProfileDraft.js";
 import DeckInputsTab from "./deck-inputs/DeckInputsTab.jsx";
 import FolderEditor from "./home-editor/FolderEditor.jsx";
@@ -44,7 +44,9 @@ export default function ProfilesPage() {
   const [tab, setTab] = React.useState(() => sessionStorage.getItem("opendeck.profileTab") || "home");
   const pickTab = (id) => { setTab(id); sessionStorage.setItem("opendeck.profileTab", id); };
 
-  const head = <PageHead title={t("profiles.title")} subtitle={t("profiles.subtitle")} />;
+  // D200X(extra_inputs === true)일 때만 버튼·노브를 말한다. 모델을 아직 모르면 키만.
+  const extraInputs = deck?.model?.extra_inputs === true;
+  const head = <PageHead title={t("profiles.title")} subtitle={t.inputs("profiles.subtitle", extraInputs)} />;
   if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck || !serverProfile) return <>{head}<Skeleton /></>;
   const refresh = (state) => qc.setQueryData(DECK_KEY, state);
@@ -77,7 +79,7 @@ export default function ProfilesPage() {
     if (!dirty) { setEditId(id); setDraft(null); setErrors({}); return; }
     setDialog({
       title: t("dialog.unsavedTitle"),
-      body: blocked ? t("home.noExit", blocked) : t("dialog.unsavedBody", { name: serverProfile.name }),
+      body: blocked ? t.inputs("home.noExit", extraInputs, blocked) : t("dialog.unsavedBody", { name: serverProfile.name }),
       buttons: [
         { label: t("dialog.save"), disabled: !!blocked, onClick: async () => { if (await save()) { setEditId(id); } setDialog(null); } },
         { label: t("dialog.discard"), onClick: () => { discard(); setEditId(id); setDialog(null); } },
@@ -108,7 +110,16 @@ export default function ProfilesPage() {
   const remove = async (id) => {
     const plan = (await api("GET", `api/profiles/${id}/delete-plan`)).body;
     const lines = [];
-    if (plan.assigned?.length) lines.push(t("dialog.assigned", { slots: plan.assigned.map((k) => slotName(k, t)).join(", ") }));
+    // "A/knob:1:press" = 다른 프로필(A)의 칸. 내부 표기 대신 프로필 이름과 사람이 읽는 칸 이름으로 보여 준다.
+    // 물리 버튼·노브는 D200X(extra_inputs)일 때만 서버가 나열한다. 여기서도 한 번 더 거른다.
+    const slotLabel = (k) => {
+      const [pid, slot] = k.includes("/") ? k.split("/") : [null, k];
+      if (!pid) return slotName(slot, t);
+      const owner = deck.profiles.items.find((p) => p.id === pid)?.name ?? pid;
+      return t("dialog.slotInProfile", { profile: owner, slot: slotName(slot, t) });
+    };
+    const assigned = (plan.assigned || []).filter((k) => deck.model.extra_inputs || !/(^|\/)(knob|phys):/.test(k));
+    if (assigned.length) lines.push(t("dialog.assigned", { slots: assigned.map(slotLabel).join(", ") }));
     if (plan.trash_full) lines.push(t("dialog.trashFull", { name: plan.oldest }));
     const doDelete = async () => {
       setDialog(null);
@@ -127,10 +138,10 @@ export default function ProfilesPage() {
 
   return (
     <>
-      <PageHead title={t("profiles.title")} subtitle={t("profiles.subtitle")}>
+      <PageHead title={t("profiles.title")} subtitle={t.inputs("profiles.subtitle", extraInputs)}>
         <div className="page-meta">
           <span className="chip"><Icon name="cpu" />{deck.model.model}<span className="muted">{t.option("model_source", deck.model.source)}</span></span>
-          {live && <span className="chip"><Icon name="hash" />{t("profiles.page")} <b className="mono">{live.page}</b></span>}
+          {live && screen?.page_name && <span className="chip"><Icon name="hash" />{t("deck.pageChip", { name: screen.page_name })}</span>}
           {live && (
             <span className={`chip${live.connected ? " is-on" : ""}`}>
               <span className={`lamp${live.connected ? " is-on" : ""}`} aria-hidden="true" />
@@ -163,14 +174,14 @@ export default function ProfilesPage() {
                     pickTab(next);
                     document.getElementById(`tab-${next}`)?.focus();
                   }}>
-            <Icon name={icon} />{t(label)}
+            <Icon name={icon} />{id === "inputs" ? t.inputs(label, extraInputs) : t(label)}
           </button>
         ))}
       </div>
-      <p className="view-desc">{t(tab === "home" ? "profiles.tabHomeDesc" : "profiles.tabInputsDesc")}</p>
+      <p className="view-desc">{tab === "home" ? t("profiles.tabHomeDesc") : t.inputs("profiles.tabInputsDesc", extraInputs)}</p>
 
       <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>
-      <FolderEditor key={editId} pages={pages} assignments={view.assignments}
+      <FolderEditor key={editId} pages={pages} assignments={view.assignments} extraInputs={extraInputs}
                     assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
                     onEditKey={i => { setSelected(`btn:${i}`); pickTab("inputs"); }}
                     saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
@@ -189,8 +200,8 @@ export default function ProfilesPage() {
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
-          {blocked && <span role="alert" className="error-text">{t("home.noExit", blocked)}</span>}
-          {dirty ? <><span className="dirty-dot" aria-hidden="true" />{t("profiles.dirty")}</> : <span className="muted">{t("profiles.subtitle")}</span>}
+          {blocked && <span role="alert" className="error-text">{t.inputs("home.noExit", extraInputs, blocked)}</span>}
+          {dirty ? <><span className="dirty-dot" aria-hidden="true" />{t("profiles.dirty")}</> : <span className="muted">{t.inputs("profiles.subtitle", extraInputs)}</span>}
           {Object.keys(errors).length > 0 && (
             <span className="errors" role="alert">
               {Object.entries(errors).map(([k, v]) => <span key={k} className="error-text"><Icon name="alert" />{k === "_" ? t.error(v) : `${slotName(k, t)}: ${t.error(v)}`}</span>)}

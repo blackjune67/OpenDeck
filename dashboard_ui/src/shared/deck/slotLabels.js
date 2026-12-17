@@ -1,4 +1,4 @@
-import { NONE, WIDE_KEY, KNOB_PARTS, split } from "../../domain/deckSlots.js";
+import { NONE, WIDE_KEY, KNOB_PARTS, split, currentRotation, rotationFunctions } from "../../domain/deckSlots.js";
 
 // 사람이 읽는 슬롯 이름: "knob:0:left" -> "Knob 1 · turn left"
 export function slotName(slot, t) {
@@ -28,4 +28,18 @@ export function screenLabel(screen, slot) {
   if (!k) return null;
   const text = [k.header, k.title].filter(Boolean).join(" ").trim() || k.sub;
   return text || null;
+}
+
+// 노브 회전 기능의 이름: 쌍 기능은 "볼륨", 짝 없는 기능은 "… (양방향)"
+export function rotationLabel(fn, deck, t) {
+  if (fn.single) return t("rotate.both", { label: t.action(fn.id, deck.actions.find((a) => a.id === fn.id)?.label ?? fn.id) });
+  const up = deck.actions.find((a) => a.id === fn.right);
+  return t.rotation(fn.id, up ? up.label.replace(/\s+(up|next|down|previous)$/i, "") : fn.id);
+}
+
+// 노브 k 를 돌렸을 때의 기능 이름 (지정 없음이면 null). physical: { "knob:k:left": …, "knob:k:right": … }
+export function rotationName(k, physical, deck, t) {
+  const cur = currentRotation(k, { global: physical }, rotationFunctions(deck));
+  if (cur.kind === "none") return null;
+  return cur.kind === "fn" ? rotationLabel(cur.fn, deck, t) : t("rotate.customShort");
 }

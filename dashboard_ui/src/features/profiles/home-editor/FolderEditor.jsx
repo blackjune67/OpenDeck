@@ -61,7 +61,7 @@ function Field({ label, htmlFor, children, hint }) {
   </div>;
 }
 
-export default function FolderEditor({ pages, assignments, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
+export default function FolderEditor({ pages, assignments, extraInputs, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -228,7 +228,7 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
           {error && <p role="alert" className="error-text home-error"><Icon name="alert" />{error}</p>}
           {reserved(slot) ? <div className="page-default">
             <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("profiles.none") })}</p>
-            <p className="muted">{t("home.assigned")}</p>
+            <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
             {onEditKey && <button type="button" className="btn btn-sm" onClick={() => onEditKey(slot)}>
               <Icon name="keyboard" />{t("home.editKey")}<Icon name="arrowRight" />
             </button>}

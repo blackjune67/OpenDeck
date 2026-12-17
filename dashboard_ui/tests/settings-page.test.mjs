@@ -19,10 +19,11 @@ let vite;
 test.before(async () => { vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" }); });
 test.after(() => vite.close());
 
-async function setup(t, data = settings()) {
+async function setup(t, data = settings(), model = { model: "D200X", extra_inputs: true }) {
   const { SettingsView } = await vite.ssrLoadModule("/src/features/settings/SettingsPage.jsx");
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchInterval: false } } });
   client.setQueryData(["settings"], data);
+  client.setQueryData(["deck"], { model }); // the deck model decides whether D200X-only settings show
   const requests = [];
   const answers = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -190,6 +191,23 @@ test("weekly-only Codex accounts show the missing 5h limit as unavailable", asyn
   await s.change(s.all((p) => p.type === "search")[0], "Codex");
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   assert.match(s.text(s.ui.root), /5h remainingUnavailableWeekly remaining58%/);
+});
+
+test("on a D200, or before the model is known, D200X button and knob settings never show and are never sent", async (t) => {
+  for (const model of [{ model: "D200", extra_inputs: false }, null]) {
+    store["opendeck.settingsTab"] = "device";
+    const s = await setup(t, settings(), model);
+    for (const q of ["d200x_wire", "debug_input", "노브"]) {
+      await s.change(s.all((p) => p.type === "search")[0], q);
+      assert.deepEqual(s.rowPaths().filter((p) => p.startsWith("d200x_wire") || p === "debug_input"), [], `${q} finds nothing`);
+    }
+    await s.change(s.all((p) => p.type === "search")[0], "");
+    await s.click(s.all((p) => p.className === "advanced-toggle")[0]);
+    assert.ok(s.rowPaths().includes("device.pid"), "other advanced device settings stay");
+    assert.ok(!s.rowPaths().some((p) => p.startsWith("d200x_wire") || p === "debug_input"));
+    assert.equal(s.requests.length, 0, "hiding changes nothing on disk");
+    await act(async () => s.ui.unmount());
+  }
 });
 
 test("advanced settings stay folded until opened, and open by themselves when changed", async (t) => {

@@ -25,6 +25,8 @@ export const TABS = [
 //   unit: a unit shown after a number
 //   restart: takes effect the next time OpenDeck starts
 //   inactive: saved but not used by OpenDeck yet (README "Known limitations")
+//   d200xOnly: about the D200X's physical buttons and knobs; hidden unless the deck has them
+//              (extra_inputs). Hiding never changes the saved value.
 export const META = {
   ui_lang: { tab: "general" },
   screensaver_min: { tab: "general", unit: "min", inactive: true },
@@ -36,9 +38,9 @@ export const META = {
   "device.vid": { tab: "device", advanced: true, restart: true },
   "device.pid": { tab: "device", advanced: true, restart: true },
   "device.interface": { tab: "device", advanced: true, restart: true },
-  "d200x_wire.phys_base": { tab: "device", advanced: true },
-  "d200x_wire.knob_base": { tab: "device", advanced: true },
-  debug_input: { tab: "device", advanced: true },
+  "d200x_wire.phys_base": { tab: "device", advanced: true, d200xOnly: true },
+  "d200x_wire.knob_base": { tab: "device", advanced: true, d200xOnly: true },
+  debug_input: { tab: "device", advanced: true, d200xOnly: true },
 
   "dashboard_web.enabled": { tab: "dashboard", restart: true },
   "dashboard_web.port": { tab: "dashboard", restart: true },
@@ -66,14 +68,16 @@ const ORDER = Object.keys(META);
 
 // The tabs to show for a schema: each { id, icon, known, items, advanced } where items and
 // advanced are schema entries. A setting missing from META joins the tab that lists its
-// server group, or a tab named after that group. Every schema entry appears exactly once.
-export function buildTabs(schema) {
+// server group, or a tab named after that group. Every schema entry appears exactly once,
+// except d200xOnly settings when extraInputs is false (a D200, or the model is not known).
+export function buildTabs(schema, { extraInputs = true } = {}) {
   const tabs = TABS.map((t) => ({ ...t, known: true, items: [], advanced: [] }));
   const byId = new Map(tabs.map((t) => [t.id, t]));
   const rank = (p) => (p in META ? ORDER.indexOf(p) : ORDER.length);
   const sorted = [...schema].sort((a, b) => rank(a.path) - rank(b.path));
   for (const spec of sorted) {
     const meta = META[spec.path];
+    if (meta?.d200xOnly && extraInputs !== true) continue;
     let tab = meta && byId.get(meta.tab);
     if (!tab) tab = tabs.find((t) => t.groups?.includes(spec.group));
     if (!tab) {

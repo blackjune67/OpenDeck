@@ -23,9 +23,6 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .overview .hero {
-    grid-column: span 2;
-  }
 }
 
 @media (max-width: 900px) {

@@ -32,6 +32,15 @@ test("tabs follow the screen layout, with developer values under Advanced", () =
   assert.equal(tabs.find((t) => t.id === "general").items[0].path, "ui_lang");
 });
 
+test("D200X button and knob settings are shown only when the deck has them", () => {
+  const d200x = ["d200x_wire.phys_base", "d200x_wire.knob_base", "debug_input"];
+  const paths = (tabs) => tabs.flatMap((t) => [...t.items, ...t.advanced].map((s) => s.path));
+  const d200 = buildTabs(schema, { extraInputs: false });
+  for (const p of d200x) assert.equal(placeOf(d200, p), null, p);
+  assert.deepEqual(paths(d200).sort(), schema.map((s) => s.path).filter((p) => !d200x.includes(p)).sort());
+  for (const p of d200x) assert.deepEqual(placeOf(buildTabs(schema, { extraInputs: true }), p), { tab: "device", advanced: true }, p);
+});
+
 test("a setting the screen does not know stays visible in its server group or its own tab", () => {
   const extra = [...schema, { path: "sound.pitch", type: "int", group: "sound" }, { path: "lights.on", type: "bool", group: "lights" }];
   const tabs = buildTabs(extra);

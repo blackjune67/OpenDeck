@@ -628,11 +628,30 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     let switched = api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
     assert_eq!(switched["live"]["active_profile"], "B");
     assert_eq!(deck.disk()["profiles"]["active"], "B");
+    // D200 (no model set): knob and physical button slots are not listed, they do not exist there.
+    assert_eq!(
+        get(port, "/api/profiles/B/delete-plan"),
+        json!({"assigned":["A/btn:0","btn:0"],"trash_full":false,"oldest":null})
+    );
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_model":"D200X"}}),
+        200,
+    );
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
         json!({
             "assigned":["A/knob:1:press","A/btn:0","knob:1:press","btn:0"],"trash_full":false,"oldest":null
         })
+    );
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_model":"D200"}}),
+        200,
     );
     let deleted = api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
     assert_eq!(deleted["live"]["active_profile"], "A");

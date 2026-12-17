@@ -25,14 +25,15 @@ test("layer table: allowed imports", () => {
     ["src/features/profiles/ProfilesPage.jsx", "src/features/profiles/deck-inputs/DeckInputsTab.jsx"],
     ["src/features/profiles/deck-inputs/Inspector.jsx", "src/features/profiles/app-picker/AppPicker.jsx"],
     ["src/features/profiles/home-editor/QuickSetup.jsx", "src/features/profiles/app-picker/AppPicker.jsx"],
-    ["src/features/profiles/deck-inputs/Knob.jsx", "src/features/profiles/slotLabels.js"],
+    ["src/features/profiles/deck-inputs/Knob.jsx", "src/shared/deck/slotLabels.js"],
+    ["src/features/status/StatusPage.jsx", "src/shared/deck/slotLabels.js"],
   ]) assert.ok(mayImport(from, to), `${from} → ${to}`);
 });
 
 test("layer table: forbidden imports", () => {
   for (const [from, to] of [
     ["src/domain/profileDraft.js", "src/shared/api/client.js"],
-    ["src/domain/profileDraft.js", "src/features/profiles/slotLabels.js"],
+    ["src/domain/profileDraft.js", "src/shared/deck/slotLabels.js"],
     ["src/shared/deck/ModelHint.jsx", "src/features/settings/SettingsPage.jsx"],
     ["src/shared/ui/Icon.jsx", "src/app/Layout.jsx"],
     ["src/features/status/StatusPage.jsx", "src/features/profiles/ProfilesPage.jsx"],

@@ -187,7 +187,10 @@ fn next_id(cfg: &Value) -> String {
         .unwrap()
 }
 
-fn delete_plan(cfg: &Value, id: &str) -> Value {
+/// What deleting profile `id` affects. Physical button and knob slots are listed only when the
+/// connected model has them (`extra`, the same test as the dashboard's `extra_inputs`): a D200
+/// has no such controls, so naming them there would only confuse.
+fn delete_plan(cfg: &Value, id: &str, extra: bool) -> Value {
     let target = json!(format!("profile:{id}"));
     let matching_slots = |map: &Value, prefix: &str| -> Vec<String> {
         map.as_object()
@@ -204,7 +207,9 @@ fn delete_plan(cfg: &Value, id: &str) -> Value {
         } else {
             format!("{}/", text(&p["id"]))
         };
-        assigned.extend(matching_slots(&p["physical"], &prefix));
+        if extra {
+            assigned.extend(matching_slots(&p["physical"], &prefix));
+        }
         assigned.extend(matching_slots(&p["assignments"], &prefix));
     }
     let trash = list(&cfg["profiles"]["trash"]);
@@ -357,7 +362,7 @@ pub fn execute(
         }
         Command::DeletePlan(id) => {
             active_index(cfg, id)?;
-            return Ok(Outcome::Read(delete_plan(cfg, id)));
+            return Ok(Outcome::Read(delete_plan(cfg, id, extra)));
         }
         Command::Delete { id, confirmed } => delete(cfg, id, confirmed)?,
         Command::Get(id) => {

@@ -2,7 +2,7 @@ import React from "react";
 import { IDENTITY, WIDE_KEY } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
-import { actionName, screenLabel, slotName } from "../slotLabels.js";
+import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import { ActionPicker } from "./ActionPicker.jsx";
 import { RotatePicker } from "./Knob.jsx";
 
