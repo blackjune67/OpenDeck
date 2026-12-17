@@ -6,8 +6,8 @@ use anyhow::{bail, Context, Result};
 use std::{ffi::OsString, path::PathBuf};
 
 pub const HELP: &str =
-    "agentdeck [--config PATH] [--snapshot PAGE [--view VIEW] [--fixture PATH]]\n\
-                        agentdeck --claude-statusline";
+    "opendeck [--config PATH] [--snapshot PAGE [--view VIEW] [--fixture PATH]]\n\
+                        opendeck --claude-statusline";
 
 /// 스냅샷 한 장을 만드는 데 필요한 인자
 pub struct Snapshot {

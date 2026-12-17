@@ -366,7 +366,7 @@ fn serve(
     let method = req.method().clone();
     let reply = match web_route(&method, path) {
         WebRoute::Events => return events(req, live.subscribe()),
-        WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "agentdeck"})),
+        WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "opendeck"})),
         WebRoute::ClockPreview => clock_preview(path),
         WebRoute::Apps => Reply::json(200, json!(apps.list())),
         WebRoute::Codex => {
