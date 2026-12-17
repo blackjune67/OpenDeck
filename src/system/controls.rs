@@ -1,3 +1,5 @@
+//! Native media, volume, brightness, and input controls.
+
 use crate::{
     deck::{tile, Event, Tiles},
     util::{list, output, run, text},

@@ -55,7 +55,7 @@ export const META = {
   external_drives: { tab: "machines" },
 
   // The studio host and paths are used even with the switch off once a host is set
-  // (src/worktrees.rs), so they do not depend on it.
+  // (src/integrations/worktrees.rs), so they do not depend on it.
   "studio.enabled": { tab: "studio" },
   "studio.host": { tab: "studio" },
   "studio.tower_space": { tab: "studio" },

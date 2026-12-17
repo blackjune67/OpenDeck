@@ -1,16 +1,12 @@
-mod agents;
-mod apps;
-mod claude_statusline;
-mod controls;
 mod dashboard;
 mod deck;
-mod limits;
+mod integrations;
 mod locale;
-mod machines;
-mod market;
-mod screen;
+mod system;
 mod util;
-mod worktrees;
+
+use integrations::{agents, claude_statusline, limits, machines, market, worktrees};
+use system::{apps, controls, screen};
 
 use anyhow::{bail, Context, Result};
 use controls::{Action, LEVELS};

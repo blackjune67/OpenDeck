@@ -1,3 +1,5 @@
+//! Usage limit collection for connected AI services.
+
 use crate::{
     deck::{blank, tile, Tile, Tiles, BG, DIM, GREEN, RED, YELLOW},
     util::*,

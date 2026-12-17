@@ -1,3 +1,5 @@
+//! Native application discovery and launching.
+
 use crate::{deck, util};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};

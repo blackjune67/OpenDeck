@@ -1,3 +1,5 @@
+//! Claude Code status-line usage integration.
+
 use crate::util::now;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};

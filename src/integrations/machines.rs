@@ -1,3 +1,5 @@
+//! Remote machine and storage integration.
+
 use crate::{
     deck::{blank, tile, Tiles, BG, DIM, GREEN, RED, YELLOW},
     util::*,

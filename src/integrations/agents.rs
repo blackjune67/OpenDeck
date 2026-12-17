@@ -1,3 +1,5 @@
+//! Agent session collection and presentation.
+
 use crate::{
     deck::{blank, tile, Tiles, BG, DIM, GREEN, YELLOW},
     util::*,

@@ -1,3 +1,5 @@
+//! Market data collection and rendering models.
+
 use crate::{
     deck::{blank, tile, Align, Tiles, Wide, BG, DIM, RED},
     util::{list, number, osa, text},

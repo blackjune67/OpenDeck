@@ -1,3 +1,5 @@
+//! Native screen capture and image preparation.
+
 use crate::{
     deck::{self, Device, Icons, Renderer},
     locale, App, Tiles, Wide,

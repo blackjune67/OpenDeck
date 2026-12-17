@@ -1,3 +1,5 @@
+//! Worktree and studio integration.
+
 use crate::{
     deck::{blank, tile, Align, Tiles, Wide, BG, DIM, GREEN, RED, YELLOW},
     util::*,
