@@ -4,12 +4,6 @@
   "device_brightness": 80,
   "device": {"vid": 8711, "pid": 25, "interface": 0},
   "dashboard_web": {"enabled": true, "port": 8765},
-  "agent_source": "hooks",
-  "hooks": {
-    "hosts": [
-      null
-    ]
-  },
   "machines": [
     {
       "name": "MacBook",
@@ -33,16 +27,6 @@
       "machine": "Studio"
     }
   ],
-  "studio": {
-    "enabled": false,
-    "host": "studio-host",
-    "tower_space": "CONTROL_TOWER",
-    "tower_main_tab": "lead",
-    "lead_pane": "t1",
-    "worktree_globs": [
-      "~/worktrees/*/*"
-    ]
-  },
   "codex": {"enabled": true},
   "agy": {
     "enabled": false,

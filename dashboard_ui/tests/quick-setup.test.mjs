@@ -8,7 +8,7 @@ import { createServer } from "vite";
 
 const app = { type: "app", name: "Chosen", path: "/Applications/Chosen.app", icon: "picked" };
 const expected = {
-  개발: ["summary", "agents", "machines"],
+  개발: ["summary", "machines"],
   미디어: ["media_previous", "media_play_pause", "media_next", app],
   모니터링: ["machines"],
   주식: ["stocks"],
@@ -27,7 +27,7 @@ test("quick setup adds only the named folder and its exact editable defaults", (
     assert.deepEqual(home, [["limits", ...Array(9).fill("")]]);
   }
   assert.equal(addSetup(home, assigned, "미디어"), home);
-  assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0].slice(0,4), ["summary", "agents", "machines", app]);
+  assert.deepEqual(addSetup(home, assigned, "개발", app)[0][2].pages[0].slice(0,4), ["summary", "machines", app, ""]);
   const other = { ...app, path: "/Applications/Other.app" };
   assert.deepEqual(addSetup(home, assigned, "미디어", other)[0][2].pages[0][3], other);
 });

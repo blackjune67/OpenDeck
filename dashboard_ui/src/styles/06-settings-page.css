@@ -496,11 +496,6 @@
   font-size: 13px;
 }
 
-.chip-item.is-local {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .chip-item .icon {
   width: 13px;
   height: 13px;

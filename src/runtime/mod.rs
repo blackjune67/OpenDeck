@@ -37,9 +37,8 @@ pub struct Runtime {
     /// 진행 중인 조회
     pending: HashSet<Feed>,
     market: [Arc<Mutex<market::Market>>; 6],
-    /// 진행 중인 정리·워크트리 작업과 정리 미리보기. 같은 대상은 한 번만 돈다.
+    /// 진행 중인 정리 작업과 정리 미리보기. 같은 대상은 한 번만 돈다.
     running_cleanup: HashSet<String>,
-    running_worktrees: HashSet<String>,
     dry_running: HashSet<String>,
 }
 
@@ -56,7 +55,6 @@ impl Runtime {
             pending: HashSet::new(),
             market: Default::default(),
             running_cleanup: HashSet::new(),
-            running_worktrees: HashSet::new(),
             dry_running: HashSet::new(),
         }
     }

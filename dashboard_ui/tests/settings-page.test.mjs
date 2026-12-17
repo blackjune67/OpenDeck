@@ -226,7 +226,8 @@ test("search shows matches from every tab, by either language or the key, and cl
 });
 
 test("Agy connects locally or over SSH, and cancel and disconnect never start a lookup", async (t) => {
-  store["opendeck.settingsTab"] = "agents";
+  // Start outside the integrations tab so only search shows the Agy card and no status lookup runs.
+  store["opendeck.settingsTab"] = "general";
   const s = await setup(t, settings({ "agy.host": "studio-host" }));
   assert.ok(!s.rowPaths().includes("agy.enabled") && !s.rowPaths().includes("agy.host"));
   const search = s.all((p) => p.type === "search")[0];
@@ -332,15 +333,20 @@ test("changing the dashboard port asks first and names the new address", async (
   assert.deepEqual(s.requests.at(-1).body, { values: { "dashboard_web.port": 9000 } });
 });
 
-test("chips add on Enter, skip duplicates and keep null as This Mac", async (t) => {
-  store["opendeck.settingsTab"] = "agents";
-  const s = await setup(t);
-  const input = () => s.control("hooks.hosts");
-  assert.ok(s.text(s.ui.root).includes("This Mac"));
-  await s.change(input(), "user@box");
+test("chips add on Enter and skip duplicates", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": true, "market.portfolio": ["AAPL"] }));
+  const input = () => s.control("market.portfolio");
+  await s.change(input(), "MSFT");
   await s.key(input(), "Enter");
-  await s.change(input(), "user@box");
+  await s.change(input(), "MSFT");
   await s.key(input(), "Enter");
   await s.click(s.save());
-  assert.deepEqual(s.requests.at(-1).body, { values: { "hooks.hosts": [null, "user@box"] } });
+  assert.deepEqual(s.requests.at(-1).body, { values: { "market.portfolio": ["AAPL", "MSFT"] } });
+});
+
+test("a saved tab that no longer exists opens General", async (t) => {
+  store["opendeck.settingsTab"] = "agents";
+  const s = await setup(t);
+  assert.equal(s.tab("general").props["aria-selected"], true);
 });

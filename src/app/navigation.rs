@@ -6,24 +6,22 @@ use crate::{dashboard, util};
 use serde_json::{json, Value};
 
 /// 홈 화면(0페이지) 바로 가기: (설정 이름, 가는 페이지, 제목, 설명, 색)
-pub const HOME_ITEMS: [(&str, Page, &str, &str, &str); 5] = [
+pub const HOME_ITEMS: [(&str, Page, &str, &str, &str); 4] = [
     ("summary", Page::Summary, "요약", "서비스 사용량", "#7aa2f7"),
     ("limits", Page::Limits, "한도", "LLM 상세", "#bb9af7"),
-    ("agents", Page::Agents, "작업 현황", "에이전트", "#9ece6a"),
     ("machines", Page::Machines, "머신", "CPU·디스크", "#73daca"),
     ("stocks", Page::Stocks, "주식", "히트맵", "#e0af68"),
 ];
+/// 없앤 바로 가기. 저장된 설정에 남아 있으면 웹 저장은 받아 주고, 기기에서는 빈 칸으로 둔다.
+pub const RETIRED_HOME_ITEMS: [&str; 1] = ["agents"];
 /// 한도는 요약에서 열고, 다른 바로 가기는 원래 위치에 둔다.
-pub const HOME_DEFAULT: [&str; 10] = [
-    "summary", "", "agents", "machines", "", "stocks", "", "", "", "",
-];
+pub const HOME_DEFAULT: [&str; 10] = ["summary", "", "", "machines", "", "stocks", "", "", "", ""];
 
 impl App {
     /// 지금 화면이 들어올 때 새로 받아야 하는 데이터
     pub(crate) fn page_feed(&self) -> Option<Feed> {
         match self.nav.page {
             Page::Stocks => Some(Feed::Market(self.nav.view)),
-            Page::Agents | Page::Worktrees => Some(Feed::Worktrees),
             Page::MachineDetail => Some(Feed::Machines(Some(self.nav.device_idx))),
             Page::Home | Page::Summary | Page::Limits | Page::Machines => None,
         }
@@ -33,7 +31,6 @@ impl App {
     pub(crate) fn go(&mut self, p: Page) -> Vec<Intent> {
         if self.nav.page != p {
             self.toast = None;
-            self.wt_armed = None;
             self.dev_armed = None;
         }
         self.nav.limit_focus = None;

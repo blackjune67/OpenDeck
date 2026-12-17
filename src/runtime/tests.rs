@@ -54,10 +54,8 @@ fn finished_jobs_release_their_claim_and_refresh_once() {
     let (_dir, mut rt, mut app) = rig(json!({"machines": [{"name": "Remote", "ssh": "x"}]}));
     let machine = machines::configured(&app.cfg).remove(0);
     rt.running_cleanup.insert(machine.name.clone());
-    rt.running_worktrees.insert("/tmp/wt".into());
     // 이미 진행 중인 조회는 다시 시작하지 않는다.
     rt.pending.insert(Feed::Machines(None));
-    rt.pending.insert(Feed::Worktrees);
     rt.update(
         &mut app,
         Update::Cleanup(
@@ -70,14 +68,7 @@ fn finished_jobs_release_their_claim_and_refresh_once() {
     assert!(rt.running_cleanup.is_empty());
     assert!(rt.dry_running.is_empty(), "trash cleanup has no dry run");
     assert_eq!(app.toast().unwrap().0, "완료");
-    rt.update(
-        &mut app,
-        Update::WorktreeAction(false, true, "/tmp/wt\nboom".into()),
-    );
-    assert!(rt.running_worktrees.is_empty());
-    let lines = ["/tmp/wt".to_string(), "boom".to_string()];
-    assert_eq!(app.toast().unwrap(), ("실패", &lines[..]));
-    assert_eq!(rt.pending.len(), 2);
+    assert_eq!(rt.pending.len(), 1);
 }
 
 #[test]
@@ -87,8 +78,11 @@ fn a_running_cleanup_ignores_repeated_requests() {
     }));
     let machine = machines::configured(&app.cfg).remove(0);
     rt.running_cleanup.insert(machine.name.clone());
-    rt.apply(&mut app, Intent::Cleanup(machine, machines::Action::ALL[0]))
-        .unwrap();
+    rt.apply(
+        &mut app,
+        Intent::Cleanup(Box::new(machine), machines::Action::ALL[0]),
+    )
+    .unwrap();
     assert!(rt.recv.recv_timeout(Duration::from_millis(300)).is_err());
 }
 

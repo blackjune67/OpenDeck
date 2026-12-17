@@ -1,7 +1,7 @@
 //! 런타임에 넘기는 요청과 조회 대상
 
 use crate::features::usage;
-use crate::integrations::{agents, machines, worktrees};
+use crate::integrations::machines;
 use crate::system::controls;
 use serde_json::Value;
 
@@ -9,10 +9,8 @@ use serde_json::Value;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Feed {
     Limits,
-    Agents,
     Machines(Option<usize>),
     Market(usize),
-    Worktrees,
 }
 
 impl Feed {
@@ -20,10 +18,8 @@ impl Feed {
     pub fn config_changed(self, before: &Value, after: &Value) -> bool {
         let keys: &[&str] = match self {
             Self::Limits => usage::CONFIG_KEYS,
-            Self::Agents => &["hooks"],
             Self::Machines(_) => &["machines", "external_drives"],
             Self::Market(_) => &["market"],
-            Self::Worktrees => &["studio"],
         };
         keys.iter().any(|&key| before[key] != after[key])
     }
@@ -37,10 +33,7 @@ pub enum Intent {
     System(controls::Job),
     Profile(String),
     OpenHeatTab,
-    Focus(agents::Session),
     /// 서비스 로그인 터미널 열기
     Login(usage::ProviderId),
-    OpenWorktree(worktrees::Worktree),
-    WorktreeAction(worktrees::Worktree, bool),
-    Cleanup(machines::Machine, machines::Action),
+    Cleanup(Box<machines::Machine>, machines::Action),
 }

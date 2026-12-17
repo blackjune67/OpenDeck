@@ -1,6 +1,6 @@
 //! 기기 이벤트 해석과 페이지별 실행 의도 생성
 
-use super::{state::REPEAT, App, Feed, Intent, Page, HOME_ITEMS};
+use super::{App, Feed, Intent, Page, HOME_ITEMS};
 use crate::deck::Event;
 use crate::features::usage;
 use crate::integrations::{machines, market};
@@ -60,10 +60,7 @@ impl App {
         } else {
             None
         };
-        let mut feeds = vec![Feed::Limits, Feed::Agents, Feed::Machines(machine)];
-        if matches!(self.nav.page, Page::Agents | Page::Worktrees) {
-            feeds.push(Feed::Worktrees);
-        }
+        let mut feeds = vec![Feed::Limits, Feed::Machines(machine)];
         if self.nav.page == Page::Stocks {
             feeds.push(Feed::Market(self.nav.view));
         }
@@ -201,8 +198,7 @@ impl App {
                 self.reset_home();
                 self.refreshes()
             }
-            (Page::Worktrees, 10) => self.go(Page::Agents),
-            (Page::Worktrees, 12) | (Page::MachineDetail, 10) => self.go(Page::Machines),
+            (Page::MachineDetail, 10) => self.go(Page::Machines),
             (Page::MachineDetail, 12) if !self.data.machines.is_empty() => {
                 self.nav.device_idx = (self.nav.device_idx + 1) % self.data.machines.len();
                 self.dev_armed = None;
@@ -223,11 +219,6 @@ impl App {
                 _ => vec![],
             },
             Page::Summary | Page::Limits => self.press_service(i, held),
-            Page::Agents => match i {
-                0..=9 => self.focus_group(i as usize),
-                13.. => self.go(Page::Worktrees),
-                _ => vec![],
-            },
             Page::Machines => match i {
                 0..=9 if i % 5 < 4 && ((i % 5) as usize) < self.data.machines.len() => {
                     self.nav.device_idx = (i % 5) as usize;
@@ -237,10 +228,6 @@ impl App {
             },
             Page::Stocks => match i {
                 0..=9 => vec![Intent::OpenHeatTab],
-                _ => vec![],
-            },
-            Page::Worktrees => match i {
-                0..=9 => self.worktree_press(i, held),
                 _ => vec![],
             },
             Page::MachineDetail => match i {
@@ -312,60 +299,6 @@ impl App {
         }
     }
 
-    fn focus_group(&mut self, i: usize) -> Vec<Intent> {
-        let Some(g) = self.data.groups.get(i) else {
-            return vec![];
-        };
-        let step = self
-            .focus
-            .as_ref()
-            .filter(|(name, _, at)| *name == g.name && at.elapsed() < REPEAT)
-            .map_or(0, |(_, n, _)| n + 1);
-        let s = g.target(step);
-        self.focus = Some((g.name.clone(), step, Instant::now()));
-        for s in g.sessions.iter().filter(|s| s.priority() < 2) {
-            self.acked.insert(s.id(), s.priority());
-        }
-        vec![Intent::Focus(s)]
-    }
-
-    fn worktree_press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
-        let Some(w) = self
-            .data
-            .worktrees
-            .as_ref()
-            .and_then(|items| items.get(i as usize))
-            .cloned()
-        else {
-            return vec![];
-        };
-        if held >= LONG {
-            self.wt_armed = None;
-            return vec![Intent::OpenWorktree(w)];
-        }
-        if let Some((_, remove, _)) = self
-            .wt_armed
-            .take()
-            .filter(|(p, _, deadline)| *p == w.path && *deadline > Instant::now())
-        {
-            self.message("실행 중…", vec![w.path.clone()], 30);
-            return vec![Intent::WorktreeAction(w, remove)];
-        }
-        let remove = w.can_remove();
-        self.wt_armed = Some((w.path.clone(), remove, Instant::now() + ARM));
-        let what = if remove {
-            "워크트리 삭제 (브랜치는 유지)"
-        } else {
-            "리드 에이전트에게 정리 요청 전송"
-        };
-        self.message(
-            "확인 필요",
-            vec![w.path, what.into(), "10초 안에 한 번 더 누르면 실행".into()],
-            10,
-        );
-        vec![]
-    }
-
     fn device_press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
         let Some(m) = self
             .data
@@ -392,7 +325,7 @@ impl App {
             .is_some_and(|(i, a, t)| i == idx && a == action && t > Instant::now())
         {
             self.message("실행 중…", vec![m.name.clone(), action.title().into()], 900);
-            return vec![Intent::Cleanup(m, action)];
+            return vec![Intent::Cleanup(Box::new(m), action)];
         }
         self.dev_armed = Some((idx, action, Instant::now() + ARM));
         self.message(

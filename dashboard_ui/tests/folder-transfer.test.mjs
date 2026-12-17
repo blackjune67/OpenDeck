@@ -42,7 +42,7 @@ test("folder copies have unique names and cannot introduce a third level", () =>
 });
 
 test("all pages full blocks both actions without editing either side or adding a page", () => {
-  for (const key of [app, "agents", folder("Child", page("up"))]) {
+  for (const key of [app, "machines", folder("Child", page("up"))]) {
     const pages = [page(key, folder("Target", full(), full(), full()))];
     const before = structuredClone(pages);
     for (const duplicate of [false, true]) {
@@ -114,7 +114,7 @@ test("explicit drops swap Up, folders and apps across slots or pages, including 
 test("reserved Home slots block both directions and cannot count as free space", () => {
   const pages = tree();
   pages[0].fill("stocks", 3);
-  const assignments = { "btn:1": "agents", "btn:3": "limits" };
+  const assignments = { "btn:1": "machines", "btn:3": "limits" };
   const home = { path: [], page: 0, slot: 3 };
   const free = { ...home, slot: 1 };
   assert.equal(transferTo(pages, home, { path: parent }, false, assignments), null);

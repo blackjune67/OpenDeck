@@ -7,7 +7,6 @@ use super::connection::Link;
 use super::scheduler::{Redraw, Schedule};
 use super::Runtime;
 use crate::app::{App, Intent, Page};
-use crate::integrations::agents;
 use crate::system::{controls, screen};
 use crate::{dashboard, util};
 use anyhow::Result;
@@ -171,20 +170,16 @@ impl Runtime {
         let now = util::now();
         let tick = Redraw::tick(start.elapsed());
         let page = app.nav().page;
-        let counts = agents::totals(&app.data.groups, &app.acked());
         // Recheck visible app bundles even without a press or a settings change.
-        *dirty |= redraw.due(
-            tick,
-            now / 60,
-            page == Page::Agents && counts[0] + counts[1] > 0,
-            || page == Page::Home && app.shortcuts().iter().any(|key| key["type"] == "app"),
-        );
+        *dirty |= redraw.due(tick, now / 60, || {
+            page == Page::Home && app.shortcuts().iter().any(|key| key["type"] == "app")
+        });
         if app.expire_toast() {
             *dirty = true;
         }
         let output = &mut self.deck.as_mut()?.output;
         if *dirty {
-            output.update(app, now, tick % 2 != 0);
+            output.update(app, now);
             *dirty = false;
             redraw.drawn(tick, now / 60);
         }

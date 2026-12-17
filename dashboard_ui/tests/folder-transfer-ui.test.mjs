@@ -15,7 +15,7 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   folder.pages[0][0] = "summary";
   folder.pages[0][1] = newFolder("Child");
   folder.pages[0][4] = "limits";
-  folder.pages.push(blankPage().fill("agents"));
+  folder.pages.push(blankPage().fill("machines"));
   const pages = [[folder, "", newFolder("Other"), ...Array(7).fill("")]];
   let draft, ui;
   act(() => {
@@ -62,6 +62,6 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   start();
   act(() => buttons().filter(b => b.props.onDragEnter)[1].props.onDragEnter());
   act(() => slot(2).props.onDrop(event));
-  assert.equal(draft[0][0].pages[0][0], "agents");
+  assert.equal(draft[0][0].pages[0][0], "machines");
   assert.equal(draft[0][0].pages[1][2], "summary");
 });

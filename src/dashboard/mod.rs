@@ -49,6 +49,7 @@ fn is_media(id: &str) -> bool {
 
 fn is_home_item(id: &str) -> bool {
     crate::app::HOME_ITEMS.iter().any(|item| item.0 == id)
+        || crate::app::RETIRED_HOME_ITEMS.contains(&id)
 }
 
 fn valid_icon(icon: &str) -> bool {
@@ -102,14 +103,10 @@ impl Screen {
             (Page::Summary, true) => Some("Summary"),
             (Page::Limits, false) => Some("한도"),
             (Page::Limits, true) => Some("Limits"),
-            (Page::Agents, false) => Some("작업 현황"),
-            (Page::Agents, true) => Some("Agents"),
             (Page::Machines, false) => Some("머신"),
             (Page::Machines, true) => Some("Machines"),
             (Page::Stocks, false) => Some("주식"),
             (Page::Stocks, true) => Some("Stocks"),
-            (Page::Worktrees, false) => Some("워크트리"),
-            (Page::Worktrees, true) => Some("Worktrees"),
             (Page::MachineDetail, _) => None,
         };
         self.keys = crate::presentation::keys::screen_keys(original);

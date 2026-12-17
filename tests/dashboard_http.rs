@@ -39,6 +39,10 @@ impl Deck {
                 "device": {"vid": 65535, "pid": 65535, "interface": 0},
                 "input_actions": {"btn:0":"page:3", "phys:0":"volume_up"},
                 "outside_dashboard": 9,
+                // 없앤 작업 현황·워크트리 설정. 읽지도 지우지도 않는다.
+                "agent_source": "hooks",
+                "hooks": {"hosts": [null]},
+                "studio": {"enabled": true, "host": "studio-host"},
             })
             .to_string(),
         )
@@ -391,6 +395,9 @@ fn settings_validate_persist_and_update_the_running_binary() {
     let keys = invalid["errors"].as_object().unwrap();
     assert_eq!(keys.len(), 14);
     assert_eq!(keys["profiles.active"], "unknown setting");
+    // 없앤 작업 현황·워크트리 설정은 더 이상 받지 않는다.
+    assert_eq!(keys["hooks.hosts"], "unknown setting");
+    assert_eq!(keys["studio.host"], "unknown setting");
     assert_eq!(keys["ui_lang"], "must be one of ['auto', 'ko', 'en']");
     assert_eq!(keys["machines"], "item 1 name: required");
     assert_eq!(keys["device.vid"], "must be <= 65535");
@@ -425,6 +432,23 @@ fn settings_validate_persist_and_update_the_running_binary() {
     assert_eq!(disk["profiles"], before["profiles"]);
     assert_eq!(disk["input_actions"], before["input_actions"]);
     assert_eq!(disk["outside_dashboard"], 9);
+    for key in ["agent_source", "hooks", "studio"] {
+        assert_eq!(disk[key], before[key], "{key}");
+        assert!(saved["values"].get(key).is_none(), "{key}");
+    }
+    for key in [
+        "agent_source",
+        "hooks.hosts",
+        "studio.enabled",
+        "studio.host",
+    ] {
+        assert!(saved["values"].get(key).is_none(), "{key}");
+        assert!(saved["schema"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["path"] != key));
+    }
     let model = get(port, "/api/deck")["model"].clone();
     assert_eq!(
         model,
@@ -842,7 +866,7 @@ fn profile_folders_survive_restart_and_reject_invalid_edits_atomically() {
     let endpoint = "/api/deck/assignments";
     let blank = json!(vec![""; 10]);
     let mut child = json!({"name":"프론트엔드","pages":[blank]});
-    child["pages"][0][2] = json!("agents");
+    child["pages"][0][2] = json!("machines");
     let mut parent = json!({"name":"개발","pages":[blank,blank]});
     parent["pages"][1][8] = child.clone();
     let mut pages = json!([blank, blank]);
@@ -1012,6 +1036,7 @@ fn folder_trash_is_atomic_persistent_and_explicitly_emptied() {
     let blank = json!(vec![""; 10]);
     let mut child = json!({"name":"child","pages":[blank]});
     child["pages"][0][0] = json!("up");
+    // 없앤 작업 현황 칸이 남은 설정도 웹에서 그대로 저장할 수 있다.
     child["pages"][0][1] = json!("agents");
     let mut folder = json!({"name":"work","pages":[blank]});
     folder["pages"][0][0] = json!("up");

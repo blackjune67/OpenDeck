@@ -25,7 +25,7 @@ test("every server setting is shown exactly once and every one has screen metada
 
 test("tabs follow the screen layout, with developer values under Advanced", () => {
   const tabs = buildTabs(schema);
-  assert.deepEqual(tabs.map((t) => t.id), ["general", "device", "dashboard", "agents", "machines", "studio", "market", "sound", "integrations"]);
+  assert.deepEqual(tabs.map((t) => t.id), ["general", "device", "dashboard", "machines", "market", "sound", "integrations"]);
   assert.deepEqual(placeOf(tabs, "log_level"), { tab: "dashboard", advanced: true });
   assert.deepEqual(placeOf(tabs, "device.vid"), { tab: "device", advanced: true });
   assert.deepEqual(placeOf(tabs, "device_brightness"), { tab: "device", advanced: false });
@@ -56,7 +56,9 @@ test("dependent settings wait for their switch; independent switches do not", ()
   assert.equal(placeOf(buildTabs(schema), "agy.enabled").tab, "integrations");
   assert.equal(blockedBy("sound.volume", {}), "sound.enabled");
   assert.equal(blockedBy("market.sectors", { "market.enabled": false }), "market.enabled");
-  for (const p of ["studio.host", "studio.worktree_globs", "flow.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);
+  for (const p of ["flow.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);
+  // The agent and studio settings were removed with their pages.
+  for (const p of ["agent_source", "hooks.hosts", "studio.host", "studio.worktree_globs"]) assert.equal(placeOf(buildTabs(schema), p), null, p);
 });
 
 test("numbers are checked by type and range before saving", () => {

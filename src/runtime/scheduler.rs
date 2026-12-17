@@ -7,20 +7,15 @@ use std::time::{Duration, Instant};
 pub(super) const CONFIG_POLL: Duration = Duration::from_millis(400);
 /// 사용량·머신·증시 주기 갱신
 pub(super) const REFRESH: Duration = Duration::from_secs(30);
-/// 작업 현황
-pub(super) const AGENTS: Duration = Duration::from_secs(5);
 /// 머신 화면 밖에서의 머신 목록
 pub(super) const MACHINES_IDLE: Duration = Duration::from_secs(60);
-pub(super) const WORKTREES: Duration = Duration::from_secs(60);
-/// 작업 현황의 깜박임 한 박자
-pub(super) const BLINK: Duration = Duration::from_millis(650);
+/// 화면 박자. 홈 앱 칸은 다섯 박자마다 다시 확인한다.
+pub(super) const TICK: Duration = Duration::from_millis(650);
 
 pub(super) struct Schedule {
     config: Instant,
     refresh: Instant,
-    agents: Instant,
     machines: Instant,
-    worktrees: Instant,
 }
 
 impl Schedule {
@@ -29,9 +24,7 @@ impl Schedule {
         Self {
             config: start,
             refresh: start,
-            agents: start,
             machines: start,
-            worktrees: start,
         }
     }
 
@@ -45,7 +38,6 @@ impl Schedule {
     }
 
     /// 기기가 연결돼 있을 때 지금 갱신할 조회. `manual`은 현재 화면의 수동 새로고침 대상이다.
-    /// 주기 갱신은 작업 현황과 워크트리를 각자의 주기로 따로 돌리고,
     /// 머신 목록은 머신 화면이 아니면 60초마다만 갱신한다.
     pub(super) fn due(&mut self, now: Instant, page: Page, manual: &[Feed]) -> Vec<Feed> {
         let mut feeds = Vec::new();
@@ -53,7 +45,6 @@ impl Schedule {
             self.refresh = now;
             for &feed in manual {
                 match feed {
-                    Feed::Worktrees | Feed::Agents => {}
                     Feed::Machines(_)
                         if !matches!(page, Page::Machines | Page::MachineDetail)
                             && now.duration_since(self.machines) < MACHINES_IDLE => {}
@@ -64,14 +55,6 @@ impl Schedule {
                     _ => feeds.push(feed),
                 }
             }
-        }
-        if now.duration_since(self.agents) >= AGENTS {
-            self.agents = now;
-            feeds.push(Feed::Agents);
-        }
-        if now.duration_since(self.worktrees) >= WORKTREES {
-            self.worktrees = now;
-            feeds.push(Feed::Worktrees);
         }
         feeds
     }
@@ -91,23 +74,14 @@ impl Redraw {
         }
     }
 
-    /// 프로그램 시작부터의 경과 시간을 깜박임 박자로 바꾼다.
+    /// 프로그램 시작부터의 경과 시간을 화면 박자로 바꾼다.
     pub(super) fn tick(elapsed: Duration) -> i64 {
-        (elapsed.as_millis() / BLINK.as_millis()) as i64
+        (elapsed.as_millis() / TICK.as_millis()) as i64
     }
 
-    /// 입력이나 결과가 없어도 다시 그릴 때: 깜박이는 작업 현황의 새 박자,
-    /// 홈 앱 칸의 다섯 박자마다 재확인, 분 전환
-    pub(super) fn due(
-        &self,
-        tick: i64,
-        minute: i64,
-        blinking: bool,
-        apps_visible: impl FnOnce() -> bool,
-    ) -> bool {
-        (blinking && tick != self.tick)
-            || (tick / 5 != self.tick / 5 && apps_visible())
-            || minute != self.minute
+    /// 입력이나 결과가 없어도 다시 그릴 때: 홈 앱 칸의 다섯 박자마다 재확인, 분 전환
+    pub(super) fn due(&self, tick: i64, minute: i64, apps_visible: impl FnOnce() -> bool) -> bool {
+        (tick / 5 != self.tick / 5 && apps_visible()) || minute != self.minute
     }
 
     pub(super) fn drawn(&mut self, tick: i64, minute: i64) {
@@ -121,12 +95,9 @@ mod tests {
     use super::*;
 
     fn manual(page: Page) -> Vec<Feed> {
-        let mut feeds = vec![Feed::Limits, Feed::Agents, Feed::Machines(None)];
+        let mut feeds = vec![Feed::Limits, Feed::Machines(None)];
         if page == Page::Stocks {
             feeds.push(Feed::Market(0));
-        }
-        if page == Page::Agents {
-            feeds.push(Feed::Worktrees);
         }
         feeds
     }
@@ -137,43 +108,21 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut s = Schedule::new(start);
         assert!(s
-            .due(at(4_999), Page::Summary, &manual(Page::Summary))
+            .due(at(29_999), Page::Summary, &manual(Page::Summary))
             .is_empty());
-        assert_eq!(
-            s.due(at(5_000), Page::Summary, &manual(Page::Summary)),
-            [Feed::Agents]
-        );
-        assert!(
-            s.due(at(5_000), Page::Summary, &manual(Page::Summary))
-                .is_empty(),
-            "same instant"
-        );
-        assert_eq!(
-            s.due(at(29_999), Page::Summary, &manual(Page::Summary)),
-            [Feed::Agents]
-        );
         // 머신 화면 밖이면 머신 목록은 60초가 지나야 한다.
         assert_eq!(
             s.due(at(30_000), Page::Summary, &manual(Page::Summary)),
             [Feed::Limits]
         );
-        assert!(s
-            .due(at(30_000), Page::Summary, &manual(Page::Summary))
-            .is_empty());
+        assert!(
+            s.due(at(30_000), Page::Summary, &manual(Page::Summary))
+                .is_empty(),
+            "same instant"
+        );
         assert_eq!(
             s.due(at(60_000), Page::Stocks, &manual(Page::Stocks)),
-            [
-                Feed::Limits,
-                Feed::Machines(None),
-                Feed::Market(0),
-                Feed::Agents,
-                Feed::Worktrees
-            ]
-        );
-        // 작업 현황과 워크트리는 30초 주기에 끼지 않는다.
-        assert_eq!(
-            s.due(at(90_000), Page::Agents, &manual(Page::Agents)),
-            [Feed::Limits, Feed::Agents]
+            [Feed::Limits, Feed::Machines(None), Feed::Market(0)]
         );
     }
 
@@ -194,15 +143,7 @@ mod tests {
             Page::Summary,
             &manual(Page::Summary),
         );
-        assert_eq!(
-            feeds,
-            [
-                Feed::Limits,
-                Feed::Machines(None),
-                Feed::Agents,
-                Feed::Worktrees
-            ]
-        );
+        assert_eq!(feeds, [Feed::Limits, Feed::Machines(None)]);
     }
 
     #[test]
@@ -217,17 +158,16 @@ mod tests {
     }
 
     #[test]
-    fn redraw_follows_blink_app_recheck_and_minute() {
+    fn redraw_follows_app_recheck_and_minute() {
         assert_eq!(Redraw::tick(Duration::from_millis(649)), 0);
         assert_eq!(Redraw::tick(Duration::from_millis(650)), 1);
         let mut r = Redraw::new();
-        assert!(r.due(0, 0, false, || false), "first frame");
+        assert!(r.due(0, 0, || false), "first frame");
         r.drawn(0, 0);
-        assert!(!r.due(1, 0, false, || false));
-        assert!(r.due(1, 0, true, || false));
-        assert!(!r.due(4, 0, false, || true));
-        assert!(r.due(5, 0, false, || true));
-        assert!(!r.due(5, 0, false, || false));
-        assert!(r.due(1, 1, false, || unreachable!()));
+        assert!(!r.due(1, 0, || true), "no new five-tick window");
+        assert!(!r.due(4, 0, || true));
+        assert!(r.due(5, 0, || true));
+        assert!(!r.due(5, 0, || false));
+        assert!(r.due(1, 1, || unreachable!()));
     }
 }

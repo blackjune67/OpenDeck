@@ -13,7 +13,7 @@ mod tests;
 
 pub use input::Binding;
 pub use intent::{Feed, Intent};
-pub use navigation::{HOME_DEFAULT, HOME_ITEMS};
+pub use navigation::{HOME_DEFAULT, HOME_ITEMS, RETIRED_HOME_ITEMS};
 pub use page::Page;
 pub use state::App;
 pub use update::{Followup, Update};

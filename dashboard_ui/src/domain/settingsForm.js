@@ -12,9 +12,7 @@ export const TABS = [
   { id: "general", icon: "sliders", groups: ["general"] },
   { id: "device", icon: "cpu", groups: ["device"] },
   { id: "dashboard", icon: "activity", groups: ["server"] },
-  { id: "agents", icon: "sparkles", groups: ["agents"] },
   { id: "machines", icon: "layers", groups: ["machines"] },
-  { id: "studio", icon: "folder", groups: ["studio"] },
   { id: "market", icon: "hash", groups: ["market"] },
   { id: "sound", icon: "zap", groups: ["sound"] },
   { id: "integrations", icon: "plus", groups: ["extras"] },
@@ -46,20 +44,8 @@ export const META = {
   "dashboard_web.port": { tab: "dashboard", restart: true },
   log_level: { tab: "dashboard", advanced: true },
 
-  agent_source: { tab: "agents", inactive: true },
-  "hooks.hosts": { tab: "agents", widget: "chips" },
-
   machines: { tab: "machines" },
   external_drives: { tab: "machines" },
-
-  // The studio host and paths are used even with the switch off once a host is set
-  // (src/integrations/worktrees.rs), so they do not depend on it.
-  "studio.enabled": { tab: "studio" },
-  "studio.host": { tab: "studio" },
-  "studio.tower_space": { tab: "studio" },
-  "studio.tower_main_tab": { tab: "studio", inactive: true },
-  "studio.lead_pane": { tab: "studio" },
-  "studio.worktree_globs": { tab: "studio", widget: "chips" },
 
   "market.enabled": { tab: "market" },
   "market.portfolio": { tab: "market", widget: "chips", dependsOn: "market.enabled" },

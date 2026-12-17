@@ -29,7 +29,7 @@ fn attached_d200_accepts_dashboard_pages_and_brightness() {
     }
     dev.brightness(LEVELS[app.bright_idx()]).unwrap();
     let send = |app: &App| {
-        let (tiles, wide) = presentation::render(app, util::now(), false);
+        let (tiles, wide) = presentation::render(app, util::now());
         dev.send(1, &renderer.bundle(&tiles, &wide).unwrap())
             .unwrap();
     };

@@ -1,7 +1,7 @@
 import { isFolder } from "./folderTransfer.js";
 
 export const presets = {
-  "개발": ["summary", "agents", "machines"],
+  "개발": ["summary", "machines"],
   "미디어": ["media_previous", "media_play_pause", "media_next"],
   "모니터링": ["machines"],
   "주식": ["stocks"],

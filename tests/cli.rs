@@ -78,7 +78,10 @@ fn help_wins_only_when_it_comes_before_an_error() {
 #[test]
 fn arguments_are_validated_in_order() {
     let s = Sandbox::new();
-    s.fails(&["--snapshot", "5"], "invalid snapshot page");
+    // 없앤 작업 현황(3)과 워크트리(16)는 다른 미지원 번호와 같다.
+    for page in ["3", "5", "16"] {
+        s.fails(&["--snapshot", page], "invalid snapshot page");
+    }
     s.fails(&["--snapshot", "x"], "invalid snapshot page");
     s.fails(&["--snapshot"], "invalid snapshot page");
     s.fails(&["--config"], "--config requires a path");
@@ -94,7 +97,7 @@ fn arguments_are_validated_in_order() {
         );
     }
     s.fails(&["--view", "top"], "--view requires --snapshot 6");
-    for page in ["0", "3", "4", "16", "17"] {
+    for page in ["0", "4", "17"] {
         s.fails(
             &["--snapshot", page, "--fixture", "missing.json"],
             "--fixture requires snapshot page 1, 2, or 6",
@@ -103,7 +106,7 @@ fn arguments_are_validated_in_order() {
     // 인자 검사가 설정 파일 읽기보다 먼저다.
     let bad = s.file("bad.json", "{");
     s.fails(
-        &["--config", path(&bad), "--snapshot", "3", "--fixture", "x"],
+        &["--config", path(&bad), "--snapshot", "4", "--fixture", "x"],
         "--fixture requires snapshot page",
     );
     // status line은 단독 인자일 때만 바로 실행한다.

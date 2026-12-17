@@ -2,7 +2,7 @@ use super::input::{ARM, LONG};
 use super::*;
 use crate::deck::{self, Event};
 use crate::features::usage::{self as limits, fake::Fake, ProviderId};
-use crate::integrations::{machines, market, worktrees};
+use crate::integrations::{machines, market};
 use crate::presentation::render;
 use crate::system::controls::{self, Action};
 use serde_json::{json, Value};
@@ -39,8 +39,8 @@ fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
     app.extra_inputs = true;
     assert_eq!(app.fallback_home(), None);
     app.extra_inputs = false;
-    assert_eq!(render(&app, 0, false).0[&9].sub, "Home");
-    assert!(render(&app, 0, false).0[&11].title.is_empty());
+    assert_eq!(render(&app, 0).0[&9].sub, "Home");
+    assert!(render(&app, 0).0[&11].title.is_empty());
     for action in [1, 0] {
         assert!(app.handle(button(9, action), false).is_empty());
     }
@@ -61,7 +61,7 @@ fn market_retains_view_switching_and_has_an_escape() {
     let mut app = folder_app();
     app.press(0, Duration::ZERO);
     app.press(0, Duration::ZERO);
-    assert_eq!(render(&app, 0, false).0[&9].sub, "Home");
+    assert_eq!(render(&app, 0).0[&9].sub, "Home");
     app.handle(button(11, 1), false);
     assert!(matches!(
         app.handle(button(11, 0), false).as_slice(),
@@ -114,7 +114,7 @@ fn held_key_cannot_trigger_new_profile_or_page() {
 fn disabled_root_folder_is_blank_and_inert() {
     let mut app = folder_app();
     app.cfg["profiles"]["items"][0]["assignments"]["btn:0"] = json!("none");
-    assert_eq!(render(&app, 0, false).0[&0], deck::Tile::default());
+    assert_eq!(render(&app, 0).0[&0], deck::Tile::default());
     for action in [1, 0] {
         assert!(app.handle(button(0, action), false).is_empty());
     }
@@ -151,7 +151,7 @@ fn folder_sync_tracks_identity_across_saves_and_falls_back_one_level() {
     save(&mut app, &home);
     assert_eq!(app.nav.folder_path, [(1, 3)]);
     assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 1));
-    assert_eq!(render(&app, 0, false).0[&4].title, "머신");
+    assert_eq!(render(&app, 0).0[&4].title, "머신");
     home[1][3] = json!("");
     save(&mut app, &home);
     assert!(app.nav.folder_path.is_empty());
@@ -196,7 +196,7 @@ fn navigation_all_display_keys_physical_buttons_and_knob_presses() {
             };
             if index < 14 {
                 assert_eq!(
-                    render(&app, 1700000000, false).0[&index].sub,
+                    render(&app, 1700000000).0[&index].sub,
                     controls::navigation(action, false).unwrap().sub
                 );
             }
@@ -231,7 +231,7 @@ fn navigation_bottom_keys_accept_apps_in_place_of_paging() {
         let mut app = App::new(
             json!({"profiles":{"active":"A","items":[{"id":"A","assignments":{format!("btn:{index}"):key}}]}}),
         );
-        assert_eq!(render(&app, 1700000000, false).0[&index].title, "Example");
+        assert_eq!(render(&app, 1700000000).0[&index].title, "Example");
         assert!(
             matches!(app.handle(Event{index,action:1,encoder:false},false).as_slice(),[Intent::LaunchApp(path)] if path == "/Applications/Example.app")
         );
@@ -261,7 +261,7 @@ fn quick_setup_folder_keys_render_and_dispatch() {
         {"id":"A","home_pages":pages}
     ]}}));
     app.press(0, Duration::ZERO);
-    let tiles = render(&app, 1700000000, false).0;
+    let tiles = render(&app, 1700000000).0;
     for (i, label, code) in [
         (0, "이전 곡", 18),
         (1, "재생/일시정지", 16),
@@ -273,16 +273,17 @@ fn quick_setup_folder_keys_render_and_dispatch() {
     }
     assert!(matches!(app.press(3,Duration::ZERO).as_slice(),
         [Intent::LaunchApp(path)] if path == "/Applications/Chosen.app"));
-    for (i, page) in [
-        (4, Page::Summary),
-        (5, Page::Agents),
-        (6, Page::Machines),
-        (7, Page::Stocks),
-    ] {
+    for (i, page) in [(4, Page::Summary), (6, Page::Machines), (7, Page::Stocks)] {
         app.press(i, Duration::ZERO);
         assert_eq!(app.nav.page, page);
         app.navigate(Action::Up);
     }
+    // 저장된 설정에 남은 작업 현황 칸은 빈 칸처럼 그리고 눌러도 아무 일이 없다.
+    let tiles = render(&app, 1700000000).0;
+    assert_eq!(tiles[&5], deck::Tile::default());
+    let before = app.nav.folder_path.clone();
+    assert!(app.press(5, Duration::ZERO).is_empty());
+    assert_eq!((app.nav.page, &app.nav.folder_path), (Page::Home, &before));
 }
 
 #[test]
@@ -298,7 +299,7 @@ fn folder_keys_render_and_dispatch_only_the_selected_profile() {
     ]}}));
     app.step_page(1);
     for title in ["개발", "프론트엔드", "머신"] {
-        assert_eq!(render(&app, 1700000000, false).0[&2].title, title);
+        assert_eq!(render(&app, 1700000000).0[&2].title, title);
         for action in [1, 0] {
             app.handle(
                 Event {
@@ -316,7 +317,7 @@ fn folder_keys_render_and_dispatch_only_the_selected_profile() {
     app.apply_config(&previous);
     assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 0));
     assert!(app.nav.folder_path.is_empty());
-    assert!(render(&app, 1700000000, false)
+    assert!(render(&app, 1700000000)
         .0
         .get(&2)
         .is_none_or(|tile| tile.title.is_empty()));
@@ -338,7 +339,7 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
         }
     }
     assert_eq!(app.nav.page, Page::Limits);
-    let (tiles, wide) = render(&app, now, false);
+    let (tiles, wide) = render(&app, now);
     assert_eq!(wide.0[0].0, "CODEX · 한도");
     assert_eq!(wide.0[3].0, "정보 없음");
     assert_eq!(wide.0[5].0, "30%");
@@ -346,13 +347,13 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
     assert!(tiles[&1].border.is_some() && tiles[&6].border.is_some());
     assert!(tiles[&0].border.is_none());
     app.press(5, Duration::ZERO);
-    let (_, wide) = render(&app, now, false);
+    let (_, wide) = render(&app, now);
     assert_eq!(wide.0[0].0, "CLAUDE · 한도");
     assert_eq!(wide.0[2].0, "80%");
     assert_eq!(wide.0[3].0, "리셋 1h00m");
     app.press(2, Duration::ZERO);
     app.data.llms.remove(1);
-    let (tiles, wide) = render(&app, now, false);
+    let (tiles, wide) = render(&app, now);
     assert_eq!(wide.0[0].0, "AGY · 한도");
     assert!(tiles[&1].border.is_some());
     assert!(tiles[&2].border.is_none());
@@ -365,7 +366,7 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
     app.handle(button(10, 1), false);
     assert_eq!(app.nav.page, Page::Summary);
     app.step_page(1);
-    assert_eq!(app.nav.page, Page::Agents);
+    assert_eq!(app.nav.page, Page::Machines);
     app.step_page(-1);
     assert_eq!(app.nav.page, Page::Summary);
 }
@@ -382,14 +383,14 @@ fn summary_uses_spare_columns_for_extra_services_and_keeps_detail_reachable() {
         ]
     };
     app.data.llms = limits::fake::collect(services());
-    assert_eq!(render(&app, 0, false).0[&8], deck::Tile::default());
+    assert_eq!(render(&app, 0).0[&8], deck::Tile::default());
     let mut extra = vec![];
     for (col, id, name) in [(3, "kimi", "KIMI"), (4, "opencode", "OPENCODE")] {
         extra.push(Fake::new(id, name));
         let mut all = services();
         all.extend(extra.iter().map(|f| Fake::new(f.id_str(), f.name())));
         app.data.llms = limits::fake::collect(all);
-        let (tiles, _) = render(&app, 0, false);
+        let (tiles, _) = render(&app, 0);
         assert_eq!(tiles[&col].header, name);
         assert_eq!(tiles[&(5 + col)].header, format!("{name} 페이스"));
         for slot in [col, col + 5] {
@@ -398,7 +399,7 @@ fn summary_uses_spare_columns_for_extra_services_and_keeps_detail_reachable() {
                 (app.nav.page, app.nav.limit_focus),
                 (Page::Limits, Some(ProviderId::new(id)))
             );
-            let (detail, _) = render(&app, 0, false);
+            let (detail, _) = render(&app, 0);
             assert_eq!(detail[&col].header, format!("{name} 5H"));
             assert_eq!(detail[&(5 + col)].header, format!("{name} 주간"));
             assert!(detail[&col].border.is_some());
@@ -428,7 +429,7 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
         app.press(5, LONG).as_slice(),
         [Intent::Login(ProviderId::CLAUDE)]
     ));
-    let (_, wide) = render(&app, 0, false);
+    let (_, wide) = render(&app, 0);
     assert_eq!(wide.0[0].0, "CLAUDE · Limits");
     for page in [Page::Summary, Page::Home] {
         app.handle(button(9, 1), false);
@@ -450,11 +451,11 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
 #[test]
 fn home_layout_moves_tiles_and_presses() {
     let mut app = App::new(json!({"ui_lang":"ko"}));
-    let (tiles, _) = render(&app, 1700000000, false);
+    let (tiles, _) = render(&app, 1700000000);
     assert_eq!(tiles[&0].title, "요약");
     assert_eq!(tiles[&5].title, "주식");
     app.cfg["home_layout"] = json!(["stocks", "", "summary", "nope"]);
-    let (tiles, _) = render(&app, 1700000000, false);
+    let (tiles, _) = render(&app, 1700000000);
     assert_eq!(tiles[&0].title, "주식");
     assert_eq!(tiles[&2].title, "요약");
     assert!(!tiles.contains_key(&1) || tiles[&1].title.is_empty());
@@ -483,7 +484,7 @@ fn page_six_tile_actions_and_center_wrap() {
                 [Intent::OpenHeatTab]
             ));
         }
-        let (tiles, _) = render(&app, 1700000000, false);
+        let (tiles, _) = render(&app, 1700000000);
         assert_eq!(
             tiles[&11].sub,
             format!("→ {}", market::LABELS[(view + 1) % 6])
@@ -600,26 +601,31 @@ fn page_table_pins_previous_next_and_up_for_every_page() {
     // (페이지, 요약에서 연 상세인지, 이전, 다음, 상위)
     let table = [
         (Page::Home, false, Page::Stocks, Page::Summary, Page::Home),
-        (Page::Summary, false, Page::Stocks, Page::Agents, Page::Home),
-        (Page::Limits, false, Page::Summary, Page::Agents, Page::Home),
+        (
+            Page::Summary,
+            false,
+            Page::Stocks,
+            Page::Machines,
+            Page::Home,
+        ),
+        (
+            Page::Limits,
+            false,
+            Page::Summary,
+            Page::Machines,
+            Page::Home,
+        ),
         (
             Page::Limits,
             true,
             Page::Summary,
-            Page::Agents,
-            Page::Summary,
-        ),
-        (
-            Page::Agents,
-            false,
-            Page::Summary,
             Page::Machines,
-            Page::Home,
+            Page::Summary,
         ),
         (
             Page::Machines,
             false,
-            Page::Agents,
+            Page::Summary,
             Page::Stocks,
             Page::Home,
         ),
@@ -629,13 +635,6 @@ fn page_table_pins_previous_next_and_up_for_every_page() {
             Page::Machines,
             Page::Summary,
             Page::Home,
-        ),
-        (
-            Page::Worktrees,
-            false,
-            Page::Stocks,
-            Page::Summary,
-            Page::Agents,
         ),
         (
             Page::MachineDetail,
@@ -669,27 +668,17 @@ fn page_table_pins_previous_next_and_up_for_every_page() {
 #[test]
 fn page_table_pins_ids_feeds_and_page_count_text() {
     for parcels in [false, true] {
-        let total = if parcels { 9 } else { 8 };
+        let total = if parcels { 8 } else { 7 };
         let mut app = App::new(json!({"ui_lang":"ko","parcels":{"enabled":parcels}}));
         for (page, feed, header) in [
             (Page::Home, None, format!("0/{total} 페이지")),
             (Page::Summary, None, format!("1/{total} 페이지")),
             (Page::Limits, None, format!("2/{total} 페이지")),
-            (
-                Page::Agents,
-                Some(Feed::Worktrees),
-                format!("3/{total} 페이지"),
-            ),
             (Page::Machines, None, format!("4/{total} 페이지")),
             (
                 Page::Stocks,
                 Some(Feed::Market(0)),
                 format!("6/{total} 페이지"),
-            ),
-            (
-                Page::Worktrees,
-                Some(Feed::Worktrees),
-                "워크트리".to_string(),
             ),
             (
                 Page::MachineDetail,
@@ -701,13 +690,14 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(app.nav.page, page);
             assert_eq!(app.page_feed(), feed, "{page:?}");
             assert_eq!(intents.len(), usize::from(feed.is_some()));
-            let tiles = crate::presentation::layout::page(&app, 0, false).0;
+            let tiles = crate::presentation::layout::page(&app, 0).0;
             assert_eq!(tiles[&11].header, header, "{page:?}");
         }
         // 지원하지 않는 번호는 무시한다.
         // 지원하지 않는 번호는 `page:N` 할당에서 무시한다. 홈의 0번 칸은 원래 요약을 연다.
         app.go(Page::Home);
-        for page in [5, 7, 15, 18, 255] {
+        // 없앤 작업 현황(3)과 워크트리(16)도 같다.
+        for page in [3, 5, 7, 15, 16, 18, 255] {
             assert!(Page::try_from(page).is_err());
             app.cfg["input_actions"] = json!({"btn:0": format!("page:{page}")});
             assert!(app.handle(button(0, 1), false).is_empty());
@@ -749,36 +739,6 @@ fn a_late_list_refresh_keeps_the_detail_trash_data() {
 }
 
 #[test]
-fn worktree_actions_need_a_second_press_within_ten_seconds() {
-    for removable in [true, false] {
-        let mut app = App::new(json!({"ui_lang":"ko"}));
-        app.data.worktrees = Some(vec![
-            worktrees::Worktree::sample("/w/a", removable),
-            worktrees::Worktree::sample("/w/b", true),
-        ]);
-        app.go(Page::Worktrees);
-        assert!(app.press(0, Duration::ZERO).is_empty());
-        assert_eq!(app.armed_worktree(), Some(("/w/a", removable)));
-        // 다른 워크트리를 누르면 그쪽으로 다시 확인을 받는다.
-        assert!(app.press(1, Duration::ZERO).is_empty());
-        assert!(app.press(0, Duration::ZERO).is_empty());
-        assert!(matches!(app.press(0, Duration::ZERO).as_slice(),
-            [Intent::WorktreeAction(w, remove)] if w.path == "/w/a" && *remove == removable));
-        assert_eq!(app.armed_worktree(), None);
-        // 10초가 지나면 처음부터 다시 확인한다.
-        app.press(0, Duration::ZERO);
-        app.wt_armed.as_mut().unwrap().2 = Instant::now() - Duration::from_millis(1);
-        assert!(app.press(0, Duration::ZERO).is_empty());
-        // 길게 누르면 확인 없이 연다.
-        assert!(matches!(
-            app.press(0, LONG).as_slice(),
-            [Intent::OpenWorktree(w)] if w.path == "/w/a"
-        ));
-        assert_eq!(app.armed_worktree(), None);
-    }
-}
-
-#[test]
 fn missing_detail_and_collector_login_texts_are_pinned() {
     for (lang, missing, collector) in [
         (
@@ -792,14 +752,8 @@ fn missing_detail_and_collector_login_texts_are_pinned() {
             ["AGY", "On the agy computer", "sign in to agy"],
         ),
     ] {
-        let texts = |app: &App| -> Vec<String> {
-            render(app, 0, false)
-                .1
-                 .0
-                .into_iter()
-                .map(|w| w.0)
-                .collect()
-        };
+        let texts =
+            |app: &App| -> Vec<String> { render(app, 0).1 .0.into_iter().map(|w| w.0).collect() };
         let mut app = App::new(json!({"ui_lang": lang}));
         app.data.llms = limits::fixtures(&json!({"codex":{}, "agy":{}}));
         app.go(Page::Summary);
@@ -831,7 +785,7 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
         let mut app = App::new(json!({"ui_lang":"ko"}));
         app.go(Page::Summary);
         app.data.llms = limits::fake::collect(all().into_iter().take(n).collect());
-        let tiles = render(&app, now, false).0;
+        let tiles = render(&app, now).0;
         for (col, name) in names.iter().take(n).enumerate() {
             assert_eq!(tiles[&(col as u8)].header, *name, "{n}");
             assert_eq!(tiles[&(col as u8 + 5)].header, format!("{name} 페이스"));
@@ -876,7 +830,7 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
                     (app.nav.page, app.nav.limit_focus),
                     (Page::Limits, Some(id))
                 );
-                let (detail, wide) = render(&app, now, false);
+                let (detail, wide) = render(&app, now);
                 assert_eq!(wide.0[0].0, format!("{name} · 한도"));
                 assert!(detail[&(col as u8)].border.is_some());
                 assert!(detail[&(col as u8 + 5)].border.is_some());
@@ -897,7 +851,7 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
     let mut rotated = all();
     rotated.rotate_left(2);
     app.data.llms = limits::fake::collect(rotated);
-    let (detail, wide) = render(&app, now, false);
+    let (detail, wide) = render(&app, now);
     assert_eq!(wide.0[0].0, "AGY · 한도");
     assert!(detail[&0].border.is_some() && detail[&5].border.is_some());
     assert!(detail[&2].border.is_none());

@@ -104,12 +104,6 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
                 .is_some_and(|a| a.iter().all(Value::is_string)),
             "must be a list of text",
         ),
-        "host_list" => valid(
-            value
-                .as_array()
-                .is_some_and(|a| a.iter().all(|v| v.is_string() || v.is_null())),
-            "must be a list of ssh targets (null = this Mac)",
-        ),
         "object_list" => {
             let Some(rows) = value.as_array() else {
                 return Some("must be a list".into());

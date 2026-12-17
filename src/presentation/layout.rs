@@ -3,12 +3,12 @@
 use crate::app::{App, Page, HOME_ITEMS};
 use crate::deck::{blank, tile, Align, Tiles, Wide, DIM};
 use crate::features::usage;
-use crate::integrations::{agents, machines, market, worktrees};
+use crate::integrations::{machines, market};
 use crate::system::{apps, controls, controls::LEVELS};
 use crate::util;
 
 /// 키 할당을 덮기 전의 화면. 번역은 하지 않는다.
-pub fn page(app: &App, now: i64, blink: bool) -> (Tiles, Wide) {
+pub fn page(app: &App, now: i64) -> (Tiles, Wide) {
     let nav = app.nav();
     let data = &app.data;
     let en = app.en();
@@ -47,23 +47,8 @@ pub fn page(app: &App, now: i64, blink: bool) -> (Tiles, Wide) {
             Some(id) => usage::detail(&data.llms, now, id),
             None => (usage::render(&data.llms, now, true), clock(now)),
         },
-        Page::Agents => (
-            agents::render(&data.groups, &app.acked(), blink),
-            worktrees::summary(data.worktrees.as_deref()),
-        ),
         Page::Machines => (machines::render(&data.machines, &app.cfg), clock(now)),
         Page::Stocks => market::render(nav.view, &data.market[nav.view]),
-        Page::Worktrees => (
-            worktrees::render(data.worktrees.as_deref(), app.armed_worktree()),
-            Wide::message(
-                "워크트리",
-                &[
-                    "누르기 2번: 정리 가능 → 삭제".into(),
-                    "누르기 2번: 그 외 → 총괄에 정리 요청".into(),
-                    "길게: Herdr 에서 열기".into(),
-                ],
-            ),
-        ),
         Page::MachineDetail => {
             let m = data.machines.get(nav.device_idx);
             (
@@ -85,20 +70,15 @@ pub fn page(app: &App, now: i64, blink: bool) -> (Tiles, Wide) {
     }
     let brightness = format!("길게: 밝기 {}", LEVELS[app.bright_idx()]);
     let total = if app.cfg["parcels"]["enabled"] == true {
-        9
-    } else {
         8
+    } else {
+        7
     };
     let (left, center, right) = match nav.page {
         Page::Limits if nav.limit_focus.is_some() => (
             ("뒤로", "◀", "요약"),
             tile("한도", "홈", &brightness, DIM),
             ("다음", "▶", ""),
-        ),
-        Page::Worktrees => (
-            ("뒤로", "◀", "작업 현황"),
-            tile("워크트리", "갱신", &brightness, DIM),
-            ("다음", "▶", "머신"),
         ),
         Page::MachineDetail => (
             ("뒤로", "◀", "머신"),

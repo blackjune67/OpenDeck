@@ -2,7 +2,7 @@
 
 use super::Page;
 use crate::features::usage;
-use crate::integrations::{agents, machines, market, worktrees};
+use crate::integrations::{machines, market};
 use crate::locale;
 use crate::system::controls::{self, LEVELS};
 use serde_json::{json, Value};
@@ -11,14 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 같은 그룹을 다시 누르면 다음 세션으로 넘어가는 시간
-pub(in crate::app) const REPEAT: Duration = Duration::from_secs(30);
-
 /// 배경 조회가 채우는 데이터
 pub struct Data {
     pub(crate) llms: Vec<usage::Llm>,
-    pub(crate) groups: Vec<agents::Group>,
-    pub(crate) worktrees: Option<Vec<worktrees::Worktree>>,
     pub(crate) machines: Vec<machines::Machine>,
     pub(crate) market: [market::Snapshot; 6],
 }
@@ -53,10 +48,7 @@ pub struct App {
     pub(in crate::app) presses: Presses,
     pub(in crate::app) extra_inputs: bool,
     pub(in crate::app) bright_idx: usize,
-    pub(in crate::app) wt_armed: Option<(String, bool, Instant)>,
     pub(in crate::app) dev_armed: Option<(usize, machines::Action, Instant)>,
-    pub(in crate::app) focus: Option<(String, usize, Instant)>,
-    pub(in crate::app) acked: HashMap<String, u8>,
     pub(in crate::app) toast: Option<(String, Vec<String>, Instant)>,
 }
 
@@ -77,16 +69,11 @@ impl App {
             presses: Presses::default(),
             data: Data {
                 llms: vec![],
-                groups: vec![],
-                worktrees: None,
                 machines: machines::configured(&cfg),
                 market: Default::default(),
             },
             cfg,
-            wt_armed: None,
             dev_armed: None,
-            focus: None,
-            acked: HashMap::new(),
             toast: None,
         }
     }
@@ -152,23 +139,11 @@ impl App {
         false
     }
 
-    /// 재확인을 기다리는 워크트리: (경로, 삭제 여부)
-    pub fn armed_worktree(&self) -> Option<(&str, bool)> {
-        self.wt_armed
-            .as_ref()
-            .filter(|(_, _, t)| *t > Instant::now())
-            .map(|(p, b, _)| (p.as_str(), *b))
-    }
-
     /// 선택한 기기에서 재확인을 기다리는 정리 작업
     pub fn armed_cleanup(&self) -> Option<machines::Action> {
         self.dev_armed
             .filter(|(i, _, t)| *i == self.nav.device_idx && *t > Instant::now())
             .map(|(_, a, _)| a)
-    }
-
-    pub fn acked(&self) -> HashSet<String> {
-        self.acked.keys().cloned().collect()
     }
 
     /// 설정이 바뀐 뒤 앱 상태를 맞춘다. 기기에 보낼 새 밝기가 있으면 돌려준다.

@@ -4,7 +4,7 @@ use crate::{
     app::Page,
     cli,
     features::usage,
-    integrations::{agents, machines, market, worktrees},
+    integrations::{machines, market},
     presentation,
     presentation::keys::screen_keys,
     util, App,
@@ -40,7 +40,6 @@ fn render(
                 .map(usage::fixtures)
                 .unwrap_or_else(|| usage::UsageService::default().collect(home, &app.cfg));
         }
-        Page::Agents => app.data.groups = agents::collect(home, &app.cfg),
         Page::Machines | Page::MachineDetail => {
             let detail = (page == Page::MachineDetail).then_some(0);
             app.data.machines = machines::collect(&app.cfg, home, detail)
@@ -52,10 +51,9 @@ fn render(
                 market::Market::default().refresh(view, &app.cfg["market"])
             }
         }
-        Page::Worktrees => app.data.worktrees = worktrees::collect(&app.cfg),
         Page::Home => {}
     }
-    let (tiles, wide) = presentation::render(&app, now, false);
+    let (tiles, wide) = presentation::render(&app, now);
     println!(
         "{}",
         serde_json::to_string_pretty(&json!({"keys":screen_keys(&tiles),"wide":wide}))?

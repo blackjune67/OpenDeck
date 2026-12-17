@@ -29,12 +29,12 @@ pub struct Frame {
 }
 
 impl Frame {
-    fn new(app: &App, now: i64, blink: bool) -> Self {
+    fn new(app: &App, now: i64) -> Self {
         let presentation::Composed {
             original,
             tiles,
             wide,
-        } = presentation::compose(app, now, blink);
+        } = presentation::compose(app, now);
         Self {
             page: app.nav().page,
             en: app.en(),
@@ -149,8 +149,8 @@ impl Output {
         self.brightness = level;
     }
 
-    pub fn update(&mut self, app: &App, now: i64, blink: bool) {
-        let frame = Frame::new(app, now, blink);
+    pub fn update(&mut self, app: &App, now: i64) {
+        let frame = Frame::new(app, now);
         if self.wanted.as_deref() != Some(&frame) {
             self.wanted = Some(Arc::new(frame));
         }
@@ -266,7 +266,7 @@ mod tests {
         let mut at = now;
         let time = 1700000000;
         app.go(Page::Summary);
-        out.update(&app, time, false);
+        out.update(&app, time);
         out.poll(now).unwrap();
         let first = screen(&commands, 1);
         for key in [12, 12, 10, 11] {
@@ -281,7 +281,7 @@ mod tests {
                     false,
                 );
             }
-            out.update(&app, time, false);
+            out.update(&app, time);
             out.brightness(50);
             assert!(out.poll(at).unwrap().is_none());
             assert!(commands.try_recv().is_err());
@@ -299,7 +299,7 @@ mod tests {
         let home = out.poll(at).unwrap().unwrap().frame;
         assert_eq!(
             [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
-            ["요약", "", "작업 현황", "머신", "주식"]
+            ["요약", "", "", "머신", "주식"]
         );
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
@@ -310,19 +310,19 @@ mod tests {
         let (mut out, commands, results) = ready();
         let mut app = App::new(json!({}));
         let mut at = Instant::now();
-        out.update(&app, 0, false);
+        out.update(&app, 0);
         out.poll(at).unwrap();
         results.send(Ok(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
         at += FRAME_GAP;
-        app.go(Page::Agents);
-        out.update(&app, 0, false);
+        app.go(Page::Machines);
+        out.update(&app, 0);
         out.poll(at).unwrap();
-        screen(&commands, 3);
+        screen(&commands, 4);
         results.send(Err(fail())).unwrap();
         assert!(out.poll(at).unwrap().is_none());
         app.go(Page::Home);
-        out.update(&app, 0, false);
+        out.update(&app, 0);
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
         at += RECOVERY;
@@ -365,7 +365,7 @@ mod tests {
         let mut failures = 0;
         for n in 0..=300 {
             app.go(Page::ALL[n % 6]);
-            deck.output.update(&app, crate::util::now(), false);
+            deck.output.update(&app, crate::util::now());
             let at = Instant::now();
             loop {
                 deck.input.events()?;

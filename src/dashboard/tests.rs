@@ -95,9 +95,9 @@ fn http_assignments_drive_input_and_current_icons() {
     let draw = Renderer::new().unwrap();
     let render = || {
         let mut rig = rig.lock().unwrap();
-        let (mut original, mut original_wide) = presentation::layout::page(&rig.app, 0, false);
+        let (mut original, mut original_wide) = presentation::layout::page(&rig.app, 0);
         crate::locale::render(&mut original, &mut original_wide, true);
-        let (sent, wide) = presentation::render(&rig.app, 0, false);
+        let (sent, wide) = presentation::render(&rig.app, 0);
         let icons = draw.icons(&sent, &wide).unwrap();
         let page = rig.app.nav().page;
         rig.dashboard.screen.publish(page, true, &original, icons);
@@ -449,8 +449,8 @@ fn attached_folder_round_trip() {
             expected
         );
         let now = crate::util::now();
-        let (tiles, wide) = presentation::render(app, now, false);
-        deck.output.update(app, now, false);
+        let (tiles, wide) = presentation::render(app, now);
+        deck.output.update(app, now);
         let start = Instant::now();
         loop {
             if let Some(sent) = deck.output.poll(Instant::now()).unwrap() {
@@ -719,10 +719,8 @@ fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
         (Page::Home, "Home"),
         (Page::Summary, "Summary"),
         (Page::Limits, "Limits"),
-        (Page::Agents, "Agents"),
         (Page::Machines, "Machines"),
         (Page::Stocks, "Stocks"),
-        (Page::Worktrees, "Worktrees"),
     ];
     let mut screen = Screen::default();
     for page in Page::ALL {

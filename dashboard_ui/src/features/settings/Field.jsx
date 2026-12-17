@@ -87,8 +87,8 @@ function Percent({ id, value, onChange, disabled, describedBy, label }) {
 }
 
 // Text items as chips. Enter or a comma adds, × or Backspace in the empty box removes.
-// `local` lets null mean "this Mac" (hooks.hosts); null and "" are kept as they are.
-function ChipInput({ id, value, onChange, disabled, describedBy, local, label }) {
+// An empty item is kept as it is.
+function ChipInput({ id, value, onChange, disabled, describedBy, label }) {
   const t = useT();
   const list = Array.isArray(value) ? value : [];
   const [text, setText] = React.useState("");
@@ -97,13 +97,12 @@ function ChipInput({ id, value, onChange, disabled, describedBy, local, label })
     if (next !== list) onChange(next);
     setText("");
   };
-  const name = (x) => (x === null ? t("settings.thisMac") : x === "" ? t("settings.emptyText") : x);
+  const name = (x) => (x === "" ? t("settings.emptyText") : x);
   return (
     <span className={`chips${disabled ? " is-disabled" : ""}`}>
       <span className="chip-list">
         {list.map((x, i) => (
-          <span key={`${i}:${x}`} className={`chip-item${x === null ? " is-local" : ""}`}>
-            {x === null && <Icon name="home" />}
+          <span key={`${i}:${x}`} className="chip-item">
             <span>{name(x)}</span>
             <button type="button" disabled={disabled} aria-label={t("settings.chipRemove", { item: name(x) })}
                     onClick={() => onChange(list.filter((_, j) => j !== i))}><Icon name="x" /></button>
@@ -124,11 +123,6 @@ function ChipInput({ id, value, onChange, disabled, describedBy, local, label })
                  else if (e.key === "Backspace" && text === "" && list.length) onChange(list.slice(0, -1));
                }} />
       </span>
-      {local && !list.includes(null) && (
-        <button type="button" className="btn btn-sm btn-quiet" disabled={disabled} onClick={() => onChange([...list, null])}>
-          <Icon name="plus" />{t("settings.addThisMac")}
-        </button>
-      )}
     </span>
   );
 }
@@ -187,14 +181,13 @@ function ObjectList({ id, spec, value, onChange, disabled, dirty }) {
   );
 }
 
-function Textarea({ id, spec, value, onChange, disabled, describedBy, label }) {
+function Textarea({ id, value, onChange, disabled, describedBy, label }) {
   const t = useT();
-  const host = spec.type === "host_list";
   return (
     <textarea id={id} className="control" rows={3} placeholder={t("settings.onePerLine")} disabled={disabled}
               aria-describedby={describedBy} aria-label={label}
               value={(value || []).map((x) => x ?? "").join("\n")}
-              onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n").map((x) => (host && x === "" ? null : x)))} />
+              onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))} />
   );
 }
 
@@ -234,9 +227,9 @@ export function Field({ spec, meta = {}, ...props }) {
              onChange={(e) => onChange(kind === "nullable_string" && e.target.value === "" ? null : e.target.value)} />
     );
   }
-  if (kind === "string_list" || kind === "host_list") {
-    if (meta.widget === "chips") return <ChipInput local={kind === "host_list"} {...props} />;
-    return <Textarea spec={spec} {...props} />;
+  if (kind === "string_list") {
+    if (meta.widget === "chips") return <ChipInput {...props} />;
+    return <Textarea {...props} />;
   }
   if (kind === "object_list") return <ObjectList spec={spec} {...props} />;
   if (kind === "slot_list") return <SlotList spec={spec} {...props} />;

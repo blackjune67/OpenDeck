@@ -199,7 +199,7 @@ mod tests {
         let mut app = configured(key);
         let renderer = Renderer::new().unwrap();
         let render = |app: &App| {
-            let (tiles, wide) = render(app, 1700000000, false);
+            let (tiles, wide) = render(app, 1700000000);
             let icons = renderer.icons(&tiles, &wide).unwrap();
             let png = image::load_from_memory(&icons[&3]).unwrap().into_rgb8();
             assert_eq!(png.dimensions(), (196, 196));
@@ -273,7 +273,7 @@ end idle"#,
         app.cfg["profiles"]["items"][0]["home_pages"][0][4] = key;
         app.cfg["profiles"]["items"][0]["home_pages"][0][4]["path"] =
             json!("/missing/Calculator.app");
-        let (tiles, wide) = render(&app, 1700000000, false);
+        let (tiles, wide) = render(&app, 1700000000);
         assert_eq!(tiles[&3].app_icon, tiles[&4].app_icon);
         assert_ne!(tiles[&3].sub, tiles[&4].sub);
         let icons = Renderer::new().unwrap().icons(&tiles, &wide).unwrap();

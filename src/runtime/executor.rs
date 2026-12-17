@@ -3,7 +3,7 @@
 use super::Runtime;
 use crate::app::{App, Feed, Followup, Intent, Update};
 use crate::features::usage::ProviderId;
-use crate::integrations::{agents, machines, market, worktrees};
+use crate::integrations::{machines, market};
 use crate::system::{apps, controls::LEVELS};
 use crate::util;
 use anyhow::Result;
@@ -30,7 +30,6 @@ impl Runtime {
         std::thread::spawn(move || {
             let value = match feed {
                 Feed::Limits => Update::Limits(usage.collect(&home, &cfg)),
-                Feed::Agents => Update::Agents(agents::collect(&home, &cfg)),
                 Feed::Machines(detail) => {
                     Update::Machines(detail, machines::collect(&cfg, &home, detail))
                 }
@@ -38,7 +37,6 @@ impl Runtime {
                     v,
                     market.unwrap().lock().unwrap().refresh(v, &cfg["market"]),
                 ),
-                Feed::Worktrees => Update::Worktrees(worktrees::collect(&cfg)),
             };
             let _ = send.send(Update::Collected(feed, cfg, Box::new(value)));
         });
@@ -89,9 +87,6 @@ impl Runtime {
             Intent::OpenHeatTab => {
                 std::thread::spawn(market::open_heattab);
             }
-            Intent::Focus(s) => {
-                std::thread::spawn(move || agents::focus(&s));
-            }
             Intent::Login(id) => {
                 if let Some(cmd) = self.dashboard.live.usage.login_command(id, &cfg) {
                     let cmd = cmd.replace('\\', "\\\\").replace('"', "\\\"");
@@ -103,29 +98,6 @@ impl Runtime {
                     });
                 }
             }
-            Intent::OpenWorktree(w) => {
-                let home = self.home.clone();
-                std::thread::spawn(move || worktrees::open(&w, &cfg, &home));
-            }
-            Intent::WorktreeAction(w, remove) => {
-                if !self.running_worktrees.insert(w.path.clone()) {
-                    return Ok(());
-                }
-                let send = self.send.clone();
-                let path = w.path.clone();
-                std::thread::spawn(move || {
-                    let (ok, message) = if remove {
-                        worktrees::remove(&w, &cfg)
-                    } else {
-                        worktrees::ask(&w, &cfg)
-                    };
-                    let _ = send.send(Update::WorktreeAction(
-                        ok,
-                        remove,
-                        format!("{path}\n{message}"),
-                    ));
-                });
-            }
             Intent::Cleanup(m, action) => {
                 if !self.running_cleanup.insert(m.name.clone()) {
                     return Ok(());
@@ -133,7 +105,7 @@ impl Runtime {
                 let send = self.send.clone();
                 std::thread::spawn(move || {
                     let (ok, message) = machines::cleanup(&m, action);
-                    let _ = send.send(Update::Cleanup(Box::new(m), action, ok, message));
+                    let _ = send.send(Update::Cleanup(m, action, ok, message));
                 });
             }
         }
@@ -162,10 +134,6 @@ impl Runtime {
             }
             Update::Cleanup(ref m, ..) => {
                 self.running_cleanup.remove(&m.name);
-            }
-            Update::WorktreeAction(_, _, ref result) => {
-                let path = result.split_once('\n').map_or(result.as_str(), |(p, _)| p);
-                self.running_worktrees.remove(path);
             }
             _ => {}
         }

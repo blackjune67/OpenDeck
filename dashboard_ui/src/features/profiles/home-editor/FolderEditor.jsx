@@ -11,7 +11,7 @@ import { Icon } from "../../../shared/ui/Icon.jsx";
 import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
-const features = ["summary", "agents", "machines", "stocks", ...presets["미디어"]];
+const features = ["summary", "machines", "stocks", ...presets["미디어"]];
 const NAV_ICONS = { up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight" };
 
 function FolderIcon({ item }) {

@@ -17,8 +17,8 @@ pub struct Composed {
     pub wide: Wide,
 }
 
-pub fn compose(app: &App, now: i64, blink: bool) -> Composed {
-    let (mut original, mut wide) = layout::page(app, now, blink);
+pub fn compose(app: &App, now: i64) -> Composed {
+    let (mut original, mut wide) = layout::page(app, now);
     let mut tiles = original.clone();
     overlay::inputs(app, &mut tiles, &mut wide);
     locale::render(&mut tiles, &mut wide, app.en());
@@ -31,7 +31,7 @@ pub fn compose(app: &App, now: i64, blink: bool) -> Composed {
 }
 
 /// 기기에 보내는 최종 화면
-pub fn render(app: &App, now: i64, blink: bool) -> (Tiles, Wide) {
-    let Composed { tiles, wide, .. } = compose(app, now, blink);
+pub fn render(app: &App, now: i64) -> (Tiles, Wide) {
+    let Composed { tiles, wide, .. } = compose(app, now);
     (tiles, wide)
 }
