@@ -111,6 +111,7 @@ mod tests {
     }
 
     const RULES: Rules = Rules {
+        clock_styles: &["classic"],
         actions: &[],
         action_spec: |_| None,
         is_media: |_| false,

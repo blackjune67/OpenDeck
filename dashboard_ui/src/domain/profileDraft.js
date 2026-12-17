@@ -1,6 +1,6 @@
 // The profile screen's unsaved draft, shared by the home tab and the keys tab.
 // A draft is null until the first edit; then it holds the combined state of both tabs:
-// { assignments, global, pages?, trash?, emptied?, quickPages?, iconMap? }.
+// { assignments, global, clockStyle?, pages?, trash?, emptied?, quickPages?, iconMap? }.
 // iconMap, quickPages and emptied are preview/UI state and never reach the PUT body.
 import { IDENTITY, WIDE_KEY, isSet } from "./deckSlots.js";
 
@@ -13,9 +13,12 @@ export const viewOf = (draft, profile) => draft || { assignments: profile.assign
 export const draftBase = (draft, profile) =>
   draft || { assignments: { ...profile.assignments }, global: { ...profile.physical } };
 
+const changedClock = (draft, profile) =>
+  draft.clockStyle !== undefined && draft.clockStyle !== (profile.clock_style ?? "classic");
+
 export const isDirty = (draft, profile) =>
   !!draft && !!profile &&
-  (!sameJson(draft.assignments, profile.assignments) || !sameJson(draft.global, profile.physical) ||
+  (changedClock(draft, profile) || !sameJson(draft.assignments, profile.assignments) || !sameJson(draft.global, profile.physical) ||
     (draft.trash && !sameJson(draft.trash, profile.folder_trash || [])) ||
     (!!draft.pages && !sameJson(draft.pages, profile.home_pages)));
 
@@ -80,6 +83,7 @@ export function identifyFolders(pages, newId) {
 // unchanged assignments, untouched home pages and an untouched folder trash are not sent.
 export const saveBody = ({ view, profile, profileId, extra, newId }) => ({
   profile_id: profileId,
+  clock_style: changedClock(view, profile) ? view.clockStyle : undefined,
   assignments: sameJson(view.assignments, profile.assignments) ? undefined : view.assignments,
   home_pages: view.pages && identifyFolders(view.pages, newId),
   folder_trash: view.trash,

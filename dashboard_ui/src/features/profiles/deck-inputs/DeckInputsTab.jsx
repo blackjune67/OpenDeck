@@ -117,6 +117,8 @@ export default function DeckInputsTab({ deck, screen, profile, draft, view, onHo
         {!extra && <p className="deck-note">{t("profiles.d200xOnly")}</p>}
       </section>
       <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
+                 clockStyle={view.clockStyle ?? profile.clock_style}
+                 onClockChange={clockStyle => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}
                  onSwap={swap} canDrop={drop} />
     </>

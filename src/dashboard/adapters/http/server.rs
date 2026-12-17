@@ -32,6 +32,85 @@ const JS: &[u8] = include_bytes!("../../../../dashboard_dist/assets/index.js");
 const KEEPALIVE: Duration = Duration::from_secs(10);
 const MAX_BODY: u64 = 4 * 1024 * 1024;
 
+// Each allowed preview is generated once on demand, never on the HID thread.
+fn clock_preview(path: &str) -> Reply {
+    use crate::presentation::clock;
+    use std::sync::{LazyLock, OnceLock};
+    struct Preview {
+        style: &'static str,
+        english: bool,
+        animated: bool,
+        bytes: OnceLock<Option<Vec<u8>>>,
+    }
+    static PREVIEWS: LazyLock<HashMap<String, Preview>> = LazyLock::new(|| {
+        let mut previews = HashMap::new();
+        for &style in clock::STYLES {
+            for lang in ["ko", "en"] {
+                for ext in ["png", "apng"] {
+                    previews.insert(
+                        format!("/api/clocks/{lang}/{style}.{ext}"),
+                        Preview {
+                            style,
+                            english: lang == "en",
+                            animated: ext == "apng",
+                            bytes: OnceLock::new(),
+                        },
+                    );
+                }
+            }
+        }
+        previews
+    });
+    let Some(p) = PREVIEWS.get(path) else {
+        return Reply::not_found();
+    };
+    let bytes = p
+        .bytes
+        .get_or_init(|| render_preview(p.style, p.english, p.animated).ok());
+    let mime = if p.animated {
+        "image/apng"
+    } else {
+        "image/png"
+    };
+    bytes.as_ref().map_or_else(Reply::unavailable, |bytes| {
+        Reply::bytes(200, bytes.clone(), mime)
+    })
+}
+
+fn render_preview(style: &str, english: bool, animated: bool) -> anyhow::Result<Vec<u8>> {
+    use crate::{deck, locale, presentation::clock};
+    use std::sync::LazyLock;
+    static RENDERER: LazyLock<anyhow::Result<deck::Renderer>> = LazyLock::new(deck::Renderer::new);
+    let renderer = RENDERER.as_ref().map_err(|err| anyhow::anyhow!("{err}"))?;
+    let sample = chrono::NaiveDate::from_ymd_opt(2026, 7, 24)
+        .unwrap()
+        .and_hms_opt(10, 8, 0)
+        .unwrap();
+    let frame = |millis| {
+        let mut face = clock::draw(style, sample + chrono::Duration::milliseconds(millis));
+        locale::render(&mut deck::Tiles::new(), &mut face, english);
+        face
+    };
+    if !animated {
+        return renderer.wide(&frame(24800));
+    }
+    let mut output = Vec::new();
+    let mut encoder = png::Encoder::new(&mut output, 458, 196);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_compression(png::Compression::Fast);
+    let frames = 6 * clock::FPS;
+    encoder.set_animated(frames as u32, 0)?;
+    encoder.set_frame_delay(1, clock::FPS as u16)?;
+    let mut writer = encoder.write_header()?;
+    // Straddle the minute boundary so the large flip cards also change.
+    for i in 0..frames {
+        let face = frame(-2100 + i * 1000 / clock::FPS);
+        writer.write_image_data(renderer.wide_image(&face).as_raw())?;
+    }
+    writer.finish()?;
+    Ok(output)
+}
+
 type Frame = Arc<String>;
 
 #[derive(Default)]
@@ -288,6 +367,7 @@ fn serve(
     let reply = match web_route(&method, path) {
         WebRoute::Events => return events(req, live.subscribe()),
         WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "agentdeck"})),
+        WebRoute::ClockPreview => clock_preview(path),
         WebRoute::Apps => Reply::json(200, json!(apps.list())),
         WebRoute::Codex => {
             let enabled = live.bus.lock().unwrap().codex_enabled;

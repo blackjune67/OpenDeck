@@ -1,17 +1,19 @@
 //! 페이지별 기본 화면: 위 열 칸, 아래 세 칸, 넓은 화면
 
 use crate::app::{App, Page, HOME_ITEMS};
-use crate::deck::{blank, tile, Align, Tiles, Wide, DIM};
+use crate::deck::{blank, tile, Tiles, Wide, DIM};
 use crate::features::usage;
 use crate::integrations::{machines, market};
 use crate::system::{apps, controls, controls::LEVELS};
 use crate::util;
 
 /// 키 할당을 덮기 전의 화면. 번역은 하지 않는다.
-pub fn page(app: &App, now: i64) -> (Tiles, Wide) {
+pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
+    let now = wall.timestamp();
     let nav = app.nav();
     let data = &app.data;
     let en = app.en();
+    let clock = || super::clock::face(app, wall);
     let (mut tiles, mut wide) = match nav.page {
         Page::Home => {
             let mut p = blank();
@@ -33,21 +35,14 @@ pub fn page(app: &App, now: i64) -> (Tiles, Wide) {
                     p.insert(i as u8, tile("", name, sub, color));
                 }
             }
-            (p, clock(now))
+            (p, clock())
         }
-        Page::Summary => {
-            let p = usage::render(&data.llms, now, false);
-            let mut wide = clock(now);
-            if !data.llms.is_empty() {
-                wide.push("서비스를 눌러 한도 보기", 229, 21, 21., DIM, Align::Center);
-            }
-            (p, wide)
-        }
+        Page::Summary => (usage::render(&data.llms, now, false), clock()),
         Page::Limits => match nav.limit_focus {
             Some(id) => usage::detail(&data.llms, now, id),
-            None => (usage::render(&data.llms, now, true), clock(now)),
+            None => (usage::render(&data.llms, now, true), clock()),
         },
-        Page::Machines => (machines::render(&data.machines, &app.cfg), clock(now)),
+        Page::Machines => (machines::render(&data.machines, &app.cfg), clock()),
         Page::Stocks => market::render(nav.view, &data.market[nav.view]),
         Page::MachineDetail => {
             let m = data.machines.get(nav.device_idx);
@@ -117,28 +112,4 @@ pub fn page(app: &App, now: i64) -> (Tiles, Wide) {
         tiles.insert(i, t);
     }
     (tiles, wide)
-}
-
-pub fn clock(now: i64) -> Wide {
-    let t = chrono::DateTime::from_timestamp(now, 0)
-        .unwrap_or_default()
-        .with_timezone(&chrono::Local);
-    let mut w = Wide::default();
-    w.push(
-        t.format("%H:%M").to_string(),
-        229,
-        87,
-        84.,
-        "#e6e9f5",
-        Align::Center,
-    );
-    w.push(
-        t.format("%m월 %d일").to_string(),
-        229,
-        156,
-        23.,
-        DIM,
-        Align::Center,
-    );
-    w
 }

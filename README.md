@@ -41,6 +41,17 @@ The test ends on Home and reports slow transfers and write errors.
 | 17 · Device detail | CPU, memory, disk, health, and Mole cleanup. Hold the same cleanup button twice within ten seconds to run it. |
 
 Hold the default center button to cycle deck brightness through 20, 50, 80, and 100.
+
+In **Profiles & inputs → Keys, buttons & knobs**, select wide key 14 and leave
+its action on **Page default**. Pick a clock face and save the profile. While
+the clock is visible, hold the key for at least 0.8 seconds and release to
+go up one level. Stocks, limit details, machine details and notifications
+keep their own displays. An explicit key assignment takes priority.
+
+Clock faces animate at up to three frames per second. The profile editor
+loops a short sample for each face and shows still previews when the
+browser requests reduced motion. The device follows the Mac's local time.
+
 The default home leaves the second slot free. Existing Limits shortcuts and
 `page:2` bindings still open the full comparison grid directly.
 Summary reserves one column per service, up to five. The fourth column

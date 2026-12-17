@@ -19,7 +19,7 @@ const FRAME_GAP: Duration = Duration::from_millis(160);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const RECOVERY: Duration = Duration::from_millis(350);
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Frame {
     pub page: Page,
     pub en: bool,
@@ -29,7 +29,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    fn new(app: &App, now: i64) -> Self {
+    fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
         let presentation::Composed {
             original,
             tiles,
@@ -62,10 +62,36 @@ enum Done {
     Brightness(u8),
 }
 
-fn write(device: &Device, renderer: &Renderer, command: Command) -> Result<Done> {
+/// Keep sending complete device manifests, but reuse the unchanged key PNGs.
+#[derive(Default)]
+struct KeyCache(Option<(Tiles, Icons)>);
+
+impl KeyCache {
+    fn render(&mut self, renderer: &Renderer, frame: &Frame) -> Result<Icons> {
+        if let Some((tiles, icons)) = &self.0 {
+            if *tiles == frame.tiles {
+                let mut rendered = icons.clone();
+                rendered.insert(13, renderer.wide(&frame.wide)?);
+                return Ok(rendered);
+            }
+        }
+        let icons = renderer.icons(&frame.tiles, &frame.wide)?;
+        let mut keys = icons.clone();
+        keys.remove(&13);
+        self.0 = Some((frame.tiles.clone(), keys));
+        Ok(icons)
+    }
+}
+
+fn write(
+    device: &Device,
+    renderer: &Renderer,
+    cache: &mut KeyCache,
+    command: Command,
+) -> Result<Done> {
     match command {
         Command::Screen(frame) => {
-            let icons = renderer.icons(&frame.tiles, &frame.wide)?;
+            let icons = cache.render(renderer, &frame)?;
             let bytes = deck::bundle_icons(&icons)?;
             device
                 .send(1, &bytes)
@@ -112,8 +138,12 @@ impl Output {
                         return;
                     }
                 };
+                let mut cache = KeyCache::default();
                 while let Ok(command) = commands.recv() {
-                    if results.send(write(&device, &renderer, command)).is_err() {
+                    if results
+                        .send(write(&device, &renderer, &mut cache, command))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -149,10 +179,24 @@ impl Output {
         self.brightness = level;
     }
 
-    pub fn update(&mut self, app: &App, now: i64) {
+    pub fn update(&mut self, app: &App, now: chrono::DateTime<chrono::Utc>) {
         let frame = Frame::new(app, now);
         if self.wanted.as_deref() != Some(&frame) {
             self.wanted = Some(Arc::new(frame));
+        }
+    }
+
+    pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
+        let Some(frame) = &mut self.wanted else {
+            return;
+        };
+        if frame.page != app.nav().page || !app.clock_visible() {
+            return;
+        }
+        let mut wide = presentation::clock::face(app, wall);
+        crate::locale::render(&mut Tiles::new(), &mut wide, frame.en);
+        if wide != frame.wide {
+            Arc::make_mut(frame).wide = wide;
         }
     }
 
@@ -259,12 +303,79 @@ mod tests {
     }
 
     #[test]
+    fn animated_frames_change_only_the_clock_and_match_a_fresh_render() {
+        let renderer = Renderer::new().unwrap();
+        let mut cache = KeyCache::default();
+        let (mut out, _commands, _results) = ready();
+        let first = chrono::DateTime::from_timestamp_millis(1_800_000_000_100).unwrap();
+        let second = first + chrono::Duration::milliseconds(750);
+        for &style in presentation::clock::STYLES {
+            let mut app = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+                {"id":"A","clock_style":style}
+            ]}}));
+            app.go(Page::Summary);
+            app.data.llms = crate::features::usage::fixtures(&json!({}));
+            out.update(&app, first);
+            let original = out.wanted.clone().unwrap();
+            let mut before = cache.render(&renderer, &original).unwrap();
+            out.animate_clock(&app, second);
+            let updated = out.wanted.as_ref().unwrap();
+            assert!(
+                **updated == Frame::new(&app, second),
+                "{style}: preserve the translated summary hint"
+            );
+            let mut after = cache.render(&renderer, updated).unwrap();
+            assert!(after == renderer.icons(&updated.tiles, &updated.wide).unwrap());
+            assert!(before.remove(&13) != after.remove(&13), "{style}");
+            assert!(before == after);
+        }
+    }
+
+    #[test]
+    fn clock_ticks_do_not_replace_dedicated_views_or_key_bindings() {
+        let (mut out, _commands, _results) = ready();
+        let mut app = App::new(json!({"profiles":{"active":"A","items":[{"id":"A"}]}}));
+        let mut unchanged = |app: &App| {
+            out.update(app, chrono::DateTime::UNIX_EPOCH);
+            let before = out.wanted.clone().unwrap();
+            out.animate_clock(app, chrono::DateTime::from_timestamp(2, 0).unwrap());
+            assert!(Arc::ptr_eq(&before, out.wanted.as_ref().unwrap()));
+        };
+        for page in [Page::Stocks, Page::MachineDetail] {
+            app.go(page);
+            unchanged(&app);
+        }
+        app.go(Page::Summary);
+        app.data.llms = crate::features::usage::fixtures(&json!({}));
+        for action in [1, 0] {
+            app.handle(
+                Event {
+                    index: 0,
+                    action,
+                    encoder: false,
+                },
+                false,
+            );
+        }
+        assert!(app.nav().limit_focus.is_some());
+        unchanged(&app);
+        app.go(Page::Home);
+        app.message("Notification", vec![], 10);
+        unchanged(&app);
+        app.go(Page::Summary);
+        for action in ["up", "none", "volume_up"] {
+            app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!(action);
+            unchanged(&app);
+        }
+    }
+
+    #[test]
     fn blocked_writer_keeps_only_latest_home_and_serializes_controls() {
         let (mut out, commands, results) = ready();
         let mut app = App::new(json!({"ui_lang":"ko"}));
         let now = Instant::now();
         let mut at = now;
-        let time = 1700000000;
+        let time = chrono::DateTime::from_timestamp(1700000000, 0).unwrap();
         app.go(Page::Summary);
         out.update(&app, time);
         out.poll(now).unwrap();
@@ -310,19 +421,19 @@ mod tests {
         let (mut out, commands, results) = ready();
         let mut app = App::new(json!({}));
         let mut at = Instant::now();
-        out.update(&app, 0);
+        out.update(&app, chrono::DateTime::UNIX_EPOCH);
         out.poll(at).unwrap();
         results.send(Ok(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
         at += FRAME_GAP;
         app.go(Page::Machines);
-        out.update(&app, 0);
+        out.update(&app, chrono::DateTime::UNIX_EPOCH);
         out.poll(at).unwrap();
         screen(&commands, 4);
         results.send(Err(fail())).unwrap();
         assert!(out.poll(at).unwrap().is_none());
         app.go(Page::Home);
-        out.update(&app, 0);
+        out.update(&app, chrono::DateTime::UNIX_EPOCH);
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
         at += RECOVERY;
@@ -365,7 +476,7 @@ mod tests {
         let mut failures = 0;
         for n in 0..=300 {
             app.go(Page::ALL[n % 6]);
-            deck.output.update(&app, crate::util::now());
+            deck.output.update(&app, chrono::Utc::now());
             let at = Instant::now();
             loop {
                 deck.input.events()?;

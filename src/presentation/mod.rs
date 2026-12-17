@@ -1,5 +1,6 @@
 //! 화면 구성: 기본 화면, 키 오버레이, 번역을 조합한다. 기기 전송과 별개로 시험할 수 있다.
 
+pub mod clock;
 pub mod keys;
 pub mod layout;
 mod overlay;
@@ -17,8 +18,8 @@ pub struct Composed {
     pub wide: Wide,
 }
 
-pub fn compose(app: &App, now: i64) -> Composed {
-    let (mut original, mut wide) = layout::page(app, now);
+pub fn compose(app: &App, wall: chrono::DateTime<chrono::Utc>) -> Composed {
+    let (mut original, mut wide) = layout::page(app, wall);
     let mut tiles = original.clone();
     overlay::inputs(app, &mut tiles, &mut wide);
     locale::render(&mut tiles, &mut wide, app.en());
@@ -32,6 +33,9 @@ pub fn compose(app: &App, now: i64) -> Composed {
 
 /// 기기에 보내는 최종 화면
 pub fn render(app: &App, now: i64) -> (Tiles, Wide) {
-    let Composed { tiles, wide, .. } = compose(app, now);
+    let Composed { tiles, wide, .. } = compose(
+        app,
+        chrono::DateTime::from_timestamp(now, 0).unwrap_or_default(),
+    );
     (tiles, wide)
 }

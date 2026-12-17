@@ -111,6 +111,10 @@ impl App {
     }
 
     pub(crate) fn message(&mut self, title: impl Into<String>, lines: Vec<String>, seconds: u64) {
+        // A notification replaces the clock, even if it expires before release.
+        if self.presses.pressed.remove(&13).is_some() {
+            self.presses.consumed.insert(13);
+        }
         self.toast = Some((
             title.into(),
             lines,

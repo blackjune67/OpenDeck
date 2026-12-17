@@ -7,8 +7,8 @@ use super::connection::Link;
 use super::scheduler::{Redraw, Schedule};
 use super::Runtime;
 use crate::app::{App, Intent, Page};
+use crate::dashboard;
 use crate::system::{controls, screen};
-use crate::{dashboard, util};
 use anyhow::Result;
 use serde_json::Value;
 use std::{
@@ -167,7 +167,8 @@ impl Runtime {
         redraw: &mut Redraw,
         dirty: &mut bool,
     ) -> Option<anyhow::Error> {
-        let now = util::now();
+        let wall = chrono::Utc::now();
+        let now = wall.timestamp();
         let tick = Redraw::tick(start.elapsed());
         let page = app.nav().page;
         // Recheck visible app bundles even without a press or a settings change.
@@ -178,10 +179,13 @@ impl Runtime {
             *dirty = true;
         }
         let output = &mut self.deck.as_mut()?.output;
+        let clock_due = redraw.clock_due(wall);
         if *dirty {
-            output.update(app, now);
+            output.update(app, wall);
             *dirty = false;
             redraw.drawn(tick, now / 60);
+        } else if clock_due {
+            output.animate_clock(app, wall);
         }
         match output.poll(Instant::now()) {
             Ok(Some(screen::Sent { frame, icons })) => {

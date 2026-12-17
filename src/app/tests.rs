@@ -29,6 +29,71 @@ fn folder_app() -> App {
 }
 
 #[test]
+fn wide_hold_goes_up_one_level_only_on_clock_screens() {
+    let mut app = folder_app();
+    app.press(0, Duration::ZERO);
+    for page in [Page::Summary, Page::Machines, Page::Limits] {
+        app.go(page);
+        app.press(13, LONG - Duration::from_millis(1));
+        assert_eq!(app.nav.page, page);
+        app.press(13, LONG);
+        assert_eq!(app.nav.page, Page::Home);
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
+    }
+    app.handle(button(13, 1), false);
+    app.presses.pressed.insert(13, Instant::now() - LONG);
+    app.handle(button(13, 0), false);
+    assert!(app.nav.folder_path.is_empty());
+    app.press(13, LONG);
+    assert_eq!(app.nav.page, Page::Home);
+}
+
+#[test]
+fn wide_style_and_hold_leave_dedicated_panels_and_overrides_intact() {
+    let mut app = folder_app();
+    app.data.llms = limits::fixtures(&json!({}));
+    for page in Page::ALL {
+        app.go(page);
+        if page == Page::Limits {
+            app.nav.limit_focus = Some(ProviderId::CLAUDE);
+        }
+        let dedicated = matches!(page, Page::Stocks | Page::Limits | Page::MachineDetail);
+        app.cfg["profiles"]["items"][0]["clock_style"] = json!("classic");
+        let original = render(&app, 0).1;
+        for style in &crate::presentation::clock::STYLES[1..] {
+            app.cfg["profiles"]["items"][0]["clock_style"] = json!(style);
+            let wide = render(&app, 0).1;
+            assert_eq!(original == wide, dedicated, "{style} on {page:?}");
+            if dedicated {
+                assert!(app.press(13, LONG).is_empty());
+                assert_eq!(app.nav.page, page);
+            } else if page == Page::Summary {
+                assert_eq!(wide.0.last(), original.0.last());
+            }
+        }
+    }
+    app.go(Page::Summary);
+    app.message("Test", vec![], 10);
+    app.handle(button(13, 1), false);
+    assert!(!app.presses.pressed.contains_key(&13));
+    app.toast = None;
+    app.handle(button(13, 0), false);
+    app.handle(button(13, 1), false);
+    app.presses.pressed.insert(13, Instant::now() - LONG);
+    app.message("Interrupted", vec![], 10);
+    app.toast = None;
+    app.handle(button(13, 0), false);
+    assert_eq!(app.nav.page, Page::Summary);
+    for action in ["none", "volume_up"] {
+        app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!(action);
+        let intents = app.handle(button(13, 1), false);
+        assert_eq!(intents.len(), usize::from(action == "volume_up"));
+        assert!(app.handle(button(13, 0), false).is_empty());
+        assert_eq!(app.nav.page, Page::Summary);
+    }
+}
+
+#[test]
 fn model_fallback_is_visible_local_and_only_for_unreachable_pages() {
     let mut app = folder_app();
     let profile = &mut app.cfg["profiles"]["items"][0];
@@ -690,7 +755,7 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(app.nav.page, page);
             assert_eq!(app.page_feed(), feed, "{page:?}");
             assert_eq!(intents.len(), usize::from(feed.is_some()));
-            let tiles = crate::presentation::layout::page(&app, 0).0;
+            let tiles = crate::presentation::layout::page(&app, chrono::DateTime::UNIX_EPOCH).0;
             assert_eq!(tiles[&11].header, header, "{page:?}");
         }
         // 지원하지 않는 번호는 무시한다.

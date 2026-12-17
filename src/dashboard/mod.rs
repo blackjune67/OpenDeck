@@ -57,6 +57,7 @@ fn valid_icon(icon: &str) -> bool {
 }
 
 static RULES: domain::Rules = domain::Rules {
+    clock_styles: crate::presentation::clock::STYLES,
     actions: crate::controls::ACTIONS,
     action_spec: crate::controls::action_spec,
     is_media,

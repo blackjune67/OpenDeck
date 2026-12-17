@@ -18,6 +18,7 @@ pub type ActionSpec = (&'static str, &'static str, bool, bool);
 
 /// What the rules need to know about the rest of agentdeck.
 pub struct Rules {
+    pub clock_styles: &'static [&'static str],
     /// Every action, in display order.
     pub actions: &'static [ActionSpec],
     /// The spec of an action value such as `page:3`.
