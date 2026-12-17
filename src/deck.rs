@@ -115,11 +115,14 @@ fn rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, hex: &str) {
         }
     }
 }
+// Pretendard SemiBold (SIL OFL 1.1, assets/fonts/Pretendard-LICENSE.txt): legible Korean at
+// key size, and it has the U+2212 minus that market changes use.
+const FONT: &[u8] = include_bytes!("../assets/fonts/Pretendard-SemiBold.otf");
+
 pub struct Renderer(Font);
 impl Renderer {
     pub fn new() -> Result<Self> {
-        let data = std::fs::read("/System/Library/Fonts/AppleSDGothicNeo.ttc")?;
-        Font::from_bytes(data, FontSettings::default())
+        Font::from_bytes(FONT, FontSettings::default())
             .map(Self)
             .map_err(anyhow::Error::msg)
     }
