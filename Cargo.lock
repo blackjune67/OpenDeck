@@ -9,36 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agentdeck"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "archunit",
- "base64",
- "chrono",
- "fontdue",
- "form_urlencoded",
- "hidapi",
- "image",
- "libc",
- "libloading",
- "percent-encoding",
- "png",
- "proc-macro2",
- "regex",
- "serde",
- "serde_json",
- "sha1",
- "syn 2.0.119",
- "tempfile",
- "tiny_http",
- "ureq",
- "wait-timeout",
- "walkdir",
- "zip",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,6 +712,36 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "opendeck"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "archunit",
+ "base64",
+ "chrono",
+ "fontdue",
+ "form_urlencoded",
+ "hidapi",
+ "image",
+ "libc",
+ "libloading",
+ "percent-encoding",
+ "png",
+ "proc-macro2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha1",
+ "syn 2.0.119",
+ "tempfile",
+ "tiny_http",
+ "ureq",
+ "wait-timeout",
+ "walkdir",
+ "zip",
+]
 
 [[package]]
 name = "ordered-float"

@@ -375,9 +375,9 @@ fn request_accessibility() {
 }
 
 const NO_OVERLAY_WARNING: &str = "warning: Accessibility permission is missing, so volume and \
-brightness change without the macOS overlay. Allow the app that starts agentdeck (your \
-terminal, or agentdeck itself) in System Settings > Privacy & Security > Accessibility, then \
-restart agentdeck.";
+brightness change without the macOS overlay. Allow the app that starts opendeck (your \
+terminal, or opendeck itself) in System Settings > Privacy & Security > Accessibility, then \
+restart opendeck.";
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGMainDisplayID() -> u32;

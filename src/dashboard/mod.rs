@@ -1,4 +1,4 @@
-//! The dashboard: runtime assembly and the facade the rest of agentdeck uses
+//! The dashboard: runtime assembly and the facade the rest of OpenDeck uses
 //! (`Dashboard`, `Screen`, `web::start`, `Reply::unavailable`, the navigation checks).
 //!
 //! - `domain`: pure rules (profiles, layouts, navigation, settings)
@@ -37,7 +37,7 @@ use domain::settings;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::PathBuf};
 
-// The rest of agentdeck, as the pure dashboard rules see it.
+// The rest of OpenDeck, as the pure dashboard rules see it.
 fn is_media(id: &str) -> bool {
     matches!(
         crate::controls::action(id, false),

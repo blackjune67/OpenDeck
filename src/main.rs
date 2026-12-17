@@ -1,4 +1,4 @@
-//! agentdeck 진입점: 모듈 선언, 초기 조립, 실행 모드 선택, 최상위 오류 처리
+//! OpenDeck 진입점: 모듈 선언, 초기 조립, 실행 모드 선택, 최상위 오류 처리
 
 mod app;
 mod cli;
@@ -43,6 +43,12 @@ fn main_result() -> Result<()> {
         }
         cli::Mode::Run { config } => {
             let home = home()?;
+            // agentdeck → opendeck 이름 변경: 같은 폴더면 Claude Code 상태줄 연동을 새 경로로 옮긴다.
+            match claude_statusline::connection::follow_rename() {
+                Ok(true) => eprintln!("Claude Code status line now runs opendeck"),
+                Ok(false) => {}
+                Err(e) => eprintln!("warning: Claude Code status line left as is: {e:#}"),
+            }
             let app = App::new(load_config(&config)?);
             runtime::run(app, home, config)
         }

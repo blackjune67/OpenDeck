@@ -24,7 +24,7 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+        Command::new(env!("CARGO_BIN_EXE_opendeck"))
             .args(args)
             .current_dir(self.dir.path())
             .env("HOME", self.dir.path())
@@ -69,8 +69,8 @@ fn help_wins_only_when_it_comes_before_an_error() {
         let out = s.run(args);
         assert!(out.status.success(), "{args:?}");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.starts_with("agentdeck [--config PATH]"), "{stdout}");
-        assert!(stdout.contains("agentdeck --claude-statusline"));
+        assert!(stdout.starts_with("opendeck [--config PATH]"), "{stdout}");
+        assert!(stdout.contains("opendeck --claude-statusline"));
     }
     s.fails(&["--bogus", "--help"], "unknown argument --bogus");
 }

@@ -81,6 +81,70 @@ pub fn handle(action: Option<&str>) -> Result<Value> {
     update(&dir, &cache_path(&home), &env::current_exe()?, action)
 }
 
+/// The executable's name before the agentdeck → opendeck rename.
+const OLD_NAME: &str = "agentdeck";
+
+/// At startup: if Claude Code's status line was linked to `agentdeck` and this
+/// `opendeck` sits in the same folder, point the link at `opendeck`. Returns
+/// whether anything changed. Never reachable from HTTP.
+pub fn follow_rename() -> Result<bool> {
+    let home = PathBuf::from(env::var_os("HOME").context("missing home")?);
+    let dir = config_dir(&home);
+    if !dir.is_absolute() {
+        return Ok(false);
+    }
+    let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    rename(&dir, &env::current_exe()?)
+}
+
+/// Rewrites the link only when both the backup and settings.json still hold
+/// exactly what OpenDeck wrote for the old name (or, after an interrupted
+/// rename, already for the new one). Anything the user changed is left alone.
+/// The backup is written first; a rename cut short finishes on the next start.
+fn rename(dir: &Path, exe: &Path) -> Result<bool> {
+    if exe.file_name() != Some("opendeck".as_ref()) || !dir.try_exists()? {
+        return Ok(false);
+    }
+    let old = exe.with_file_name(OLD_NAME);
+    let settings = dir.join("settings.json");
+    let backup = dir.join(".opendeck-statusline.json");
+    let Some(saved) = read_file(&backup)? else {
+        return Ok(false);
+    };
+    let b: Backup = serde_json::from_slice(&saved)?;
+    let raw = read_file(&settings)?;
+    let mut cfg: Value = serde_json::from_slice(raw.as_deref().unwrap_or(b"{}"))?;
+    ensure!(cfg.is_object(), "invalid Claude settings");
+    let line = cfg.get("statusLine").cloned();
+    let at = |path: &Path| Backup {
+        original: b.original.clone(),
+        executable: path.into(),
+    };
+    let (line_old, line_new) = (
+        line == Some(at(&old).installed()?),
+        line == Some(at(exe).installed()?),
+    );
+    let (backup_old, backup_new) = (b.executable == old, b.executable == exe);
+    if !(line_old || line_new) || !(backup_old || backup_new) || (line_new && backup_new) {
+        return Ok(false);
+    }
+    if backup_old {
+        let tmp = stage(dir, &at(exe))?;
+        ensure!(
+            read_file(&backup)?.as_deref() == Some(&saved[..]),
+            "backup changed"
+        );
+        tmp.persist(&backup)?;
+    }
+    if line_old {
+        cfg["statusLine"] = at(exe).installed()?;
+        let tmp = stage(dir, &cfg)?;
+        ensure!(read_file(&settings)? == raw, "Claude settings changed");
+        tmp.persist(&settings)?;
+    }
+    Ok(true)
+}
+
 fn update(dir: &Path, cache: &Path, exe: &Path, action: Option<&str>) -> Result<Value> {
     if !dir.try_exists()? {
         ensure!(action.is_none(), "start Claude Code first");
@@ -171,7 +235,7 @@ mod tests {
         let dir = tmp.path();
         let cache = dir.join("cache");
         let file = dir.join("settings.json");
-        let exe = dir.join("Sam's OpenDeck.app/Contents/MacOS/agentdeck");
+        let exe = dir.join("Sam's OpenDeck.app/Contents/MacOS/opendeck");
         let moved = dir.join("other app");
         let call = |exe: &Path, action| update(dir, &cache, exe, action);
         let original = json!({"statusLine":{"type":"command","command":"printf 'mine'"}});
@@ -206,7 +270,7 @@ mod tests {
             "{",
             "[]",
             r#"{"statusLine":{"type":"unknown"}}"#,
-            r#"{"statusLine":{"type":"command","command":"agentdeck --claude-statusline"}}"#,
+            r#"{"statusLine":{"type":"command","command":"opendeck --claude-statusline"}}"#,
         ] {
             fs::write(&file, input).unwrap();
             assert!(update(
@@ -219,5 +283,102 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), input);
             assert!(!dir.join(".opendeck-statusline.json").exists());
         }
+    }
+
+    /// A link made by `agentdeck`, with `opendeck` now beside it.
+    fn renamed_setup(original: Option<Value>) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let app = dir.join("Sam's OpenDeck/target/release");
+        if let Some(o) = original {
+            fs::write(dir.join("settings.json"), o.to_string()).unwrap();
+        }
+        update(
+            &dir,
+            &dir.join("cache"),
+            &app.join("agentdeck"),
+            Some("connect"),
+        )
+        .unwrap();
+        (tmp, dir, app)
+    }
+
+    #[test]
+    fn a_link_made_by_agentdeck_follows_opendeck_in_the_same_folder() {
+        for original in [
+            None,
+            Some(json!({"statusLine":{"type":"command","command":"printf 'mine'"}})),
+        ] {
+            let (_tmp, dir, app) = renamed_setup(original.clone());
+            let new = app.join("opendeck");
+            let cache = dir.join("cache");
+            assert_eq!(update(&dir, &cache, &new, None).unwrap()["state"], "moved");
+            assert!(rename(&dir, &new).unwrap());
+            assert_eq!(update(&dir, &cache, &new, None).unwrap()["state"], "linked");
+            let cfg: Value =
+                serde_json::from_str(&fs::read_to_string(dir.join("settings.json")).unwrap())
+                    .unwrap();
+            let command = cfg["statusLine"]["command"].as_str().unwrap();
+            assert!(
+                command.contains("/opendeck'") && !command.contains("agentdeck"),
+                "{command}"
+            );
+            assert!(
+                !rename(&dir, &new).unwrap(),
+                "a second start changes nothing"
+            );
+            // Disconnecting still restores what the user had before.
+            update(&dir, &cache, &new, Some("disconnect")).unwrap();
+            let back: Value =
+                serde_json::from_str(&fs::read_to_string(dir.join("settings.json")).unwrap())
+                    .unwrap();
+            assert_eq!(
+                back.get("statusLine"),
+                original.as_ref().map(|o| &o["statusLine"])
+            );
+        }
+    }
+
+    #[test]
+    fn rename_leaves_other_folders_names_and_user_edits_alone() {
+        let (_tmp, dir, app) = renamed_setup(None);
+        let settings = dir.join("settings.json");
+        let before = fs::read(&settings).unwrap();
+        for exe in [dir.join("elsewhere/opendeck"), app.join("other")] {
+            assert!(!rename(&dir, &exe).unwrap(), "{exe:?}");
+            assert_eq!(fs::read(&settings).unwrap(), before);
+        }
+        let foreign =
+            json!({"statusLine":{"type":"command","command":"printf 'changed'"}}).to_string();
+        fs::write(&settings, &foreign).unwrap();
+        let backup = fs::read(dir.join(".opendeck-statusline.json")).unwrap();
+        assert!(!rename(&dir, &app.join("opendeck")).unwrap());
+        assert_eq!(fs::read_to_string(&settings).unwrap(), foreign);
+        assert_eq!(
+            fs::read(dir.join(".opendeck-statusline.json")).unwrap(),
+            backup
+        );
+    }
+
+    #[test]
+    fn a_rename_cut_short_after_the_backup_finishes_on_the_next_start() {
+        let (_tmp, dir, app) = renamed_setup(None);
+        let new = app.join("opendeck");
+        let file = dir.join(".opendeck-statusline.json");
+        let b: Backup = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        fs::write(
+            &file,
+            serde_json::to_vec(&Backup {
+                original: b.original,
+                executable: new.clone(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(rename(&dir, &new).unwrap());
+        assert_eq!(
+            update(&dir, &dir.join("cache"), &new, None).unwrap()["state"],
+            "linked"
+        );
     }
 }

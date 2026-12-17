@@ -1,6 +1,6 @@
 //! Pure dashboard rules: profiles, home layouts, navigation and settings.
 //!
-//! No I/O, no HTTP and no runtime types. Facts owned by the rest of agentdeck (the action
+//! No I/O, no HTTP and no runtime types. Facts owned by the rest of OpenDeck (the action
 //! table, home shortcuts, app and icon validation) come in through [`Rules`], which
 //! `dashboard/mod.rs` wires to `crate::controls`, `crate::apps` and the home constants, so
 //! they are not copied here.
@@ -16,7 +16,7 @@ use serde_json::Value;
 /// `(id, label, directional, prefix)`, the shape of `controls::ACTIONS`.
 pub type ActionSpec = (&'static str, &'static str, bool, bool);
 
-/// What the rules need to know about the rest of agentdeck.
+/// What the rules need to know about the rest of OpenDeck.
 pub struct Rules {
     pub clock_styles: &'static [&'static str],
     /// Every action, in display order.

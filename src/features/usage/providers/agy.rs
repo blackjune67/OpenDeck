@@ -115,7 +115,7 @@ fn source(target: &str) -> Sample {
     };
     let remote = (!target.is_empty()).then_some(target);
     if remote.is_some() {
-        let cached = json(on_host(remote, "cat ~/.cache/agentdeck/agy_usage.json", 20));
+        let cached = json(on_host(remote, "cat ~/.cache/opendeck/agy_usage.json", 20));
         if let (Some(checked), Some(code)) = (number(&cached["checked"]), number(&cached["code"])) {
             if (0.0..=900.).contains(&(now() as f64 - checked)) {
                 return sample(

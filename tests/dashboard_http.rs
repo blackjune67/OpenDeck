@@ -47,7 +47,7 @@ impl Deck {
             .to_string(),
         )
         .unwrap();
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentdeck"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_opendeck"));
         if !commands.is_empty() {
             for (name, script) in commands {
                 let path = dir.path().join(name);
@@ -440,7 +440,7 @@ fn settings_validate_persist_and_update_the_running_binary() {
     deck.ready();
     assert_eq!(
         get(port, "/api/status"),
-        json!({"ok":true,"app":"agentdeck"})
+        json!({"ok":true,"app":"opendeck"})
     );
     let settings = get(port, "/api/settings");
     assert_eq!(
@@ -1046,7 +1046,7 @@ fn profile_folders_survive_restart_and_reject_invalid_edits_atomically() {
     api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
     deck.child.kill().unwrap();
     deck.child.wait().unwrap();
-    deck.child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+    deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
         .arg("--config")
         .arg(&deck.config)
         .stdout(Stdio::piped())
@@ -1152,7 +1152,7 @@ fn folder_trash_is_atomic_persistent_and_explicitly_emptied() {
     save(json!({"profile_id":"A","home_pages":empty}));
     deck.child.kill().unwrap();
     deck.child.wait().unwrap();
-    deck.child = Command::new(env!("CARGO_BIN_EXE_agentdeck"))
+    deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
         .arg("--config")
         .arg(&deck.config)
         .stdout(Stdio::piped())
