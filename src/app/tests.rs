@@ -475,7 +475,7 @@ fn quick_setup_folder_keys_render_and_dispatch() {
     pages[0][0] = json!({"name":"미디어","pages":[[
         "media_previous","media_play_pause","media_next",
         {"type":"app","path":"/Applications/Chosen.app","name":"Chosen"},
-        "summary","agents","machines","stocks","","up"
+        "summary","agents","machines","stocks","media_mute","up"
     ]]});
     let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
         {"id":"A","home_pages":pages}
@@ -486,8 +486,10 @@ fn quick_setup_folder_keys_render_and_dispatch() {
         (0, "이전 곡", 18),
         (1, "재생/일시정지", 16),
         (2, "다음 곡", 17),
+        (8, "소리 끄기", 7),
     ] {
         assert_eq!(tiles[&i].title, label);
+        assert!(tiles[&i].header.is_empty(), "no MEDIA caption above {label}");
         assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
             [Intent::System(controls::Job::Media(k))] if *k == code));
     }

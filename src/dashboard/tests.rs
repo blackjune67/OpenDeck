@@ -65,7 +65,10 @@ fn http_assignments_drive_input_and_current_icons() {
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 25);
     let actions = state["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), 18);
+    assert_eq!(actions.len(), 19);
+    assert!(actions
+        .iter()
+        .any(|a| a["id"] == "media_mute" && a["directional"] == false));
     for id in ["page_prev", "page_next", "up", "home", "profile_next"] {
         assert!(actions
             .iter()
