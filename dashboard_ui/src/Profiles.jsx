@@ -290,6 +290,50 @@ function ConfirmDialog({ title, children, buttons, danger }) {
   );
 }
 
+// 삭제한 프로필: 프로필 동작 옆의 버튼에서 펼쳐 보는 작은 패널 (휴지통이 비면 버튼도 숨긴다)
+function DeletedProfiles({ items, max, onRestore, onPurge }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="deleted-profiles" ref={ref}>
+      <button type="button" className={`btn btn-quiet${open ? " is-open" : ""}`} aria-expanded={open} aria-controls="deleted-profiles-panel"
+              onClick={() => setOpen(!open)}>
+        <Icon name="rotateCcw" />{t("profiles.trash")}<span className="count">{items.length}</span>
+      </button>
+      {open && (
+        <div id="deleted-profiles-panel" className="card deleted-panel" role="region" aria-label={t("profiles.trash")}>
+          <div className="deleted-head">
+            <strong>{t("profiles.trash")}</strong>
+            <span className="muted">{t("profiles.trashCount", { n: items.length, max })}</span>
+          </div>
+          <p className="deleted-note">{t("profiles.trashNote", { max })}</p>
+          <ul className="deleted-list">
+            {items.map((p) => (
+              <li key={p.id} className="trash-row">
+                <span className="deleted-name">{p.name}</span>
+                <span className="actions">
+                  <button type="button" className="btn btn-sm" onClick={() => onRestore(p)}><Icon name="rotateCcw" />{t("profiles.restore")}</button>
+                  <button type="button" className="btn btn-sm btn-quiet btn-danger" aria-label={`${t("profiles.deletePermanently")} · ${p.name}`}
+                          title={t("profiles.deletePermanently")} onClick={() => onPurge(p)}><Icon name="trash" /></button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Profiles() {
   const qc = useQueryClient();
   const t = useT();
@@ -316,6 +360,9 @@ export default function Profiles() {
   const [dialog, setDialog] = React.useState(null);
   const [selected, setSelected] = React.useState("btn:0"); // 화면에서 고른 입력 (표시용)
   const [brokenIcons, setBrokenIcons] = React.useState({}); // 못 받은 그림 주소 → 글자 칸으로
+  // 홈 화면 배치와 키·버튼·노브 지정은 서로 다른 일이라 한 번에 하나만 보여 준다 (초안은 함께 유지)
+  const [tab, setTab] = React.useState(() => sessionStorage.getItem("opendeck.profileTab") || "home");
+  const pickTab = (id) => { setTab(id); sessionStorage.setItem("opendeck.profileTab", id); };
 
   const serverProfile = deck && deck.profiles.items.find((p) => p.id === editId);
   // 처음 열 때 한 번만 활성 프로필을 편집 대상으로 고른다 (이후 장치가 전환해도 따라가지 않는다)
@@ -584,11 +631,38 @@ export default function Profiles() {
             <Icon name="zap" />{t("profiles.makeActive")}
           </button>
           <button type="button" className="btn btn-quiet btn-danger" disabled={deck.profiles.items.length <= 1} onClick={() => remove(editId)}><Icon name="trash" />{t("profiles.delete")}</button>
+          {deck.profiles.trash.length > 0 && (
+            <DeletedProfiles items={deck.profiles.trash} max={deck.profiles.max_trash}
+              onRestore={(p) => {
+                if (atLimit) return setNotice(t("profiles.restoreLimit"));
+                return act("POST", `api/profiles/${p.id}/restore`, undefined, t("profiles.restored"));
+              }}
+              onPurge={(p) => act("DELETE", `api/trash/${p.id}`, undefined, t("profiles.purged"))} />
+          )}
         </div>
       </div>
 
+      <div className="view-tabs" role="tablist" aria-label={t("profiles.inputsFor", { name: serverProfile.name })}>
+        {[["home", "home", "profiles.tabHome"], ["inputs", "keyboard", "profiles.tabInputs"]].map(([id, icon, label]) => (
+          <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id}
+                  tabIndex={tab === id ? 0 : -1} className={`view-tab${tab === id ? " is-selected" : ""}`}
+                  onClick={() => pickTab(id)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                    const next = id === "home" ? "inputs" : "home";
+                    pickTab(next);
+                    document.getElementById(`tab-${next}`)?.focus();
+                  }}>
+            <Icon name={icon} />{t(label)}
+          </button>
+        ))}
+      </div>
+      <p className="view-desc">{t(tab === "home" ? "profiles.tabHomeDesc" : "profiles.tabInputsDesc")}</p>
+
+      <div role="tabpanel" id="panel-home" aria-labelledby="tab-home" hidden={tab !== "home"}>
       <FolderEditor key={editId} pages={pages} assignments={view.assignments}
                     assignmentLabel={i => actionName(view.assignments[`btn:${i}`], deck, t)}
+                    onEditKey={i => { setSelected(`btn:${i}`); pickTab("inputs"); }}
                     saved={serverProfile.folder_trash || []} trash={view.trash ?? serverProfile.folder_trash ?? []}
                     emptied={view.emptied || []} onTrash={change => setDraft({ ...view, ...change })}
                     quickPages={view.quickPages}
@@ -596,7 +670,8 @@ export default function Profiles() {
                       ...view, pages,
                       quickPages: created ? [...(view.quickPages || []), created] : view.quickPages,
                     })} />
-      <div className="editor">
+      </div>
+      <div role="tabpanel" id="panel-inputs" aria-labelledby="tab-inputs" hidden={tab !== "inputs"} className="editor">
         <section className="deck-wrap" aria-label={t("profiles.inputsFor", { name: serverProfile.name })}>
           <div className="section-label">
             <span>{t(onHome ? "profiles.homeKeys" : "profiles.displayKeys", { name: serverProfile.name })}</span>
@@ -652,26 +727,6 @@ export default function Profiles() {
         </span>
       </div>
 
-      <section className="trash" aria-labelledby="trash-title">
-        <h2 id="trash-title" className="card-title"><Icon name="trash" />{t("profiles.trash")} <span className="count">{t("profiles.trashCount", { n: deck.profiles.trash.length, max: deck.profiles.max_trash })}</span></h2>
-        {deck.profiles.trash.length === 0 && <p className="muted trash-empty">{t("profiles.empty")}</p>}
-        {deck.profiles.trash.length > 0 && (
-          <div className="card trash-list">
-            {deck.profiles.trash.map((p) => (
-              <div key={p.id} className="trash-row">
-                <span>{p.name}</span>
-                <span className="actions">
-                  <button type="button" className="btn btn-sm" onClick={() => {
-                    if (atLimit) return setNotice(t("profiles.restoreLimit"));
-                    act("POST", `api/profiles/${p.id}/restore`, undefined, t("profiles.restored"));
-                  }}><Icon name="rotateCcw" />{t("profiles.restore")}</button>
-                  <button type="button" className="btn btn-sm btn-quiet btn-danger" onClick={() => act("DELETE", `api/trash/${p.id}`, undefined, t("profiles.purged"))}><Icon name="trash" />{t("profiles.deletePermanently")}</button>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
       {dialog && <ConfirmDialog title={dialog.title} buttons={dialog.buttons} danger={dialog.danger}><p>{dialog.body}</p></ConfirmDialog>}
     </>
   );

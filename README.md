@@ -73,7 +73,9 @@ deck as disconnected and the current screen is empty until a device connects.
 Open **Profiles & inputs** (프로필 및 입력). On the first run with an older
 configuration, only the active profile inherits the shared home. Other
 profiles keep their key assignments. New profiles start with a blank home.
-Duplicate a profile to copy its layout and controls independently.
+Duplicate a profile to copy its layout and controls independently. The
+**Home screen** tab arranges shortcuts, apps and folders; the **Keys, buttons
+& knobs** tab sets fixed actions that override a home shortcut.
 
 - Choose **Quick setup** to add 개발, 미디어, 모니터링 or 주식. Review the
   proposed home page and slot before saving. For 미디어, pick an installed

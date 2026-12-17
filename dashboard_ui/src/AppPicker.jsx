@@ -1,6 +1,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useT } from "./i18n.jsx";
+import { Icon } from "./ui.jsx";
 
 async function request(endpoint, body) {
   const response = await fetch("api/apps" + endpoint, body && {
@@ -20,6 +21,8 @@ export function useMissingApps(keys) {
   }).data || [];
 }
 
+const appName = path => path.split("/").pop().replace(/\.app$/, "");
+
 export async function fallbackIcon(file) {
   const bitmap = await createImageBitmap(file);
   const canvas = document.createElement("canvas");
@@ -31,7 +34,7 @@ export async function fallbackIcon(file) {
   return canvas.toDataURL("image/png").split(",")[1];
 }
 
-export default function AppPicker({ app, onPick, pages }) {
+export default function AppPicker({ app, onPick, pages, label }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -59,21 +62,78 @@ export default function AppPicker({ app, onPick, pages }) {
       setBusy(false);
     }
   }
-  return <>
-    <button type="button" className="btn" disabled={busy} onClick={() => setOpen(!open)}>
-      {busy ? "…" : t(app ? "apps.repick" : "apps.pick")}
-    </button>
-    {open && <select style={{ maxWidth: "100%" }} aria-label={t("apps.pick")} disabled={busy || catalog.isFetching} value=""
-      onChange={e => { const path = e.target.value; choose(() => request("/pick", { path })); }}>
-      <option value="" disabled>{catalog.isFetching ? "…" : t("apps.pick")}</option>
-      {catalog.data?.map(path => <option key={path} value={path}>{path.split("/").pop()} · {path}</option>)}
-    </select>}
-    {app?.fallback && <label>{t("apps.fallback")}
-      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => {
+  const [query, setQuery] = React.useState("");
+  const [active, setActive] = React.useState(0);
+  const anchor = React.useRef(null);
+  const listId = React.useId();
+  const close = (refocus = false) => {
+    setOpen(false);
+    setQuery("");
+    setActive(0);
+    if (refocus) anchor.current?.querySelector("button")?.focus();
+  };
+  // Click outside closes the list.
+  React.useEffect(() => {
+    if (!open) return;
+    const away = e => { if (!anchor.current?.contains(e.target)) close(); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const words = query.trim().toLowerCase();
+  const apps = (catalog.data || []).filter(path => !words || appName(path).toLowerCase().includes(words));
+  // The button is disabled while loading, so return focus to it once the pick settles.
+  const pick = path => {
+    close();
+    choose(() => request("/pick", { path }))
+      .then(() => setTimeout(() => anchor.current?.querySelector("button")?.focus()));
+  };
+  // Keep the highlighted row visible while moving with the arrow keys.
+  React.useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId]);
+  const onKeyDown = e => {
+    if (e.key === "Escape") { e.preventDefault(); close(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setActive(i => Math.min(i + 1, apps.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (apps[active]) pick(apps[active]); }
+  };
+  return <span className="app-picker">
+    <span className="app-picker-anchor" ref={anchor}>
+      <button type="button" className={"btn btn-sm" + (open ? " is-open" : "")} disabled={busy}
+              aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+        <Icon name="layers" />{busy ? "…" : label || t(app ? "apps.repick" : "apps.pick")}
+      </button>
+      {open && <span className="app-menu">
+        <span className="app-menu-search">
+          <Icon name="search" />
+          <input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls={listId}
+                 aria-activedescendant={apps.length ? `${listId}-${active}` : undefined}
+                 aria-label={t("apps.search")} placeholder={t("apps.search")} value={query}
+                 onChange={e => { setQuery(e.target.value); setActive(0); }} onKeyDown={onKeyDown} />
+        </span>
+        <ul id={listId} role="listbox" aria-label={t("apps.pick")} className="app-menu-list">
+          {catalog.isFetching && !catalog.data && <li className="app-menu-empty">{t("loading")}…</li>}
+          {catalog.data && !apps.length && <li className="app-menu-empty">{t("apps.none")}</li>}
+          {apps.map((path, i) => {
+            const name = appName(path);
+            const twin = apps.filter(other => appName(other) === name).length > 1;
+            return <li key={path} id={`${listId}-${i}`} role="option" aria-selected={i === active} title={path}
+                       className={"app-menu-item" + (i === active ? " is-active" : "")}
+                       onMouseEnter={() => setActive(i)} onMouseDown={e => e.preventDefault()} onClick={() => pick(path)}>
+              <span className="app-menu-name">{name}</span>
+              {twin && <span className="app-menu-path">{path}</span>}
+            </li>;
+          })}
+        </ul>
+      </span>}
+    </span>
+    {app?.fallback && <label className="btn btn-sm file-btn">
+      <Icon name="image" />{t("apps.fallback")}
+      <input type="file" className="visually-hidden" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => {
         const file = e.target.files[0];
         if (file) choose(async () => ({ ...app, icon: await fallbackIcon(file) }));
       }} />
     </label>}
-    {(error || catalog.isError) && <span role="alert">{error || t("apps.failed")}</span>}
-  </>;
+    {(error || catalog.isError) && <span role="alert" className="error-text">{error || t("apps.failed")}</span>}
+  </span>;
 }

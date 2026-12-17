@@ -1,6 +1,7 @@
 import React from "react";
 import { isFolder, reservedSlot } from "./folderTransfer.js";
 import { useT } from "./i18n.jsx";
+import { Icon } from "./ui.jsx";
 
 export default function TransferControls({ pages, assignments, path, page, slot, transfer }) {
   const t = useT();
@@ -22,9 +23,9 @@ export default function TransferControls({ pages, assignments, path, page, slot,
   const selected = groups.flatMap(group => group.options).find(option => JSON.stringify(option) === choice)
     ?? (groups.find(group => group.isParent) ?? groups[0]).options[0];
 
-  return <div className="profile-actions transfer-controls">
-    <label className="transfer-destination">{t("home.destination")}{" "}
-      <select aria-label={t("home.destination")} value={JSON.stringify(selected)} onChange={e => setChoice(e.target.value)}>
+  return <div className="transfer-controls">
+    <label className="transfer-destination"><span className="visually-hidden">{t("home.destination")}</span>
+      <span className="picker"><select aria-label={t("home.destination")} value={JSON.stringify(selected)} onChange={e => setChoice(e.target.value)}>
         {groups.map(({ label, options }) => <optgroup key={JSON.stringify(options[0])} label={label}>
           {options.map(option => {
             const value = JSON.stringify(option);
@@ -33,9 +34,11 @@ export default function TransferControls({ pages, assignments, path, page, slot,
             </option>;
           })}
         </optgroup>)}
-      </select>
+      </select></span>
     </label>
-    <button type="button" className="btn transfer-move" onClick={() => transfer(selected)}>{t("home.move")}</button>
-    <button type="button" className="btn transfer-copy" onClick={() => transfer(selected, true)}>{t("home.copy")}</button>
+    <div className="field-row">
+      <button type="button" className="btn btn-sm transfer-move" onClick={() => transfer(selected)}><Icon name="arrowRight" />{t("home.move")}</button>
+      <button type="button" className="btn btn-sm transfer-copy" onClick={() => transfer(selected, true)}><Icon name="copy" />{t("home.copy")}</button>
+    </div>
   </div>;
 }

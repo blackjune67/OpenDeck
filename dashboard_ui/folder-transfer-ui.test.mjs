@@ -30,7 +30,7 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   assert.ok(destinations().includes("Other"));
   assert.ok(destinations().every(label => !/Work|Child/.test(label)));
   assert.ok(buttons().every(button => !/into Other/.test(button.children.join(""))));
-  act(() => buttons().find(b => b.children.join("") === "📁 Work →").props.onClick());
+  act(() => control("folder-open").props.onClick());
   assert.ok(destinations().includes("Work / Child"));
   const selector = ui.root.findByProps({ className: "transfer-destination" }).findByType("select");
   const other = selector.findAllByType("option").find(o => o.children.join("").includes("Other") &&
