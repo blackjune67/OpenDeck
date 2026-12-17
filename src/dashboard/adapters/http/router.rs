@@ -125,6 +125,10 @@ pub enum Endpoint<'a> {
     /// A key icon of the current screen; `None` when the path does not name one.
     ScreenIcon(Option<u8>),
     Profile(Command<'a>),
+    /// GET /api/deck/migration: the preview of moving keys 1–10 into the layout.
+    MigrationPlan,
+    /// POST /api/deck/migration: apply it with the user's choices.
+    Migrate,
     NotFound,
 }
 
@@ -135,6 +139,8 @@ pub fn endpoint(req: &ApiRequest) -> Endpoint<'_> {
         (Post | Put, "/api/settings") => Endpoint::SaveSettings,
         (Get, "/api/deck") => Endpoint::Deck,
         (Get, "/api/deck/screen") => Endpoint::Screen,
+        (Get, "/api/deck/migration") => Endpoint::MigrationPlan,
+        (Post, "/api/deck/migration") => Endpoint::Migrate,
         (Get, path) if path.starts_with("/api/deck/screen/icon/") => Endpoint::ScreenIcon(
             path.strip_prefix("/api/deck/screen/icon/")
                 .unwrap()

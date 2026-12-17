@@ -22,11 +22,15 @@ import ConflictDialog from "./ConflictDialog.jsx";
 import { slotName } from "../../shared/deck/slotLabels.js";
 import { useProfileDraft } from "./useProfileDraft.js";
 import DeviceEditor from "./DeviceEditor.jsx";
+import LayoutMigration from "./LayoutMigration.jsx";
+import { LAYOUT_FORMAT, layoutFormat } from "../../domain/deviceEditor.js";
 
 import { newId } from "../../shared/id/newId.js";
 
 const api = sendJson;
 const CONFLICTS = ["profile_changed", "profile_trashed", "profile_deleted", "profile_replaced"];
+// The layout format changed since this page loaded (the migration ran elsewhere): reload, do not merge.
+const RELOAD = ["format_changed", "refresh_required"];
 // The editor at the nearest place that exists in `pages`.
 const nearest = (editor, pages) => ({ ...editor, ...nearestPlace(pages, editor.path, editor.page), selected: null });
 
@@ -132,6 +136,11 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
       return true;
     };
     if (r.ok) return done(r.body);
+    if (r.status === 409 && RELOAD.includes(r.body.error)) {
+      setErrors({ _: t("conflict.format_changed") });
+      toast(t("conflict.format_changed"), "error");
+      return false;
+    }
     if (r.status === 409 && CONFLICTS.includes(r.body.error)) {
       const latest = await api("GET", "api/deck").catch(() => null);
       if (latest?.ok) refresh(latest.body);
@@ -247,6 +256,16 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
     };
     const assigned = (plan.assigned || []).filter((k) => deck.model.extra_inputs || !/(^|\/)(knob|phys):/.test(k));
     if (assigned.length) lines.push(t("dialog.assigned", { slots: assigned.map(slotLabel).join(", ") }));
+    // Layout slots (format 2) that switch to this profile: "A/1·5", "A/Folder 2·3".
+    const inLayout = (plan.in_layout || []).map((k) => {
+      const [pid, at] = k.split(/\/(.*)/s);
+      const m = /^(?:(.*?)(\(trash\))? )?(\d+)·(\d+)$/.exec(at || "");
+      const where = !m ? at
+        : m[1] ? t("change.inFolder", { name: m[2] ? t("dialog.trashedFolder", { name: m[1] }) : m[1], page: m[3], n: m[4] })
+        : t("change.home", { page: m[3], n: m[4] });
+      return t("dialog.slotInProfile", { profile: deck.profiles.items.find((p) => p.id === pid)?.name ?? pid, slot: where });
+    });
+    if (inLayout.length) lines.push(t("dialog.inLayout", { slots: inLayout.join(", ") }));
     if (plan.trash_full) lines.push(t("dialog.trashFull", { name: plan.oldest }));
     const doDelete = async () => {
       setDialog(null);
@@ -262,6 +281,8 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
     });
   };
   const atLimit = deck.profiles.items.length >= deck.profiles.max_active;
+  // A config from a newer OpenDeck: shown, never written (the server refuses too).
+  const future = layoutFormat(deck) > LAYOUT_FORMAT;
 
   return (
     <>
@@ -296,6 +317,13 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
         </div>
       )}
       {stale && !missing && <p className="notice draft-stale" role="status"><Icon name="alert" />{t("conflict.stale")}</p>}
+      {future
+        ? <p className="notice" role="alert"><Icon name="alert" />{t("migration.future")}</p>
+        : <LayoutMigration deck={deck} dirty={dirty} onDone={(state) => {
+            refresh(state);
+            goTo(editor);
+            toast(t("migration.done", { path: state.backup ?? "" }));
+          }} />}
 
       <ProfileToolbar deck={deck} editId={editId} activeId={activeId} atLimit={atLimit}
                       renaming={renaming} nameDraft={nameDraft} onNameDraft={setNameDraft}
@@ -329,7 +357,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
         </span>
         <span className="action-buttons">
           <button type="button" className="btn" disabled={!dirty || saving} onClick={discard}>{t("profiles.discard")}</button>
-          <button type="button" className="btn btn-primary" disabled={!dirty || saving || !!blocked} onClick={() => confirmSave()}><Icon name="check" />{t("profiles.saveApply")}</button>
+          <button type="button" className="btn btn-primary" disabled={!dirty || saving || !!blocked || future} onClick={() => confirmSave()}><Icon name="check" />{t("profiles.saveApply")}</button>
         </span>
       </div>
 

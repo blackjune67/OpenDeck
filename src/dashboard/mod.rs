@@ -17,6 +17,11 @@ pub use adapters::http::router::ApiRequest;
 use adapters::http::router::{endpoint, Endpoint};
 pub(crate) use domain::navigation::{reachable_exits, shared_navigation};
 
+/// The layout format of a config (1 before the migration of keys 1–10 into the layout).
+pub(crate) fn layout_format(cfg: &serde_json::Value) -> u64 {
+    domain::migration::format(cfg)
+}
+
 /// The dashboard web server, under the path the runtime has always used.
 pub mod web {
     #[cfg(test)]
@@ -67,6 +72,7 @@ static RULES: domain::Rules = domain::Rules {
     valid_icon,
     active_profile: crate::controls::profile,
     profile_exists: crate::controls::profile_exists,
+    valid_page: |id| crate::app::Page::try_from(id).is_ok(),
 };
 
 #[derive(Default)]
@@ -274,6 +280,29 @@ impl Dashboard {
                 (reply, false)
             }
             Endpoint::NotFound => (Reply::not_found(), false),
+            Endpoint::MigrationPlan => {
+                let extra = crate::controls::model(product, &app.cfg);
+                (
+                    Reply::json(200, domain::migration::plan(&app.cfg, extra, &RULES)),
+                    false,
+                )
+            }
+            Endpoint::Migrate => {
+                let extra = crate::controls::model(product, &app.cfg);
+                match service::migrate(&mut self.file, &app.cfg, &req.body, extra, &RULES) {
+                    Err(failure) => (failure_reply(failure, false), false),
+                    Ok((cfg, backup)) => {
+                        self.revision += 1;
+                        let previous = std::mem::replace(&mut app.cfg, cfg);
+                        app.reconcile_view(&previous);
+                        self.live.assignments_changed();
+                        self.sync_view(app, connected);
+                        let mut state = self.state(app, product, connected);
+                        state["backup"] = json!(backup);
+                        (Reply::json(200, state), false)
+                    }
+                }
+            }
             Endpoint::Profile(command) => {
                 // A single profile read answers a missing id with a bare code, unlike the commands.
                 let bare_not_found = matches!(command, domain::profile::Command::Get(_));
@@ -329,15 +358,34 @@ impl Dashboard {
         let Some(token) = req.body["base_token"].as_str() else {
             return Ok(());
         };
+        // `{digest}.{session}.{generation}.f{format}`; pages from before the format part
+        // read a format-1 config.
         let parts: Vec<&str> = token.split('.').collect();
-        let [digest, session, generation] = parts.as_slice() else {
-            return Ok(());
+        let (digest, session, generation, format) = match parts.as_slice() {
+            [d, s, g] => (*d, *s, *g, 1),
+            [d, s, g, f] => (
+                *d,
+                *s,
+                *g,
+                f.strip_prefix('f')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0),
+            ),
+            _ => return Ok(()),
         };
+        // A draft started before the layout migration cannot be re-applied on the new
+        // format: it must be reloaded, not merged.
+        if format != domain::migration::format(&app.cfg) {
+            return Err(Reply::json(
+                409,
+                json!({"error": "format_changed", "message": "the layout format changed since this page loaded; reload it"}),
+            ));
+        }
         let id = req.body["profile_id"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| app.cfg["profiles"]["active"].as_str().unwrap_or_default());
-        if *session == self.session && *generation != self.generation(id).to_string() {
+        if session == self.session && generation != self.generation(id).to_string() {
             return Err(Reply::json(
                 409,
                 json!({"error": "profile_replaced", "message": format!("profile {id} was deleted and created again")}),
@@ -358,7 +406,12 @@ impl Dashboard {
         if let Some(tokens) = state["profiles"]["base_tokens"].as_object_mut() {
             for (id, token) in tokens.iter_mut() {
                 let digest = token.as_str().unwrap_or_default();
-                *token = json!(format!("{digest}.{}.{}", self.session, self.generation(id)));
+                *token = json!(format!(
+                    "{digest}.{}.{}.f{}",
+                    self.session,
+                    self.generation(id),
+                    domain::migration::format(&app.cfg)
+                ));
             }
         }
         state

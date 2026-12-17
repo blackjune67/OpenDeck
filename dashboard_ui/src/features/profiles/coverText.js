@@ -1,6 +1,7 @@
 // Sentences for what a save takes away, shared by the keys tab's inspector and the save
 // confirmation. Wording matches the home tab's "hidden under this key" note.
 import { isFolder } from "../../domain/folderTransfer.js";
+import { isLayoutAction } from "../../domain/deviceEditor.js";
 import { actionName, slotName } from "../../shared/deck/slotLabels.js";
 
 export function coverText({ i, item }, t) {
@@ -10,8 +11,13 @@ export function coverText({ i, item }, t) {
   return t("cover.item", { n, name: t("home." + item) });
 }
 
-const homeName = (item, t) =>
-  !item ? t("home.empty") : isFolder(item) ? t("change.folder", { name: item.name }) : item.type === "app" ? item.name : t("home." + item);
+// A layout slot: empty, a folder, an app, a home item or (format 2) a device action.
+const homeName = (item, deck, t) =>
+  !item ? t("home.empty")
+    : isFolder(item) ? t("change.folder", { name: item.name })
+    : item.type === "app" ? item.name
+    : isLayoutAction(item) ? actionName(item, deck, t) ?? item
+    : t("home." + item);
 
 // Keys: "" is the page default and "none" turns the key off. Buttons and knobs: both mean not assigned.
 const assignName = (slot, v, deck, t) =>
@@ -29,7 +35,7 @@ export function changeText(c, deck, t) {
   switch (c.kind) {
     case "assign":
       return t("change.line", { where: slotName(c.slot, t), from: assignName(c.slot, c.from, deck, t), to: assignName(c.slot, c.to, deck, t) });
-    case "home": return t("change.line", { where: place(c.where, t), from: homeName(c.from, t), to: homeName(c.to, t) });
+    case "home": return t("change.line", { where: place(c.where, t), from: homeName(c.from, deck, t), to: homeName(c.to, deck, t) });
     case "cover": return coverText(c, t);
     case "trash": return t("change.trash", c);
     case "purge": return t("change.purge", c);

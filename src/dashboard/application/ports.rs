@@ -9,6 +9,12 @@ pub trait ConfigStore {
     fn save(&mut self, cfg: &Value) -> Result<(), String>;
 }
 
+/// A copy of the config file's bytes, as they are on disk, kept before a migration writes.
+pub trait ConfigBackup {
+    /// Keep a new backup; never overwrite an earlier one. Returns where it was kept.
+    fn backup(&mut self) -> Result<String, String>;
+}
+
 /// The apps installed on this machine. Separate from the format check of an app key
 /// (`Rules::valid_app`): an app that is not installed can still be a valid saved key.
 pub trait AppCatalog {

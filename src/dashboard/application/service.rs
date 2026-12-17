@@ -1,8 +1,9 @@
 //! Settings and profile use cases. Each runs on a copy of the current config and returns the
 //! new config only after it was saved, so a failure leaves the caller's config untouched.
 
-use super::ports::{AppCatalog, ConfigStore};
+use super::ports::{AppCatalog, ConfigBackup, ConfigStore};
 use crate::dashboard::domain::error::DomainError;
+use crate::dashboard::domain::migration;
 use crate::dashboard::domain::profile::{execute, Command, Outcome};
 use crate::dashboard::domain::{settings, Rules};
 use serde_json::{Map, Value};
@@ -74,6 +75,29 @@ pub fn run_profile_command(
     }
 }
 
+/// POST /api/deck/migration: build the migrated config on a copy and check it, back up the
+/// file as it is, then write. A refused plan writes nothing and makes no backup; a failed
+/// backup stops before the write; a failed write leaves the file and the caller unchanged.
+/// Returns the saved config and where the backup was kept.
+pub fn migrate(
+    store: &mut (impl ConfigStore + ConfigBackup),
+    current: &Value,
+    body: &Value,
+    extra: bool,
+    rules: &Rules,
+) -> Result<(Value, String), Failure> {
+    let empty = Map::new();
+    let resolutions = body["resolutions"].as_object().unwrap_or(&empty);
+    let basis = body["basis"].as_str().unwrap_or_default();
+    let next =
+        migration::apply(current, basis, resolutions, extra, rules).map_err(Failure::Rule)?;
+    let backup = store
+        .backup()
+        .map_err(|err| Failure::Store(format!("backup failed, nothing was changed: {err}")))?;
+    store.save(&next).map_err(Failure::Store)?;
+    Ok((next, backup))
+}
+
 /// The paths among `paths` whose app is not installed. Entries that are not text are skipped.
 pub fn missing_apps<'a>(catalog: &impl AppCatalog, paths: &'a [Value]) -> Vec<&'a str> {
     paths
@@ -105,6 +129,79 @@ mod tests {
         }
     }
 
+    // Backs up unless told to fail; records each backup.
+    #[derive(Default)]
+    struct Kept {
+        store: Memory,
+        backups: usize,
+        fail_backup: bool,
+    }
+
+    impl ConfigStore for Kept {
+        fn save(&mut self, cfg: &Value) -> Result<(), String> {
+            self.store.save(cfg)
+        }
+    }
+
+    impl ConfigBackup for Kept {
+        fn backup(&mut self) -> Result<String, String> {
+            if self.fail_backup {
+                return Err("read-only folder".into());
+            }
+            self.backups += 1;
+            Ok(format!("backup-{}", self.backups))
+        }
+    }
+
+    #[test]
+    fn migration_backs_up_before_writing_and_writes_nothing_when_refused_or_backup_fails() {
+        static VOLUME: crate::dashboard::domain::ActionSpec =
+            ("volume_up", "Volume up", true, false);
+        let rules = Rules {
+            action_spec: |a| (a == "volume_up").then_some(&VOLUME),
+            ..RULES
+        };
+        let row = vec![json!(""); 10];
+        let current = json!({"profiles":{"active":"A","items":[
+            {"id":"A","name":"A","home_pages":[row],"assignments":{"btn:1":"volume_up","btn:10":"volume_up"}}
+        ],"trash":[]}});
+        let basis = migration::basis(&current, false);
+        let body = json!({"basis": basis, "resolutions": {}});
+
+        let mut store = Kept {
+            fail_backup: true,
+            ..Kept::default()
+        };
+        let err = migrate(&mut store, &current, &body, false, &rules).unwrap_err();
+        assert!(matches!(err, Failure::Store(ref m) if m.contains("nothing was changed")));
+        assert!(store.store.saved.is_empty(), "no write without a backup");
+
+        let mut store = Kept::default();
+        let stale = json!({"basis": "old", "resolutions": {}});
+        assert!(migrate(&mut store, &current, &stale, false, &rules).is_err());
+        assert_eq!(
+            (store.backups, store.store.saved.len()),
+            (0, 0),
+            "a refused plan makes no backup"
+        );
+
+        let (cfg, backup) = migrate(&mut store, &current, &body, false, &rules).unwrap();
+        assert_eq!(backup, "backup-1");
+        assert_eq!(store.store.saved, vec![cfg.clone()]);
+        assert_eq!(cfg["layout_format"], 2);
+        assert_eq!(cfg["profiles"]["items"][0]["home_pages"][0][1], "volume_up");
+        assert_eq!(
+            cfg["profiles"]["items"][0]["assignments"],
+            json!({"btn:10":"volume_up"})
+        );
+
+        // A failed write after the backup leaves the caller's config as it was.
+        let mut store = Kept::default();
+        store.store.fail = true;
+        assert!(migrate(&mut store, &current, &body, false, &rules).is_err());
+        assert!(current.get("layout_format").is_none());
+    }
+
     // The profile commands used here consult none of the injected facts.
     fn active(cfg: &Value) -> &Value {
         cfg
@@ -121,6 +218,7 @@ mod tests {
         valid_icon: |_| false,
         active_profile: active,
         profile_exists: |_, _| false,
+        valid_page: |_| true,
     };
 
     fn profiles() -> Value {

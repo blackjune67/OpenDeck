@@ -2,6 +2,19 @@
 // Keys 1–10 belong to the page on screen (home or a folder), 11–14 to the whole profile's home
 // and folders, buttons and knobs (D200X only) to the profile. Feature screens lock all 14 keys.
 import { WIDE_KEY, isSet } from "./deckSlots.js";
+import { presets } from "./quickSetup.js";
+
+// The layout format this dashboard edits. Format 1 keeps device actions for keys 1–10 as
+// profile keys over the first home page; format 2 keeps them in the layout of any page.
+export const LAYOUT_FORMAT = 2;
+export const layoutFormat = (deck) => deck?.layout_format ?? 1;
+
+// Home ids the folder editor's function list names itself; any other string in a layout slot
+// is a device action (format 2).
+export const HOME_ITEM_IDS = new Set([
+  "summary", "limits", "machines", "stocks", "agents", ...presets["미디어"], "page_prev", "page_next", "up", "home",
+]);
+export const isLayoutAction = (item) => typeof item === "string" && item !== "" && !HOME_ITEM_IDS.has(item);
 
 const index = (slot) => Number(slot.split(":")[1]);
 
@@ -42,7 +55,10 @@ export function swapShared(base, a, b) {
   return { ...base, assignments };
 }
 
-// Until the stage-4 migration, a device action on keys 1–10 is the old fixed-key format: it
+// In format 2 any slot of any page may hold an action, unless it holds a folder or an app.
+export const offersLayoutActions = (item) => !item || isLayoutAction(item);
+
+// Until the layout migration, a device action on keys 1–10 is the old fixed-key format: it
 // exists only on the first home page and covers the slot under it. Such an action is offered
 // where it covers nothing (an empty slot) or already exists (to change or clear it).
 export const offersActions = (item, assignments, { path = [], page = 0 }, i) =>

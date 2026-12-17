@@ -655,3 +655,58 @@
 .inspector-focus {
   display: contents;
 }
+
+/* 키 1–10을 홈 배치로 옮기기: 안내 띠와 미리 보기 */
+.migration-banner {
+  flex-wrap: wrap;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+}
+
+.migration-banner .icon {
+  color: var(--accent);
+}
+
+.migration-banner > span {
+  flex: 1 1 240px;
+}
+
+.dialog:has(.migration-profile) {
+  width: min(560px, 100%);
+}
+
+.migration-profile h4 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+
+.migration-entry p {
+  margin: 0 0 4px;
+}
+
+.migration-entry.is-held {
+  color: var(--danger);
+  list-style: none;
+  margin-left: -18px;
+}
+
+.migration-choice {
+  display: grid;
+  gap: 2px;
+}
+
+.migration-choice .radio-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.migration-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-2);
+}

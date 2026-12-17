@@ -213,6 +213,30 @@ fn http_assignments_drive_input_and_current_icons() {
 }
 
 #[test]
+fn only_a_new_config_starts_in_the_new_layout_format() {
+    let mut fresh = json!({"ui_lang": "ko", "device_brightness": 50});
+    domain::profile::normalize(&mut fresh, &RULES);
+    assert_eq!(fresh["layout_format"], 2);
+    assert!(fresh["profiles"]["items"][0]["assignments"]
+        .as_object()
+        .is_none_or(|m| m.keys().all(|k| !matches!(k.as_str(), "btn:0" | "btn:9"))));
+    // Normalizing again changes nothing: no second write at the next start.
+    let again = fresh.clone();
+    domain::profile::normalize(&mut fresh, &RULES);
+    assert_eq!(fresh, again);
+    for legacy in [
+        json!({"input_actions": {"btn:0": "home"}}),
+        json!({"home_layout": ["summary"]}),
+        json!({"inputs": {}}),
+        json!({"profiles": {"active": "A", "items": [{"id": "A", "home_pages": [vec![""; 10]]}]}}),
+    ] {
+        let mut cfg = legacy.clone();
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert!(cfg.get("layout_format").is_none(), "{legacy}");
+    }
+}
+
+#[test]
 fn folder_migration_preserves_one_active_home_and_independent_inputs() {
     let mut cfg = json!({
         "home_layout":["", "stocks", "limits"],
@@ -725,6 +749,8 @@ mod navigation_tests {
         child[2][3] = json!("page_prev");
         let mut cfg = json!({});
         domain::profile::normalize(&mut cfg, &RULES);
+        // A format-1 config: key 2 may still hold a profile key there.
+        cfg.as_object_mut().unwrap().remove("layout_format");
         let mut draft = json!({"home_pages":pages,"assignments":{
             "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:13":"none","btn:1":"home"
         }});

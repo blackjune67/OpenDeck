@@ -1346,3 +1346,65 @@ fn view_ids_follow_the_location_not_the_picture() {
     assert!(v.folder_path.is_empty());
     assert_ne!(v.view_id, reconnected);
 }
+
+#[test]
+fn layout_format_2_runs_slot_actions_like_assignments_and_ignores_keys_1_to_10() {
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    // The same action as a format-2 layout slot and as a format-1 profile key.
+    for (action, check) in [
+        (
+            "volume_up",
+            (|out: &[Intent], _: &App| matches!(out, [Intent::System(controls::Job::Volume(1))]))
+                as fn(&[Intent], &App) -> bool,
+        ),
+        ("media_mute", |out, _| {
+            matches!(out, [Intent::System(controls::Job::Media(_))])
+        }),
+        (
+            "profile:B",
+            |out, _| matches!(out, [Intent::Profile(id)] if id == "B"),
+        ),
+        ("page:1", |_, app| app.nav.page != Page::Home),
+    ] {
+        let mut slot = vec![json!(""); 10];
+        slot[4] = json!(action);
+        let mut v2 = App::new(
+            json!({"layout_format":2,"ui_lang":"en","profiles":{"active":"A","items":[
+                {"id":"A","home_pages":[slot],"assignments":{"btn:4":"volume_down"}},
+                {"id":"B","home_pages":[vec![""; 10]]}
+            ]}}),
+        );
+        let mut v1 = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[vec![""; 10]],"assignments":{"btn:4":action}},
+            {"id":"B","home_pages":[vec![""; 10]]}
+        ]}}));
+        // The tile is drawn as the action, not as the ignored btn:4.
+        // Media keys keep the layout's own media tile from format 1; only the label must match.
+        let (t2, t1) = (
+            render(&v2, 1700000000).0[&4].clone(),
+            render(&v1, 1700000000).0[&4].clone(),
+        );
+        if action.starts_with("media_") {
+            assert_eq!(t2.title, t1.title, "{action}");
+        } else {
+            assert_eq!(t2, t1, "{action}");
+        }
+        assert!(v2.display_binding(4).is_none());
+        let (a, b) = (tap(&mut v2, 4), tap(&mut v1, 4));
+        assert!(check(&a, &v2), "{action} v2");
+        assert!(check(&b, &v1), "{action} v1");
+    }
+}
+
+#[test]
+fn home_items_are_not_actions() {
+    // A home-layout slot runs an action first and a home item otherwise, while the tile is
+    // drawn the other way round: the two id sets must not overlap.
+    for (id, ..) in HOME_ITEMS {
+        assert!(controls::action(id, false).is_none(), "{id}");
+    }
+}

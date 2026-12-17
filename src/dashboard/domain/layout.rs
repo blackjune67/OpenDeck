@@ -26,11 +26,21 @@ pub(super) fn empty_home() -> Value {
 
 // Folders own their pages inline. This makes cycles impossible and gives
 // clones independent trees without references to another profile.
+/// `page:N` must name a screen of the deck; other values pass.
+pub fn valid_page_action(action: &str, rules: &Rules) -> bool {
+    action
+        .strip_prefix("page:")
+        .is_none_or(|n| n.parse::<u8>().is_ok_and(rules.valid_page))
+}
+
+// `actions`: the config, when its layout format lets a slot hold an action (`volume_up`,
+// `page:3`, `profile:B`). Format 1 keeps the shortcuts it always had.
 fn validate_pages(
     pages: &Value,
     depth: usize,
     names: &mut std::collections::HashSet<String>,
     rules: &Rules,
+    actions: Option<&Value>,
 ) -> Result<(), DomainError> {
     if list(pages).is_empty() {
         return Err(DomainError::invalid(
@@ -53,6 +63,25 @@ fn validate_pages(
                     || (rules.is_home_item)(id)
                 {
                     continue;
+                }
+                if let Some(cfg) = actions {
+                    if !valid_page_action(id, rules) {
+                        return Err(DomainError::invalid(
+                            "invalid_key",
+                            format!("unknown page: {id}"),
+                        ));
+                    }
+                    if id != "none" && (rules.action_spec)(id).is_some() {
+                        if let Some(profile) = id.strip_prefix("profile:") {
+                            if !(rules.profile_exists)(cfg, profile) {
+                                return Err(DomainError::invalid(
+                                    "invalid_key",
+                                    format!("unknown profile: {profile}"),
+                                ));
+                            }
+                        }
+                        continue;
+                    }
                 }
                 return Err(DomainError::invalid("invalid_key", "Unknown shortcut"));
             }
@@ -101,10 +130,66 @@ fn validate_pages(
                     ));
                 }
             }
-            validate_pages(&key["pages"], depth + 1, names, rules)?;
+            validate_pages(&key["pages"], depth + 1, names, rules, actions)?;
         }
     }
     Ok(())
+}
+
+fn validate_trash(
+    trash: &Value,
+    rules: &Rules,
+    actions: Option<&Value>,
+) -> Result<(), DomainError> {
+    let invalid = || DomainError::invalid("invalid_trash", "Invalid folder trash");
+    let mut ids = std::collections::HashSet::new();
+    for entry in trash.as_array().ok_or_else(invalid)? {
+        let id = entry["id"].as_str().ok_or_else(invalid)?;
+        if id.is_empty()
+            || !ids.insert(id)
+            || !entry["page"].is_u64()
+            || entry["slot"].as_u64().unwrap_or(10) >= 10
+            || !(entry["parentId"].is_null() || entry["parentId"].is_string())
+            || !entry["folder"]["pages"].is_array()
+            || entry["folder"]["type"] == "app"
+        {
+            return Err(invalid());
+        }
+        let mut row = vec![json!(""); 10];
+        row[0] = entry["folder"].clone();
+        validate_pages(
+            &json!([row]),
+            usize::from(!entry["parentId"].is_null()),
+            &mut Default::default(),
+            rules,
+            actions,
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether a profile of `cfg` would pass a save as it is: its layout, its folder trash and its
+/// navigation. `actions`: check it under the new layout format, where slots may hold actions.
+/// The migration checks its result with this.
+pub fn check_saved(
+    cfg: &Value,
+    profile: &Value,
+    extra: bool,
+    actions: bool,
+    rules: &Rules,
+) -> Result<(), DomainError> {
+    let actions = actions.then_some(cfg);
+    validate_pages(
+        &profile["home_pages"],
+        0,
+        &mut Default::default(),
+        rules,
+        actions,
+    )?;
+    if let Some(trash) = profile.get("folder_trash") {
+        validate_trash(trash, rules, actions)?;
+    }
+    validate_navigation(profile, extra)
 }
 
 fn action_error(cfg: &Value, key: &str, value: &Value, rules: &Rules) -> Option<String> {
@@ -149,10 +234,18 @@ pub fn assignments(
         return Err(DomainError::Fields(errors));
     };
     let allowed = slots(extra);
+    let current = super::format::is_current(cfg);
+    let actions = current.then_some(&*cfg);
     let mut errors = Map::new();
     for (key, action) in display {
+        let top = key
+            .strip_prefix("btn:")
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| n < 10);
         let message = if global(key) || !allowed.contains(key) {
             Some("not a display button slot".into())
+        } else if current && top {
+            Some("keys 1–10 are set in the home layout".into())
         } else if action["type"] == "app" && key != "btn:13" {
             (!(rules.valid_app)(action)).then(|| "Invalid application shortcut".into())
         } else {
@@ -190,35 +283,13 @@ pub fn assignments(
         candidate["clock_style"] = style.clone();
     }
     if let Some(pages) = body.get("home_pages") {
-        validate_pages(pages, 0, &mut Default::default(), rules)?;
+        validate_pages(pages, 0, &mut Default::default(), rules, actions)?;
         candidate["home_pages"] = pages.clone();
     }
     // Commit the inline trees and their restore locations with the same draft.
     // Each deleted tree has its own namespace, independent of live folders.
     if let Some(trash) = body.get("folder_trash") {
-        let invalid = || DomainError::invalid("invalid_trash", "Invalid folder trash");
-        let mut ids = std::collections::HashSet::new();
-        for entry in trash.as_array().ok_or_else(invalid)? {
-            let id = entry["id"].as_str().ok_or_else(invalid)?;
-            if id.is_empty()
-                || !ids.insert(id)
-                || !entry["page"].is_u64()
-                || entry["slot"].as_u64().unwrap_or(10) >= 10
-                || !(entry["parentId"].is_null() || entry["parentId"].is_string())
-                || !entry["folder"]["pages"].is_array()
-                || entry["folder"]["type"] == "app"
-            {
-                return Err(invalid());
-            }
-            let mut row = vec![json!(""); 10];
-            row[0] = entry["folder"].clone();
-            validate_pages(
-                &json!([row]),
-                usize::from(!entry["parentId"].is_null()),
-                &mut Default::default(),
-                rules,
-            )?;
-        }
+        validate_trash(trash, rules, actions)?;
         candidate["folder_trash"] = trash.clone();
     }
     if body.get("assignments").is_some() {

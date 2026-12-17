@@ -47,7 +47,8 @@ pub fn reachable_exits(pages: &[Value], shared: &[&str]) -> Vec<bool> {
     let mut incoming = vec![Vec::new(); n];
     for (i, page) in pages.iter().enumerate() {
         let has = |id: &str| shared.contains(&id) || list(page).iter().any(|k| k == id);
-        if has("up") || has("home") {
+        // `page:0` (go to page 0, the home) leaves the folder like Home does.
+        if has("up") || has("home") || has("page:0") {
             safe[i] = true;
             pending.push(i);
         }

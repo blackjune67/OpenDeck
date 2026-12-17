@@ -17,7 +17,8 @@ export function blockedFolder(pages, assignments, physical, extra) {
       const safe = new Set();
       folder.pages.forEach((page, i) => {
         const has = id => shared.includes(id) || page.includes(id);
-        if (has("up") || has("home")) safe.add(i);
+        // page:0 (go to the home) leaves the folder like Home does.
+        if (has("up") || has("home") || has("page:0")) safe.add(i);
         if (has("page_prev")) incoming[(i + n - 1) % n].push(i);
         if (has("page_next")) incoming[(i + 1) % n].push(i);
       });

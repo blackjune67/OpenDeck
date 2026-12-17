@@ -34,7 +34,7 @@ function hiddenText(item, t) {
 }
 
 // One home-screen key as the device would show it: picture or symbol on top, name below.
-function SlotFace({ item, reservedLabel, missing, t }) {
+function SlotFace({ item, reservedLabel, missing, actionLabel, t }) {
   if (reservedLabel !== undefined) {
     const hidden = hiddenText(item, t);
     return <>
@@ -59,8 +59,8 @@ function SlotFace({ item, reservedLabel, missing, t }) {
     <span className="home-key-label">{item.name}</span>
   </>;
   if (item) return <>
-    <span className="home-key-face">{NAV_ICONS[item] && <Icon name={NAV_ICONS[item]} />}</span>
-    <span className="home-key-label">{t("home." + item)}</span>
+    <span className="home-key-face">{NAV_ICONS[item] ? <Icon name={NAV_ICONS[item]} /> : actionLabel?.(item) && <Icon name="zap" />}</span>
+    <span className="home-key-label">{actionLabel?.(item) ?? t("home." + item)}</span>
   </>;
   return <>
     <span className="home-key-face"><Icon name="plus" /></span>
@@ -82,8 +82,10 @@ function Field({ label, htmlFor, children, hint }) {
 // not change anything yet (a drag, opening quick setup).
 // The device editor fills in what this part does not own: `bottom` (keys 11–14 under the
 // grid), `below` (the D200X buttons and knobs, notes), `panel` (the inspector for a
-// selection other than keys 1–10) and `slotActions(i)` (the device action of a first-home slot).
-export default function FolderEditor({ pages, place, onPlace, onBegin, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions }) {
+// selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
+// writes a layout value into it). `actionLabel(item)` names a device action held by a layout
+// slot (format 2), and is null for anything else.
+export default function FolderEditor({ pages, place, onPlace, onBegin, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -239,7 +241,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
                   onClick={() => select(i)}>
                   <span className="key-num">{i + 1}</span>
-                  <SlotFace item={item} t={t} missing={missing.includes(item?.path)}
+                  <SlotFace item={item} t={t} missing={missing.includes(item?.path)} actionLabel={actionLabel}
                             reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />
                 </button>;
               })}
@@ -274,6 +276,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                   <span className="picker">
                     <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
                       {key?.type === "app" && <option value="app">{key.name}</option>}
+                      {actionLabel?.(key) && <option value={key}>{actionLabel(key)}</option>}
                       <option value="">{t("home.emptyOption")}</option>
                       {key === "limits" && <option value="limits">{t("home.limits")}</option>}
                       {key === "agents" && <option value="agents">{t("home.agents")}</option>}
@@ -285,7 +288,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                     <AppPicker key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
                   </div>}
                 </Field>}
-            {!key && slotActions?.(slot)}
+            {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
 
             {canMakeFolder && <form className="home-field" onSubmit={submit}>
               <label className="field-label" htmlFor={ids + "name"}>{t(folder(key) ? "home.folderName" : "home.newFolder")}</label>

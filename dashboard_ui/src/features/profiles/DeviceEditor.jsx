@@ -1,6 +1,6 @@
 import React from "react";
 import { NONE, WIDE_KEY } from "../../domain/deckSlots.js";
-import { crossScope, offersActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
+import { LAYOUT_FORMAT, crossScope, isLayoutAction, layoutFormat, offersActions, offersLayoutActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
 import { coveredSlots, draftBase, setSlot, setSlots } from "../../domain/profileDraft.js";
 import { blockedFolder } from "../../domain/navigation.js";
 import { useT } from "../../shared/i18n/i18n.jsx";
@@ -59,6 +59,8 @@ export default function DeviceEditor({
   const [broken, setBroken] = React.useState({}); // screen pictures that failed: show the name
   const [refused, setRefused] = React.useState(false); // a key 1–10 is being dragged onto 11–14
   const extra = extraInputs === true;
+  // Format 2: keys 1–10 are only the layout, and any slot of any page may hold an action.
+  const inLayout = layoutFormat(deck) >= LAYOUT_FORMAT;
   const pages = view.pages || profile.home_pages;
   const sel = !extra && !selected.startsWith("btn:") ? "btn:0" : selected;
   const scope = slotScope(sel, place, extra, view.assignments);
@@ -132,7 +134,22 @@ export default function DeviceEditor({
     ? <Extras view={view} deck={deck} selected={sel} onSelect={onSelect} />
     : <p className="deck-note">{t("profiles.d200xOnly")}</p>;
 
-  // The old fixed-key format: a device action on a first-home slot (stage 4 moves it into the layout).
+  // Format 2: the slot's own action, on any page and in folders.
+  const layoutActions = (i, set) => {
+    let row = pages;
+    for (const [p, j] of place.path) row = row?.[p]?.[j]?.pages;
+    const item = row?.[place.page]?.[i];
+    if (!offersLayoutActions(item)) return null;
+    return (
+      <div className="home-field slot-action">
+        <span className="field-label">{t("home.deviceAction")}</span>
+        <ActionPicker slot={`btn:${i}`} layout label={t("home.deviceAction")} value={item || ""} deck={deck} onChange={(v) => set(v)} />
+        <p className="field-hint">{t("home.layoutActionHint")}</p>
+      </div>
+    );
+  };
+
+  // The old fixed-key format: a device action on a first-home slot (the migration moves it into the layout).
   const slotActions = (i) => {
     const slot = `btn:${i}`;
     if (!offersActions((pages[0] || [])[i], view.assignments, place, i)) return null;
@@ -170,7 +187,8 @@ export default function DeviceEditor({
                       </p>
                     </>}
                     panel={homeSlot == null ? inspector : null}
-                    slotActions={slotActions} />
+                    slotActions={inLayout ? layoutActions : slotActions}
+                    actionLabel={inLayout ? (item) => (isLayoutAction(item) ? actionName(item, deck, t) ?? item : null) : undefined} />
     );
   }
 
