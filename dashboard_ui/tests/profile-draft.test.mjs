@@ -295,3 +295,62 @@ test("one device editor: what a selection edits, where it applies, and which key
   assert.equal(offersActions("", {}, { path: [], page: 1 }, 7), false);
   assert.equal(offersActions("", {}, home, 10), false);
 });
+
+test("save conflicts: a folder delete or restore takes its home layout and trash together", async (t) => {
+  const { conflict, reapply } = await import("../src/domain/draftConflict.js");
+  const work = { name: "Work", restoreId: "w", pages: [row("summary")] };
+  const origin = { assignments: {}, physical: {}, home_pages: [row("summary", work)], folder_trash: [] };
+  // Elsewhere: a key changed. Here: Work went to the trash.
+  const latest = { ...origin, assignments: { "btn:5": "home" } };
+  const mineEntry = { id: "e1", parentId: null, page: 0, slot: 1, folder: work };
+  const draft = { assignments: {}, global: {}, pages: [row("summary")], trash: [mineEntry] };
+  const c = conflict(origin, latest, draft);
+  assert.deepEqual(c.mine, ["home", "trash"]);
+  assert.deepEqual(c.linked, [["home", "trash"]]);
+  // Picking either one applies both: the folder is in the trash and not in the layout.
+  for (const picked of [["home"], ["trash"], ["home", "trash"]]) {
+    const next = reapply(origin, latest, draft, picked);
+    assert.deepEqual(next.pages, [row("summary")], String(picked));
+    assert.deepEqual(next.trash, [mineEntry], String(picked));
+    assert.deepEqual(next.assignments, { "btn:5": "home" });
+  }
+  // Picking neither keeps the latest of both: the folder stays in the layout only.
+  const none = reapply(origin, latest, draft, []);
+  assert.equal(none.pages, undefined);
+  assert.equal(none.trash, undefined);
+  // Both sides deleted it: taking mine leaves one trash entry, not two, and no folder.
+  const theirsEntry = { ...mineEntry, id: "e2" };
+  const alsoGone = { ...latest, home_pages: [row("summary")], folder_trash: [theirsEntry] };
+  const twice = reapply(origin, alsoGone, draft, ["home"]);
+  assert.deepEqual(twice.trash, [mineEntry]);
+  assert.deepEqual(twice.pages, [row("summary")]);
+  // A restore is linked too.
+  const trashed = { ...origin, home_pages: [row("summary")], folder_trash: [mineEntry] };
+  const restored = conflict(trashed, { ...trashed, assignments: { "btn:5": "home" } }, { assignments: {}, global: {}, pages: [row("summary", work)], trash: [] });
+  assert.deepEqual(restored.linked, [["home", "trash"]]);
+  // Deleting a trash entry for good next to an unrelated layout edit: not linked.
+  const unrelated = conflict(trashed, trashed, { assignments: {}, global: {}, pages: [row("stocks")], trash: [] });
+  assert.deepEqual(unrelated.mine, ["home", "trash"]);
+  assert.deepEqual(unrelated.linked, []);
+
+  // The dialog turns the two on and off together.
+  const { createElement: h } = await import("react");
+  const { act, create } = await import("react-test-renderer");
+  const { createServer } = await import("vite");
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  t.after(() => vite.close());
+  const { default: ConflictDialog } = await vite.ssrLoadModule("/src/features/profiles/ConflictDialog.jsx");
+  let sent = null;
+  let ui;
+  await act(async () => { ui = create(h(ConflictDialog, { clash: c, onReapply: (ids) => { sent = ids; }, onLatest() {}, onKeep() {} })); });
+  const boxes = () => ui.root.findAll((n) => n.type === "input" && n.props.type === "checkbox");
+  assert.deepEqual(boxes().map((b) => b.props.checked), [true, true]);
+  await act(async () => { boxes()[0].props.onChange(); });
+  assert.deepEqual(boxes().map((b) => b.props.checked), [false, false]);
+  await act(async () => { boxes()[1].props.onChange(); });
+  assert.deepEqual(boxes().map((b) => b.props.checked), [true, true]);
+  const reapplyButton = ui.root.findAll((n) => n.type === "button")[0];
+  await act(async () => { reapplyButton.props.onClick(); });
+  assert.deepEqual([...sent].sort(), ["home", "trash"]);
+  act(() => ui.unmount());
+});

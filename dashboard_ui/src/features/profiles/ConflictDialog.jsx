@@ -2,6 +2,7 @@ import React from "react";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { slotName } from "../../shared/deck/slotLabels.js";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
+import { withLinked } from "../../domain/draftConflict.js";
 
 // A unit of draftConflict.js as a person reads it.
 export function unitName(id, t) {
@@ -17,11 +18,15 @@ export function unitName(id, t) {
 export default function ConflictDialog({ clash, onReapply, onLatest, onKeep }) {
   const t = useT();
   const [chosen, setChosen] = React.useState(() => new Set(clash.mine));
+  const linked = clash.linked || [];
+  const groupOf = (id) => linked.find((g) => g.includes(id)) || [id];
+  // A unit linked to another (a folder deleted or restored: layout and trash) turns on and
+  // off with it.
   const toggle = (id) => setChosen((c) => {
     const next = new Set(c);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
+    const on = !next.has(id);
+    for (const u of groupOf(id)) on ? next.add(u) : next.delete(u);
+    return new Set(withLinked(next, linked));
   });
   return (
     <ConfirmDialog title={t("conflict.title")} buttons={[
@@ -42,6 +47,7 @@ export default function ConflictDialog({ clash, onReapply, onLatest, onKeep }) {
               <input type="checkbox" checked={chosen.has(id)} onChange={() => toggle(id)} />
               {" "}{unitName(id, t)}
               {clash.both.includes(id) && <strong className="conflict-both"> · {t("conflict.both")}</strong>}
+              {groupOf(id).length > 1 && <span className="field-hint conflict-linked"> · {t("conflict.linked")}</span>}
             </label>
           </li>
         ))}

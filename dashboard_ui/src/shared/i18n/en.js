@@ -299,6 +299,7 @@ export const MESSAGES = {
   "profiles.editingPinned": "Editing {name} · held at this location",
   "profiles.toDeck": "Go to deck screen",
   "profiles.deckAway": "The deck moved to another screen. Your edit location stays here.",
+  "conflict.linked": "a folder was deleted or restored, so the home layout and the folder trash go together",
   "conflict.title": "This profile changed elsewhere",
   "conflict.intro": "The profile was changed in another window or in the config file after you started editing, so nothing was saved. Your draft is kept.",
   "conflict.theirs": "Changed elsewhere",

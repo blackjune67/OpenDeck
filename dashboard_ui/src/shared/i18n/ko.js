@@ -299,6 +299,7 @@ export const MESSAGES = {
   "profiles.editingPinned": "편집 중 · {name} · 이 위치에 고정됨",
   "profiles.toDeck": "기기 화면으로 이동",
   "profiles.deckAway": "기기가 다른 화면으로 이동했어요. 편집 위치는 그대로예요.",
+  "conflict.linked": "폴더를 지우거나 되살린 변경이라 홈 배치와 폴더 휴지통을 함께 골라요",
   "conflict.title": "다른 곳에서 프로필이 바뀌었어요",
   "conflict.intro": "편집을 시작한 뒤 이 프로필이 다른 창이나 설정 파일에서 바뀌어서 저장하지 않았어요. 초안은 그대로 있어요.",
   "conflict.theirs": "다른 곳에서 바뀐 항목",

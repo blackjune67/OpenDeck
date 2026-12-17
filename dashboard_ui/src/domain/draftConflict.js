@@ -50,10 +50,36 @@ function unitsBetween(a, b) {
   ];
 }
 
-// What a save conflict looks like: { mine, theirs, both, landed }.
+// Every folder restoreId anywhere in a value.
+function restoreIds(v, out = new Set()) {
+  if (Array.isArray(v)) v.forEach((x) => restoreIds(x, out));
+  else if (v && typeof v === "object") {
+    if (typeof v.restoreId === "string") out.add(v.restoreId);
+    Object.values(v).forEach((x) => restoreIds(x, out));
+  }
+  return out;
+}
+
+// Did the draft move a folder between the layout and the folder trash (a delete or a
+// restore)? Then its home layout and its trash are one change: taking only one would leave
+// the folder in neither place, or in both.
+function movesFolders(start, edit) {
+  const before = new Set((start.trash || []).map((e) => e.id));
+  const after = new Set((edit.trash || []).map((e) => e.id));
+  if ([...after].some((id) => !before.has(id))) return true; // a folder went to the trash
+  const inLayout = restoreIds(edit.pages);
+  // A trash entry gone because its folder came back; one deleted for good is not.
+  return (start.trash || []).some((e) => !after.has(e.id) && (!e.folder?.restoreId || inLayout.has(e.folder.restoreId)));
+}
+
+// Units that must be chosen together, as groups of unit ids.
+const LINKED = [["home", "trash"]];
+
+// What a save conflict looks like: { mine, theirs, both, landed, linked }.
 // mine: units the draft changed; theirs: units changed elsewhere since the draft started;
 // both: changed on both sides to different values; landed: every change of mine is
-// already stored as is (a lost response, or the same edit made twice), so nothing is lost.
+// already stored as is (a lost response, or the same edit made twice), so nothing is lost;
+// linked: groups of mine that are applied again together or not at all.
 export function conflict(origin, latest, draft) {
   const start = asDraft(origin);
   const now = asDraft(latest);
@@ -62,12 +88,23 @@ export function conflict(origin, latest, draft) {
   const theirs = unitsBetween(start, now);
   const both = mine.filter((id) => theirs.includes(id) && !sameJson(value(edit, id), value(now, id)));
   const landed = mine.every((id) => sameJson(value(edit, id), value(now, id)));
-  return { mine, theirs, both, landed };
+  const linked = movesFolders(start, edit) ? LINKED.filter((g) => g.every((id) => mine.includes(id))) : [];
+  return { mine, theirs, both, landed, linked };
+}
+
+// The choice with every linked group made whole: choosing one unit of a group chooses all.
+export function withLinked(chosen, linked = []) {
+  const out = new Set(chosen);
+  for (const group of linked) if (group.some((id) => out.has(id))) group.forEach((id) => out.add(id));
+  return [...out];
 }
 
 // A new draft on top of the latest profile with the chosen units of mine applied again.
-export function reapply(origin, latest, draft, chosen) {
+// Units linked by a folder delete or restore are applied together (see conflict).
+export function reapply(origin, latest, draft, picked) {
   const edit = filled(draft, origin);
+  const linked = movesFolders(asDraft(origin), edit) ? LINKED : [];
+  const chosen = withLinked(picked, linked);
   const next = { assignments: { ...(latest.assignments || {}) }, global: { ...(latest.physical || {}) } };
   for (const id of chosen) {
     const [kind, ...rest] = id.split(":");
