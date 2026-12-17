@@ -180,13 +180,6 @@ impl Renderer {
                 rect(&mut img, 38, 36, 120, 86, fill);
                 rect(&mut img, 38, 48, 120, 5, BG);
             }
-            if let Some(fill) = &t.folder_color {
-                // Draw last so opaque photos cannot obscure the folder tab.
-                rect(&mut img, 146, 2, 48, 42, BG);
-                rect(&mut img, 151, 7, 17, 10, WHITE);
-                rect(&mut img, 151, 12, 38, 27, WHITE);
-                rect(&mut img, 154, 16, 32, 20, fill);
-            }
             self.line(
                 &mut img,
                 &Line(t.title.clone(), 98, 148, 23., WHITE, Align::Center),

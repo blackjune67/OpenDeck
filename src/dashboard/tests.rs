@@ -469,8 +469,6 @@ fn attached_folder_round_trip() {
     fn check_folder(icons: &deck::Icons, slot: u8) {
         let img = image::load_from_memory(&icons[&slot]).unwrap().into_rgb8();
         assert_eq!(img.dimensions(), (196, 196));
-        assert_eq!(img.get_pixel(152, 8).0, [255; 3]);
-        assert_eq!(img.get_pixel(158, 21).0, [122, 162, 247]);
         for (y, h) in [(50, 70), (134, 30)] {
             assert!(image::imageops::crop_imm(&img, 32, y, 132, h)
                 .to_image()
