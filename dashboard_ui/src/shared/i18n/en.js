@@ -182,6 +182,7 @@ export const MESSAGES = {
   "profiles.saveApply": "Save / Apply",
   "profiles.discard": "Discard",
   "profiles.dirty": "Unsaved changes, not applied to the device yet",
+  "profiles.savedMore": "Saved. Changes made while saving are not saved yet.",
   "profiles.saved": "Layout saved",
   "profiles.savedOffline": "Saved. The latest layout will sync when the device reconnects.",
   "profiles.savedInactive": "Saved. Switch to this profile to use it on the device.",

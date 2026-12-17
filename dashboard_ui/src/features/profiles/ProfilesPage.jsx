@@ -61,6 +61,8 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const [nameDraft, setNameDraft] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const savingRef = React.useRef(false); // 같은 틱의 두 번째 클릭도 막는다
+  const draftRef = React.useRef(null); // 저장 응답이 올 때의 최신 초안
+  draftRef.current = draft;
   const setNotice = (msg) => msg && toast(msg, "error"); // 오류는 토스트로 (성공 알림은 각 동작에서)
   const [dialog, setDialog] = React.useState(null);
   const [clash, setClash] = React.useState(null); // 저장 충돌: { latest, token, mine, theirs, both }
@@ -125,11 +127,21 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
     savingRef.current = true;
     setSaving(true);
     const body = saveBody({ view, profile: serverProfile, profileId: editId, extra, newId, baseToken: token });
+    const sent = draft;
     const r = await api("PUT", "api/deck/assignments", body).catch(() => ({ ok: false, status: 0, body: { error: t("serverUnreachable") } }));
     savingRef.current = false;
     setSaving(false);
     const done = (state) => {
       refresh(state);
+      // An edit made while the save was in flight stays, on top of what was saved.
+      const later = draftRef.current;
+      const stored = state?.profiles?.items.find((p) => p.id === editId);
+      if (later && later !== sent && stored) {
+        rebase(stored, state.profiles.base_tokens?.[editId] ?? null, later);
+        setErrors({});
+        toast(t("profiles.savedMore"));
+        return true;
+      }
       end();
       setEditor(after ?? backToDeck());
       toast(t(editId !== activeId ? "profiles.savedInactive" : device.connected ? "profiles.saved" : "profiles.savedOffline"));

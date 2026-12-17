@@ -182,6 +182,7 @@ export const MESSAGES = {
   "profiles.saveApply": "저장 및 적용",
   "profiles.discard": "되돌리기",
   "profiles.dirty": "저장하지 않은 변경 사항, 아직 기기에 적용되지 않음",
+  "profiles.savedMore": "저장했어요. 저장하는 동안 바꾼 내용은 아직 저장 전이에요.",
   "profiles.saved": "배치를 저장했습니다.",
   "profiles.savedOffline": "저장했습니다. 기기를 다시 연결하면 최신 배치가 적용됩니다.",
   "profiles.savedInactive": "저장했습니다. 기기에서 이 프로필로 전환하면 적용됩니다.",

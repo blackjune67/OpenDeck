@@ -529,3 +529,47 @@ test("after going back to the deck's screen, the first add is kept", async (t) =
   await s.click(add);
   assert.equal(s.dirty(), true, "the new folder is in the draft");
 });
+
+test("an edit made while a save is in flight stays as a change on top of what was saved", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  const saved = profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } });
+  s.answers.push({ body: deckState([saved, profile("B")]) });
+  let pending;
+  await act(async () => { pending = s.saveButton().props.onClick(); });
+  // The second shared key changes before the answer arrives.
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.equal(s.dirty(), true, "the later edit is still unsaved");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const puts = s.requests.filter((r) => r.method === "PUT");
+  assert.equal(puts.length, 2);
+  assert.deepEqual(puts[1].body.assignments, { "btn:1": "page:2", "btn:10": "volume_up", "btn:11": "volume_down" });
+});
+
+test("right after a save, an inspector edit without a focus event (Safari) is kept", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  assert.equal(s.dirty(), false);
+  // Deleting the Work folder from the inspector: no focus reaches it first.
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.cls("home-inspector")[0].findAll((n) => n.type === "button" && n.props.className?.includes("btn-danger"))[0]);
+  assert.equal(s.dirty(), true, "the folder delete is in the draft");
+  assert.ok(s.homeKeys()[6].props.className.includes("is-empty") || !text(s.homeKeys()[6]).includes("Work"));
+  // A slot edit inside another interaction right after: also kept.
+  await s.click(s.homeKeys()[7]);
+  await s.change(s.select("btn:7"), "home");
+  assert.ok(s.homeKeys()[7].props.className.includes("is-reserved"));
+});
