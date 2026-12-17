@@ -1,0 +1,30 @@
+# Dashboard adapters
+
+## OVERVIEW
+Owns the HTTP boundary, disk persistence, and installed-app lookup (score 8: distinct I/O boundary).
+
+## WHERE TO LOOK
+| Change | Location |
+|---|---|
+| Request classification, JSON body policy, command mapping | `http/router.rs` |
+| Listener, static files, live events, dispatch callback | `http/server.rs` |
+| HTTP error/byte/JSON responses | `http/reply.rs` |
+| Persistent writes and outside edit detection | `config_file.rs` |
+| Adapter for OS app discovery | `app_catalog.rs` |
+| Browser consumption of events | `../../../dashboard_ui/src/shared/live/live.jsx` |
+
+## CONVENTIONS
+- `web_route` classifies before body parsing; `api_route` then chooses a web-thread handler or runtime dispatch; `endpoint` maps runtime requests.
+- Status, SSE, and app lookups need not wait on the device loop. Keep expensive app lookup off the loop.
+- Unknown paths in selected API prefixes still pass through body checks and runtime routing. Do not silently send API misses through the single-page fallback.
+- `confirm_trash_full` reads the last nonempty query value; only `1` or `true` confirm.
+- Config replacement is atomic, preserves existing permissions and writes a trailing newline. Change detection uses modification time and size.
+- `ConfigFile::changed` records a changed file signature even if parsing fails; the same broken edit is not retried every poll.
+
+## ANTI-PATTERNS
+- Do not bind the local dashboard server to a non-loopback address.
+- Do not route writes around the body policy; `DELETE /api/settings` has a specific no-body exception.
+- Do not collapse `state`, `screen`, and `assignments` events into one signal without accounting for their different subscribers.
+
+## CHECK
+Exercise wire behavior from the repository root with `cargo test --locked --test dashboard_http`.

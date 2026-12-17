@@ -5,5 +5,6 @@ config.json
 dashboard_ui/node_modules/
 
 # Local planning notes and work logs
+/.omo/
 /docs/
 /.debug-journal.md
