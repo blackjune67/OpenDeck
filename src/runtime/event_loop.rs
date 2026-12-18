@@ -151,6 +151,7 @@ impl Runtime {
                 break;
             }
             let input = Instant::now();
+            let previous = debug(&app.cfg).then(|| app.view().cloned());
             let extra = controls::model(product, &app.cfg);
             if debug(&app.cfg) {
                 let slot = controls::decode(e, extra, &app.cfg);
@@ -171,8 +172,8 @@ impl Runtime {
             // Preserve each location change, but publish only once after draw
             // has handed the latest screen to the device output scheduler.
             self.dashboard.sync_view(app, true);
-            if debug(&app.cfg) {
-                if let Some(view) = app.view() {
+            if let (Some(previous), Some(view)) = (previous, app.view()) {
+                if previous.as_ref() != Some(view) {
                     eprintln!(
                         "deck-input view={} t0_us={} key={} action={}",
                         view.view_id,

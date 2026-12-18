@@ -16,6 +16,13 @@ fn button(index: u8, action: u8) -> Event {
     }
 }
 
+impl App {
+    /// Advance a real down event to the long-press threshold without sleeping.
+    pub(crate) fn elapse_wide_hold(&mut self) {
+        *self.presses.pressed.get_mut(&13).expect("wide key down") -= LONG;
+    }
+}
+
 fn folder_app() -> App {
     let blank = json!(vec![""; 10]);
     let mut pages = json!([blank]);

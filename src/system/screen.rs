@@ -208,7 +208,9 @@ impl Output {
                 .as_ref()
                 .is_none_or(|prev| prev.view != frame.view)
             {
-                self.trace = None;
+                if let Some(skipped) = self.trace.take() {
+                    eprintln!("deck-skip frame={} reason=superseded", skipped.id);
+                }
             }
             self.wanted = Some(Arc::new(frame));
         }
