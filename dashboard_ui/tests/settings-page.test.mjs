@@ -582,3 +582,30 @@ test("macOS access is searchable on D200 and a failed read can be retried withou
   assert.match(s.text(s.ui.root), /terminal app.*Accessibility/);
   assert.equal(s.dirty(), false);
 });
+
+test("single choices keep their types: language as text, the sector count as a number; off, the count does not open", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "market.enabled": true, "market.views": ["top", "movers"] }));
+  const lang = s.control("ui_lang");
+  assert.equal(lang.props.role, "combobox");
+  assert.ok(lang.props["aria-describedby"], "help stays tied to the field");
+  // Opening and closing changes nothing.
+  await act(async () => { lang.props.onClick(); });
+  await act(async () => { s.control("ui_lang").props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }); });
+  assert.equal(s.save().props.disabled, true, "nothing to save after only looking");
+  await s.change(s.control("ui_lang"), "en");
+  await s.click(s.tab("market"));
+  await s.click(s.button("Sector movers"));
+  const count = () => s.control("market.movers_count");
+  assert.deepEqual(choices(count(), s.ui.root).map((c) => c.label), [1, 2, 3, 4, 5].map((n) => `Top and bottom ${n}`));
+  await s.change(count(), 3);
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body, { values: { ui_lang: "en", "market.movers_count": 3 } });
+  // With the market off the count cannot be edited, and its list does not open.
+  await s.change(s.control("market.enabled"), false);
+  if (count()) {
+    assert.equal(count().props.disabled, true);
+    await act(async () => { count().props.onClick(); });
+    assert.equal(count().props["aria-expanded"], false);
+  }
+});

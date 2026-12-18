@@ -138,3 +138,18 @@ test("other choices or a disabled field close an open list without choosing", ()
   assert.equal(s.field().props["aria-expanded"], false, "a disabled field does not open");
   assert.deepEqual(s.changes, []);
 });
+
+test("a settings choice sends text for enum and a number for enum_int", async () => {
+  const { Field } = await vite.ssrLoadModule("/src/features/settings/Field.jsx");
+  const got = [];
+  let ui;
+  for (const spec of [{ path: "log_level", type: "enum", options: ["INFO", "ERROR"] }, { path: "device_brightness", type: "enum_int", options: [20, 50] }]) {
+    act(() => { ui = create(h(Field, { spec, id: spec.path, value: spec.options[0], label: spec.path, onChange: (v) => got.push(v) })); });
+    const field = ui.root.findByProps({ role: "combobox" });
+    act(() => field.props.onClick());
+    const last = ui.root.findAll((n) => n.props?.role === "option" && typeof n.type === "string").at(-1);
+    act(() => last.props.onClick());
+    act(() => ui.unmount());
+  }
+  assert.deepEqual(got, ["ERROR", 50]);
+});

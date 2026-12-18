@@ -1009,3 +1009,20 @@ test("feature screens and details never offer a hold picker", async t => {
     assert.equal(s.cls("press-hold").length, 0);
   }
 });
+
+test("the swap list trades a shared key once for a real choice; its empty row and closing change nothing", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate(deckState([profile("A", { assignments: { "btn:10": "volume_up" } }), profile("B")]));
+  await s.click(s.shared()[0]);
+  const swap = () => s.ui.root.findByProps({ className: "swap" }).findAll(isSelect)[0];
+  assert.ok(swap().props["aria-labelledby"], "named by its visible text, not a wrapping label");
+  assert.deepEqual(choices(swap(), s.ui.root).map((c) => String(c.value)), ["", "11", "12", "13"]);
+  await choose(swap(), "", s.ui.root);
+  await act(async () => { swap().props.onClick(); });
+  await act(async () => { swap().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }); });
+  await choose(swap(), "11", s.ui.root);
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const put = s.requests.find((r) => r.method === "PUT");
+  assert.deepEqual(put.body.assignments, { "btn:11": "volume_up" });
+});
