@@ -10,3 +10,23 @@ dashboard_ui/node_modules/
 /.omo/
 /docs/
 /.debug-journal.md
+
+# Personal and scratch configs (config.example.json stays tracked)
+config.*.json
+!config.example.json
+
+# Signing material and secrets
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+.env
+.env.*
+
+# Editor, tool and log files
+.vscode/
+.idea/
+*.swp
+.ouroboros/
+*.log
