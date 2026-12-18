@@ -294,6 +294,7 @@ export const MESSAGES = {
   "dialog.discardAndGo": "변경 버리고 이동",
   "dialog.keepEditing": "계속 편집",
   "profiles.followingDeck": "편집 중 · {name} · 기기 화면을 따라가는 중",
+  "profiles.browsing": "{name} 둘러보는 중 · 기기에서 화면을 바꾸면 자동으로 따라가요",
   "profiles.editingPinned": "편집 중 · {name} · 이 위치에 고정됨",
   "profiles.toDeck": "기기 화면으로 이동",
   "profiles.deckAway": "기기가 다른 화면으로 이동했어요. 편집 위치는 그대로예요.",

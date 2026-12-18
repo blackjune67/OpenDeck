@@ -495,6 +495,50 @@ test("stage 3 done: without a tab, a Dev app, a Media key, a shared key, the clo
   assert.deepEqual(body.global_assignments, { "knob:2:press": "home" });
 });
 
+test("quick setup follows while browsing, holds unfinished input and releases on cancel", async (t) => {
+  const s = await setup(t);
+  const button = (label) => s.one("quick-setup").findAll((n) => n.type === "button" && text(n) === label)[0];
+  const work = place(0, [[0, 6]], 0, "work");
+  await s.screen(0);
+  await s.click(button("Empty folder"));
+  await s.screen(0, work);
+  assert.equal(s.cls("transfer-up").length, 1);
+  await s.change(s.one("setup-name").findByType("input"), "Dev");
+  const source = s.homeKeys()[0];
+  await act(async () => source.props.onDragStart(drag));
+  await s.screen(0);
+  await act(async () => source.props.onDragEnd());
+  assert.equal(s.cls("transfer-up").length, 1, "typing keeps the folder open");
+  assert.equal(s.one("setup-name").findByType("input").props.value, "Dev");
+  await s.click(button("Cancel"));
+  assert.equal(s.cls("transfer-up").length, 0);
+  assert.equal(s.dirty(), false);
+
+  await s.click(button("Empty folder"));
+  await s.change(s.one("setup-name").findByType("input"), "Dev");
+  await s.click(button("+ Empty folder"));
+  await s.screen(0, work);
+  assert.match(text(s.one("home-path")), /Dev/, "adding and navigating in one click keeps the draft");
+  assert.equal(s.dirty(), true);
+  await s.click(s.discardButton());
+  assert.match(text(s.one("home-path")), /Work/);
+});
+
+test("a picker opened while browsing resumes the deck when cancelled after a move", async (t) => {
+  const s = await setup(t);
+  await s.screen(0);
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.one("folder-open"));
+  await s.click(s.homeKeys()[3]);
+  const menu = () => s.ui.root.findByProps({ "aria-haspopup": "listbox" });
+  await s.click(menu());
+  await s.screen(6);
+  assert.equal(s.cls("app-menu").length, 1);
+  assert.match(text(s.one("home-path")), /Work/);
+  await s.click(menu());
+  assert.equal(s.cls("preview-key").length, 14);
+});
+
 test("after a save ends the session, the first edit from an open quick setup is kept", async (t) => {
   const s = await setup(t);
   // The quick setup choice is open before the save.

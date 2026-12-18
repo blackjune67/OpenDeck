@@ -2,12 +2,12 @@
 //
 // DeviceView (server and live events): { connected, active, view } where view is the deck's
 // place ({ profile_id, page, folder_path, layout_page, view_id }) or null.
-// EditorView (user actions only): either following the deck, or pinned to a place:
+// EditorView: following the deck, browsing until it moves, or editing a fixed place:
 //   { follow: true, profileId?, viewId?, selected? }
-//   { follow: false, profileId, path, page, feature, viewId, selected, resume? }
+//   { follow: false, profileId, path, page, feature, viewId, selected, browseFrom?, resume? }
 // `feature` is the feature page id when pinned on a feature screen (its keys stay locked),
-// `viewId` the deck place it was pinned from, if any. Browsing folders pins the place
-// without changing anything, so pinning and unsaved changes are separate.
+// `browseFrom` remembers the device location when browsing began. Starting an edit
+// removes it. A picker or drag keeps the previous editor in `resume` until cancelled.
 import { locate, placeInDraft } from "./deckView.js";
 
 export const following = { follow: true };
@@ -45,16 +45,44 @@ export const inspectSlot = (current, place, selected) => current.follow
   ? { follow: true, profileId: place.profileId, viewId: place.viewId, selected }
   : { ...current, selected };
 
-// A picker or drag holds its original target. Only a temporary hold carries a
-// return location, so closing it after an edit cannot release the new draft.
+// Starting an edit removes any temporary holds. Their later cleanup must
+// never release a draft, including one created by a drop or picker selection.
+export const startEdit = (current, place) =>
+  current.follow || current.browseFrom || current.resume ? pin(place) : current;
+
+// Holds can overlap, e.g. a drag while typing a quick-setup folder name.
 export function interaction(current, place, active) {
   if (!active) return current.resume ?? current;
-  return current.follow ? { ...pin(place), resume: current } : current;
+  const held = startEdit(current, place);
+  return held === current ? current : { ...held, resume: current };
 }
 
-// Open a home location of a profile (browsing). Leaves any feature screen.
+// Open a home location of a profile. Leaves any feature screen.
 export const openPlace = (place, path, page, selected = null) =>
   pin(place, { path, page, feature: null, viewId: null, selected });
+
+// Use the queued editor here: adding a page or a folder can start a draft and
+// navigate in the same click. Such navigation must stay in the new draft.
+export function browse(current, target, device) {
+  if (current.resume) return { ...target, resume: current.resume };
+  if (!current.follow && !current.browseFrom) return target;
+  if (!device.view || device.view.profile_id !== target.profileId) return target;
+  if (deckIsThere(target, device)) {
+    return { follow: true, profileId: target.profileId, viewId: device.view.view_id, selected: target.selected };
+  }
+  return { ...target, browseFrom: device.view };
+}
+
+// Layout saves also issue a new view_id. Only a change of physical location
+// ends browsing; image refreshes and same-location saves keep it in place.
+export function followOnMove(editor, device) {
+  const from = editor.browseFrom;
+  const to = device.view;
+  if (!from || !to) return editor;
+  return from.profile_id === to.profile_id && from.page === to.page &&
+    from.layout_page === to.layout_page && JSON.stringify(from.folder_path) === JSON.stringify(to.folder_path)
+    ? editor : following;
+}
 
 // Open a profile's saved first home page (an inactive profile, or one without a deck).
 export const openProfile = (profileId) =>

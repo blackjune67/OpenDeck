@@ -5,12 +5,21 @@ import { Icon } from "../../../shared/ui/Icon.jsx";
 import { containsName } from "../../../domain/folderTransfer.js";
 import { EMPTY_FOLDER, addSetup, createdSlot, featureSetups, folderSetups, isFeatureSetup, needsApp, planSetup, presets, uniqueName } from "../../../domain/quickSetup.js";
 
-export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate, onOpen }) {
+export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate, onInteraction }) {
   const t = useT();
   const nameId = React.useId();
   const [name, setName] = React.useState("");
   const [app, setApp] = React.useState(null);
   const [typed, setTyped] = React.useState("");
+  const [picking, setPicking] = React.useState(false);
+  // Opening a preset is just inspection. Keep unfinished input and the app
+  // picker on their original profile until the user adds or cancels.
+  const pending = picking || !!app || !!typed;
+  React.useEffect(() => {
+    if (!pending || !onInteraction) return;
+    onInteraction(true);
+    return () => onInteraction(false);
+  }, [pending]);
   const { existing, at, page, slot } = name ? planSetup(pages, assignments, name) : {};
   // Folder presets need an app: 미디어 for its player, 개발 for what it holds. An empty folder does not.
   const media = !!name && needsApp(name);
@@ -25,7 +34,7 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
   const label = id => isFeatureSetup(id) ? t("home." + id) : id === EMPTY_FOLDER ? t("quick.emptyFolder") : id;
   const folderName = id => id === EMPTY_FOLDER ? emptyName : id;
   const chip = id => <button key={id} type="button" className="chip-btn" aria-pressed={id === name}
-    onClick={() => { if (id !== name) onOpen?.(); setName(id === name ? "" : id); setApp(null); setTyped(""); }}>{label(id)}</button>;
+    onClick={() => { setName(id === name ? "" : id); setApp(null); setTyped(""); }}>{label(id)}</button>;
   const close = () => { setName(""); setApp(null); setTyped(""); };
   return <div className="quick-setup">
     <div className="quick-head">
@@ -65,7 +74,7 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
           </li> : media && <li className="is-missing">{t("quick.needApp")}</li>}
         </ul>
         <div className="field-row">
-          <AppPicker key={name} app={app} pages={pages} onPick={setApp} />
+          <AppPicker key={name} app={app} pages={pages} onPick={setApp} onInteraction={setPicking} />
         </div>
       </div>}
       {empty && <div className="setup-name">

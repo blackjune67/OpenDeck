@@ -188,7 +188,7 @@ export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin
   const where = [t("home.root"), ...names].join(" / ") + " · " + t("profiles.page") + " " + (page + 1);
   return (
     <section className="folder-editor" aria-label={t("home.sectionTitle")}>
-      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate }} onOpen={onBegin} />
+      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate, onInteraction }} />
       <div className="home-layout">
         <div className="home-main">
           <div className="home-bar">

@@ -51,6 +51,7 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 | Stocks | Market heatmap and portfolio |
 | Device detail | CPU, memory, disk and Mole cleanup for one machine |
 
+- In **Profiles & inputs**, you can browse the active profile’s pages and folders. The dashboard follows the next screen change on the deck. Unsaved edits keep the editor in place until you save or discard them.
 - Summary, Limits, Machines, Device detail and Stocks each control all 14 display keys. In **Profiles & inputs**, choose **Edit Home** to change Home keys without leaving the current screen on the deck. D200X physical buttons and knobs keep their profile actions on every screen.
 - Any of slots 1–10, on any Home page or in a folder, can hold an action such as volume, brightness or a page. A config from an older OpenDeck keeps working as before; **Profiles & inputs** offers to move its key actions into the layout once, after a preview, and first copies the config file to a `.backups` folder next to it.
 

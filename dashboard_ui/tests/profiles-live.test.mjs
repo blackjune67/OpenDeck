@@ -370,6 +370,59 @@ test("a save into a profile created again under the same id keeps the draft, say
   assert.equal(s.cls("draft-missing").length, 0);
 });
 
+test("browsing a page or folder resumes on the next physical move, even within page zero", async (t) => {
+  const s = await setup(t, { extra: true });
+  const home = at("home");
+  const [dev, media] = devAndMedia()[0];
+  s.server.deck = withHome(deckState(home, true), [row("summary", "", "", media, dev), row("stocks")]);
+  await s.move(home);
+  const status = () => s.text(s.cls("edit-where")[0]);
+  const page = (i) => s.cls("transfer-page")[i];
+  await s.click(page(0));
+  assert.match(status(), /following/);
+  await s.click(page(1));
+  assert.match(status(), /Browsing/);
+  await s.move(at("same-location"));
+  assert.match(s.text(s.cls("home-key")[0]), /Stocks/);
+  await s.click(page(0));
+  assert.match(status(), /following/);
+  await s.click(s.cls("home-key")[3]);
+  await s.click(s.cls("folder-open")[0]);
+  assert.match(s.text(s.cls("home-path")[0]), /Media/);
+  await s.click(s.cls("home-key")[2]);
+  const folder = at("dev", [[0, 4]]);
+  s.server.deck = { ...s.server.deck, live: liveAt(folder) };
+  await s.state(folder);
+  assert.equal(s.cls("home-key").length, 0, "wait for the correct picture");
+  s.server.screen = screenAt(folder);
+  s.server.screen.keys[13].icon = true;
+  await s.event("screen");
+  assert.match(status(), /following/);
+  assert.match(s.text(s.cls("home-path")[0]), /Dev/);
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.match(s.cls("is-wide")[0].findByType("img").props.src, /screen\/icon\/13\.png/);
+  await s.move(at("back"));
+  assert.equal(s.cls("transfer-up").length, 0, "no old browser location on return");
+  await s.click(page(1));
+  await s.move(at("dev2", [[0, 4]]));
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(s.server.puts.length, 0);
+});
+
+test("an edit in a browsed folder holds its target until discarded", async (t) => {
+  const s = await setup(t);
+  await s.move(at("home"));
+  await s.click(s.cls("home-key")[4]);
+  await s.click(s.cls("folder-open")[0]);
+  await s.click(s.cls("home-key")[2]);
+  await s.change(functionSelect(s), "stocks");
+  await s.move(at("feature", [], 0, 6));
+  assert.match(s.text(s.cls("home-path")[0]), /Work/);
+  assert.match(s.text(s.cls("home-key")[2]), /Stocks/);
+  await s.click(s.cls("action-bar")[0].findAllByType("button")[0]);
+  assert.equal(s.cls("preview-key").length, 14);
+});
+
 test("inspecting Media on home follows the device into Dev, including its apps and clock", async (t) => {
   const s = await setup(t, { extra: true });
   const [dev, media] = devAndMedia()[0];

@@ -294,6 +294,7 @@ export const MESSAGES = {
   "dialog.discardAndGo": "Discard and go",
   "dialog.keepEditing": "Keep editing",
   "profiles.followingDeck": "Editing {name} · following the deck",
+  "profiles.browsing": "Browsing {name} · follows the deck on its next screen change",
   "profiles.editingPinned": "Editing {name} · held at this location",
   "profiles.toDeck": "Go to deck screen",
   "profiles.deckAway": "The deck moved to another screen. Your edit location stays here.",

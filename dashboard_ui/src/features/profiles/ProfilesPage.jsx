@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
 import { displayContext, saveBody } from "../../domain/profileDraft.js";
 import { locate, nearest as nearestPlace, sameView } from "../../domain/deckView.js";
-import { deckIsThere, deviceOf, editorPlace, following, inspectSlot, interaction, openPlace, openProfile, pin, relocate } from "../../domain/editorView.js";
+import { browse, deckIsThere, deviceOf, editorPlace, following, followOnMove, inspectSlot, interaction, openPlace, openProfile, relocate, startEdit } from "../../domain/editorView.js";
 import { conflict, reapply } from "../../domain/draftConflict.js";
 import { draftChanges } from "../../domain/draftChanges.js";
 import { changeText } from "./coverText.js";
@@ -38,7 +38,7 @@ const nearest = (editor, pages) => ({ ...editor, ...nearestPlace(pages, editor.p
 // - DeviceView: where the deck is (live events and deck reads), never changed here;
 // - EditorView: where the user edits, following the deck or pinned to a place (editorView.js);
 // - ProfileDraft: the edited profile's origin, save base and changes (useProfileDraft).
-// Selecting a key follows the device. Editing or navigating explicitly holds the place.
+// Browsing lasts until the next device move. Only edits hold the place across moves.
 // Saving or discarding returns to the deck's place
 // when the edited profile is the active one on a connected deck.
 // `leave` is the router's blocker for leaving the page with changes, `onDirty` reports them.
@@ -52,7 +52,11 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   // 장치가 지금 보여 주는 화면(읽기 전용)과, 그 화면이 기기의 현재 위치(live.view)와 같은지.
   const { screen, syncing, failed: syncFailed, retry: retrySync } = useSyncedScreen(live);
   const device = deviceOf(live);
-  const [editor, setEditor] = React.useState(following);
+  const [storedEditor, setEditor] = React.useState(following);
+  const editor = followOnMove(storedEditor, device);
+  // Forget the browsing location before rendering its children. Otherwise it
+  // would reappear when the deck returned to the original home page.
+  if (editor !== storedEditor) setEditor(editor);
   const place = editorPlace(editor, device, deck?.profiles.active);
   const editId = place.profileId;
   const drafting = useProfileDraft(deck, editId);
@@ -118,8 +122,12 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
 
   const inspect = (selected) => setEditor((current) => inspectSlot(current, place, selected));
   const interact = (active) => setEditor((current) => interaction(current, place, active));
-  const hold = (changes) => { begin(); if (changes || editor.follow || editor.resume) setEditor(pin(place, changes)); };
-  const edit = (next) => { if (editor.follow || editor.resume) setEditor(pin(place)); setDraft(next); };
+  const navigate = ({ path, page, slot }) => {
+    const target = openPlace(place, path, page, slot == null ? place.selected : `btn:${slot}`);
+    setEditor((current) => browse(current, target, device));
+  };
+  const hold = () => setEditor((current) => startEdit(current, place));
+  const edit = (next) => { hold(); setDraft(next); };
   const goTo = (target) => { end(); setEditor(target); };
 
   const blocked = blockedFolder(pages, view.assignments, view.global, extra);
@@ -314,7 +322,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
       </PageHead>
       <ModelHint model={deck.model.model} source={deck.model.source} />
       <div className="edit-where" role="status">
-        <span>{t(editor.follow ? "profiles.followingDeck" : "profiles.editingPinned", { name: serverProfile.name })}</span>
+        <span>{t(editor.follow ? "profiles.followingDeck" : editor.browseFrom ? "profiles.browsing" : "profiles.editingPinned", { name: serverProfile.name })}</span>
         {!editor.follow && device.connected && (
           <button type="button" className="btn btn-sm" onClick={() => leaveTo(following)}>
             <Icon name="activity" />{t("profiles.toDeck")}
@@ -353,10 +361,10 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
       <DeviceEditor key={editId} deck={deck} profile={serverProfile} draft={draft} view={view}
                     display={display} place={place} selected={place.selected ?? "btn:0"} extraInputs={extraInputs}
                     deckAway={!editor.follow && !deckIsThere(place, device)} syncFailed={syncFailed} onRetry={retrySync}
-                    onEditHome={() => hold({ path: [], page: 0, feature: null, viewId: null, selected: null })}
-                    onPlace={(next) => { begin(); setEditor(openPlace(place, next.path, next.page, next.slot == null ? place.selected : `btn:${next.slot}`)); }}
+                    onEditHome={() => navigate({ path: [], page: 0, slot: 0 })}
+                    onPlace={navigate}
                     onSelect={inspect} onInteraction={interact}
-                    onBegin={() => hold()} onDraft={edit} />
+                    onBegin={() => { begin(); hold(); }} onDraft={edit} />
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
