@@ -1,3 +1,4 @@
+import { tapOf, withHold } from "../../../domain/pressActions.js";
 import TransferControls from "./TransferControls.jsx";
 import FolderTrash from "./FolderTrash.jsx";
 import { deletionScope, trashFolder } from "../../../domain/folderTrash.js";
@@ -11,8 +12,12 @@ import { Icon } from "../../../shared/ui/Icon.jsx";
 import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
-const features = ["summary", "limits", "agents", "machines", "stocks", ...presets["미디어"]];
-const NAV_ICONS = { up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight" };
+const features = ["summary", "machines", "stocks", ...presets["미디어"]];
+const NAV_ICONS = {
+  up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight",
+  // Media keys show the symbol the deck draws for them.
+  media_previous: "mediaPrevious", media_play_pause: "mediaPlayPause", media_next: "mediaNext", media_mute: "mediaMute",
+};
 
 function FolderIcon({ item }) {
   return <span className="folder-preview" aria-hidden="true">
@@ -24,13 +29,28 @@ function FolderIcon({ item }) {
   </span>;
 }
 
+// What a profile key hides on this home slot, as a sentence, or null when the slot is empty.
+// The hidden folder or app stays saved; it shows again once the profile key is cleared.
+function hiddenText(item, t) {
+  if (!item) return null;
+  if (folder(item)) return t("home.hiddenFolder", { name: item.name });
+  if (item.type === "app") return t("home.hiddenApp", { name: item.name });
+  return t("home.hiddenItem", { name: t("home." + item) });
+}
+
 // One home-screen key as the device would show it: picture or symbol on top, name below.
-function SlotFace({ item, reservedLabel, missing, t }) {
-  if (reservedLabel !== undefined) return <>
-    <span className="home-key-face"><Icon name="lock" /></span>
-    <span className="home-key-label">{reservedLabel}</span>
-    <span className="home-key-flag">{t("home.reservedShort")}</span>
-  </>;
+function SlotFace({ item, reservedLabel, missing, actionLabel, t }) {
+  if (reservedLabel !== undefined) {
+    const hidden = hiddenText(item, t);
+    return <>
+      <span className="home-key-face"><Icon name="lock" /></span>
+      <span className="home-key-label">{reservedLabel}</span>
+      <span className="home-key-flag">{t("home.reservedShort")}</span>
+      {hidden && <span className="home-key-hidden" title={hidden}>
+        <Icon name={folder(item) ? "folder" : "image"} />{folder(item) || item.type === "app" ? item.name : t("home." + item)}
+      </span>}
+    </>;
+  }
   if (item?.type === "app") return <>
     <span className="home-key-face">
       {item.icon ? <img draggable={false} width="36" height="36" alt="" src={"data:image/png;base64," + item.icon} />
@@ -44,8 +64,8 @@ function SlotFace({ item, reservedLabel, missing, t }) {
     <span className="home-key-label">{item.name}</span>
   </>;
   if (item) return <>
-    <span className="home-key-face">{NAV_ICONS[item] && <Icon name={NAV_ICONS[item]} />}</span>
-    <span className="home-key-label">{t("home." + item)}</span>
+    <span className="home-key-face">{NAV_ICONS[item] ? <Icon name={NAV_ICONS[item]} /> : actionLabel?.(item) && <Icon name="zap" />}</span>
+    <span className="home-key-label">{actionLabel?.(item) ?? t("home." + item)}</span>
   </>;
   return <>
     <span className="home-key-face"><Icon name="plus" /></span>
@@ -61,39 +81,54 @@ function Field({ label, htmlFor, children, hint }) {
   </div>;
 }
 
-export default function FolderEditor({ pages, assignments, assignmentLabel, onEditKey, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash }) {
+// place/onPlace: the edit place ({ path, page, slot }) owned by the profile screen. Without
+// them the editor keeps its own place (tests and standalone use). slot is null when the
+// selection is not one of keys 1–10. onInspect only selects. onInteraction holds the
+// target temporarily, while onBegin starts an edit such as renaming a folder.
+// The device editor fills in what this part does not own: `bottom` (keys 11–14 under the
+// grid), `below` (the D200X buttons and knobs, notes), `panel` (the inspector for a
+// selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
+// writes a layout value into it). `actionLabel(item)` names a device action held by a layout
+// slot (format 2), and is null for anything else.
+export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
-  const [path, setPath] = React.useState([]);
-  const [page, setPage] = React.useState(0);
-  const [slot, setSlot] = React.useState(0);
+  const [inner, setInner] = React.useState({ path: [], page: 0, slot: 0 });
+  const here = place ? { ...place, slot: place.slot === undefined ? 0 : place.slot } : inner;
+  const { path, page, slot } = here;
+  const move = (next) => (place ? onPlace(next) : setInner(next));
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState("");
   const [over, setOver] = React.useState(null); // drop highlight
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
   const current = locate(pages);
-  const navigate = (nextPath, nextPage) => {
-    setPath(nextPath);
-    setPage(nextPage);
-    select(0);
-  };
-  const select = i => {
-    setSlot(i);
+  const navigate = (nextPath, nextPage, nextSlot = 0) => {
+    move({ path: nextPath, page: nextPage, slot: nextSlot });
     setName("");
     setError("");
   };
-  // Discard or a remote edit can remove the folder being viewed.
+  const select = i => {
+    if (onInspect && i != null) onInspect(`btn:${i}`);
+    else move({ path, page, slot: i });
+    setName("");
+    setError("");
+  };
+  // Discard or a remote edit can remove the folder being viewed. An owned place is
+  // relocated by its owner.
   React.useEffect(() => {
-    if (!current?.[page]) navigate([], 0);
+    if (!place && !current?.[page]) navigate([], 0);
   }, [current, page]);
   const missing = useMissingApps(current?.[page] || []);
   const latest = React.useRef();
   latest.current = current?.[page]?.[slot];
-  if (!current?.[page]) return null;
+  if (!current?.[page]) return place ? <p className="preview-empty" role="status">{t("profiles.syncingHint")}</p> : null;
 
   const keys = current[page];
-  const key = keys[slot];
+  const key = tapOf(keys[slot]);
+  const hold = keys[slot]?.long_press;
+  const homeOptions = [...features, "page_prev", "page_next", "up", "home"];
+  if (key === "limits" || key === "agents") homeOptions.push(key);
   const reserved = i => reservedSlot(assignments, path, page, i);
   const parent = path.slice(0, -1);
   const transfer = (to, duplicate = false, from = { path, page, slot }, focus = slot) => {
@@ -104,6 +139,7 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
     select(focus);
   };
   const child = i => ({ path: [...path, [page, i]] });
+  const open = i => navigate([...path, [page, i]], 0);
   const canDrop = (from, i) => from && (i === undefined ||
     (!reserved(i) && (from.page !== page || from.slot !== i)));
   const dropTarget = (to, i, id) => ({
@@ -136,13 +172,15 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
     onChange(next);
     select(slot);
   };
-  const replace = value => update(list => { list[page][slot] = value; });
+  const writeKey = value => update(list => { list[page][slot] = value; });
+  const replace = value => writeKey(withHold(value, hold));
+  const editHold = holdPicker?.(slot, hold, value => writeKey(withHold(key, value)));
   const submit = e => {
     e.preventDefault();
     const label = name.trim();
     if (!label) return;
     if (containsName(pages, label, key)) return setError(t("home.duplicate"));
-    replace(folder(key) ? { ...key, name: label } : newFolder(label));
+    replace({ ...key, name: label });
   };
   const drop = id => (over === id ? " is-drop-target" : "");
   let branch = pages;
@@ -159,12 +197,11 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
       onClick={() => navigate(ancestor, path[depth + 1][0])}>{label}</button>;
   });
   const where = [t("home.root"), ...names].join(" / ") + " · " + t("profiles.page") + " " + (page + 1);
-  const canMakeFolder = folder(key) || (!key && path.length < 2);
   return (
     <section className="folder-editor" aria-label={t("home.sectionTitle")}>
-      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate }} />
+      <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate, onInteraction }} />
       <div className="home-layout">
-        <div className="home-main">
+        <div ref={timing} className="home-main">
           <div className="home-bar">
             <div className="home-crumbs">
               {path.length > 0 && <button type="button" className={"btn btn-sm transfer-up" + drop("up")}
@@ -193,85 +230,107 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
                 }}><Icon name="plus" /></button>
             </div>
           </div>
+          {/* D200 has no hardware Up: tell how the unassigned wide key leaves a folder. D200X has buttons and knobs. */}
+          {path.length > 0 && !extraInputs && (wideHoldUp ?? !assignments?.["btn:13"]) &&
+            <p className="home-wide-hint"><Icon name="arrowUp" />{t("home.wideHoldUp")}</p>}
           <div className="home-screen">
             <div className="folder-slots">
-              {keys.map((item, i) => {
+              {keys.map((entry, i) => {
+                const item = tapOf(entry);
+                const held = holdLabel?.(entry?.long_press);
                 const locked = reserved(i);
-                const kind = locked ? " is-reserved" : !item ? " is-empty" : folder(item) ? " is-folder" : item.type === "app" ? " is-app" : "";
+                const kind = locked ? " is-reserved" : !entry ? " is-empty" : folder(item) ? " is-folder" : item.type === "app" ? " is-app" : "";
                 return <button key={i} type="button"
                   className={"home-key" + kind + (slot === i ? " is-selected" : "") + drop("slot" + i)}
                   aria-pressed={slot === i}
-                  draggable={!!item && !locked}
+                  draggable={!!entry && !locked}
                   onDragStart={e => {
+                    onInteraction?.(true);
                     dragged.current = { path, page, slot: i };
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(i));
                   }}
-                  onDragEnd={() => { dragged.current = null; setOver(null); }}
+                  onDragEnd={() => { dragged.current = null; setOver(null); onInteraction?.(false); }}
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
-                  onClick={() => select(i)}>
+                  onClick={() => select(i)}
+                  // A double click opens a folder, as its Open button does; a click only selects.
+                  onDoubleClick={() => { if (folder(item)) open(i); }}
+                  title={folder(item) ? t("home.openHint", { name: item.name }) : undefined}>
                   <span className="key-num">{i + 1}</span>
-                  <SlotFace item={item} t={t} missing={missing.includes(item?.path)}
-                            reservedLabel={locked ? assignmentLabel?.(i) || t("profiles.none") : undefined} />
+                  {held && <span className="hold-badge" title={t("press.hold") + " · " + held}>
+                    {item || locked ? `0.8s · ${held}` : t("press.hold")}
+                  </span>}
+                  {held && !item && !locked
+                    ? <span className="home-key-label">{held}</span>
+                    : <SlotFace item={item} t={t} missing={missing.includes(item?.path)} actionLabel={actionLabel}
+                                reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />}
                 </button>;
               })}
             </div>
+            {bottom}
           </div>
+          {below}
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
+        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>
           </div>
           {error && <p role="alert" className="error-text home-error"><Icon name="alert" />{error}</p>}
           {reserved(slot) ? <div className="page-default">
-            <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("profiles.none") })}</p>
-            <p className="muted">{t("home.assigned")}</p>
-            {onEditKey && <button type="button" className="btn btn-sm" onClick={() => onEditKey(slot)}>
-              <Icon name="keyboard" />{t("home.editKey")}<Icon name="arrowRight" />
+            <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("action.keyOff") })}</p>
+            {hiddenText(key, t) && <p className="hidden-under"><Icon name="alert" />{hiddenText(key, t)}</p>}
+            {folder(key) && <button type="button" className="btn btn-sm folder-open" onClick={() => open(slot)}>
+              <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
             </button>}
+            <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
+            {slotActions?.(slot)}
+            {editHold}
           </div> : <>
+            {holdPicker && folder(key) && <span className="field-label">{t("press.tap")}</span>}
             {folder(key)
-              ? <button type="button" className="btn btn-primary folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
+              ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
                   <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
                 </button>
-              : <Field label={t("home.function")} htmlFor={ids + "fn"}>
-                  <span className="picker">
+              : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
+                       hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
+                  {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
                     <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
                       {key?.type === "app" && <option value="app">{key.name}</option>}
+                      {actionLabel?.(key) && <option value={key}>{actionLabel(key)}</option>}
                       <option value="">{t("home.emptyOption")}</option>
-                      {[...features, "page_prev", "page_next", "up", "home"].map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
+                      {homeOptions.map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
                     </select>
-                  </span>
+                  </span>}
                   {(!key || key.type === "app") && <div className="field-row">
                     {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
-                    <AppPicker key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
+                    <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
                   </div>}
                 </Field>}
+            {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
+            {editHold}
 
-            {canMakeFolder && <form className="home-field" onSubmit={submit}>
-              <label className="field-label" htmlFor={ids + "name"}>{t(folder(key) ? "home.folderName" : "home.newFolder")}</label>
+            {folder(key) && <form className="home-field" onSubmit={submit}>
+              <label className="field-label" htmlFor={ids + "name"}>{t("home.folderName")}</label>
               <div className="field-row">
-                <input id={ids + "name"} className="control" placeholder={folder(key) ? key.name : t("home.folderPlaceholder")}
-                       value={name} onChange={e => { setName(e.target.value); setError(""); }} />
-                <button type="submit" className="btn" disabled={!name.trim()}>
-                  {folder(key) ? t("profiles.rename") : <><Icon name="plus" />{t("home.folder")}</>}
-                </button>
+                <input id={ids + "name"} className="control" placeholder={key.name}
+                       value={name} onChange={e => { onBegin?.(); setName(e.target.value); setError(""); }} />
+                <button type="submit" className="btn" disabled={!name.trim()}>{t("profiles.rename")}</button>
               </div>
             </form>}
 
             {folder(key) && <Field label={t("home.look")}>
               <div className="field-row">
                 <label className="color-swatch" title={t("home.color")}>
-                  <input type="color" aria-label={t("home.color")} value={key.color || "#7aa2f7"}
+                  <input type="color" onClick={() => onBegin?.()} aria-label={t("home.color")} value={key.color || "#7aa2f7"}
                          onChange={e => replace({ ...key, color: e.target.value })} />
                   <span>{t("home.color")}</span>
                 </label>
                 <label className="btn btn-sm file-btn">
                   <Icon name="image" />{t("home.icon")}
-                  <input type="file" className="visually-hidden" accept="image/png,image/jpeg,image/webp"
+                  <input type="file" onClick={() => onBegin?.()} className="visually-hidden" accept="image/png,image/jpeg,image/webp"
                     onChange={async e => {
                       const file = e.target.files[0];
                       if (!file) return;
@@ -284,14 +343,14 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
                 {key.icon && <button type="button" className="btn btn-sm btn-quiet" onClick={() => replace({ ...key, icon: undefined })}>{t("home.resetIcon")}</button>}
               </div>
               <div className="field-row">
-                <AppPicker key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
+                <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
                   onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />
               </div>
             </Field>}
 
-            {key && <Field label={t("home.moveTitle")}>
+            {keys[slot] && <Field label={t("home.moveTitle")}>
               <TransferControls key={JSON.stringify([path, page, slot])}
-                {...{ pages, assignments, path, page, slot, transfer }} />
+                {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
             </Field>}
 
             {folder(key) && <div className="home-field danger-zone">
@@ -302,7 +361,7 @@ export default function FolderEditor({ pages, assignments, assignmentLabel, onEd
               }}><Icon name="trash" />{t("bin.delete")}</button>
             </div>}
           </>}
-        </aside>
+        </aside>}
       </div>
       <FolderTrash {...{ saved, trash, pages, assignments, emptied }} onChange={onTrash} />
     </section>

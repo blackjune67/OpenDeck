@@ -2,19 +2,8 @@ import React from "react";
 import { NONE, currentRotation, rotationFunctions } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
-import { actionName, slotName } from "../slotLabels.js";
+import { actionName, rotationLabel, rotationName, slotName } from "../../../shared/deck/slotLabels.js";
 import { Cap } from "./Cap.jsx";
-
-function rotationLabel(fn, deck, t) {
-  if (fn.single) return t("rotate.both", { label: t.action(fn.id, deck.actions.find((a) => a.id === fn.id)?.label ?? fn.id) });
-  const up = deck.actions.find((a) => a.id === fn.right);
-  return t.rotation(fn.id, up ? up.label.replace(/\s+(up|next|down|previous)$/i, "") : fn.id);
-}
-
-function rotationName(cur, deck, t) {
-  if (cur.kind === "none") return null;
-  return cur.kind === "fn" ? rotationLabel(cur.fn, deck, t) : t("rotate.customShort");
-}
 
 export function RotatePicker({ k, view, deck, onChangeMany }) {
   const t = useT();
@@ -51,7 +40,7 @@ export function Knob({ k, view, deck, selected, onSelect }) {
     </button>
   );
   const press = `knob:${k}:press`;
-  const rotName = rotationName(currentRotation(k, view, rotationFunctions(deck)), deck, t);
+  const rotName = rotationName(k, view.global, deck, t);
   return (
     <div className="knob">
       <div className="knob-row">

@@ -9,10 +9,18 @@ use serde_json::{json, Map, Value};
 pub const MAX_ACTIVE: usize = 5;
 pub const MAX_TRASH: usize = 5;
 
+const STARTER_NAME: &str = "기본프로필";
+const PREVIOUS_HOME: [&str; 10] = ["summary", "", "", "machines", "", "stocks", "", "", "", ""];
+
 /// Bring a config to the current profile shape: at least one profile, a valid active id,
 /// a trash list, and per-profile home pages and physical inputs migrated from legacy fields.
 /// Unknown fields are kept.
 pub fn normalize(cfg: &mut Value, rules: &Rules) {
+    // A config with no profiles and no legacy layout fields starts in the current layout
+    // format; any other config keeps its format until the user applies the migration.
+    let fresh = ["profiles", "inputs", "input_actions", "home_layout"]
+        .iter()
+        .all(|key| cfg.get(*key).is_none());
     for bucket in ["items", "trash"] {
         if let Some(profiles) = cfg
             .get_mut("profiles")
@@ -63,17 +71,13 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
     {
         cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
     }
-    let mut globals: Map<_, _> = ["inputs", "input_actions"]
+    // Missing physical slots stay unassigned, including when switching to a D200X later.
+    let globals: Map<_, _> = ["inputs", "input_actions"]
         .into_iter()
         .flat_map(|section| cfg[section].as_object().into_iter().flatten())
         .filter(|(key, _)| global(key))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    for (i, id) in ["A", "B", "C"].into_iter().enumerate() {
-        globals
-            .entry(format!("knob:{i}:press"))
-            .or_insert_with(|| json!(format!("profile:{id}")));
-    }
     // Retain legacy display entries even when profiles already exist. Active
     // profiles resolve screen buttons exclusively from their own assignments.
     if !cfg["input_actions"].is_object() {
@@ -84,10 +88,62 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
         .unwrap()
         .extend(globals.clone());
 
-    migrate_layouts(cfg, &globals, rules);
+    // A format-1 file can still overlay keys on its implicit home. Preserve
+    // those positions until the user explicitly resolves the migration.
+    let default_home = if fresh || super::format::is_current(cfg) {
+        rules.home_default
+    } else {
+        PREVIOUS_HOME
+    };
+    migrate_layouts(cfg, &globals, default_home);
+    // Fresh means nothing to move, checked on the result too: no profile holds keys 1–10.
+    let covered = |p: &Value| {
+        p["assignments"].as_object().is_some_and(|m| {
+            m.keys().any(|k| {
+                matches!(
+                    k.strip_prefix("btn:").and_then(|n| n.parse::<u8>().ok()),
+                    Some(0..=9)
+                )
+            })
+        })
+    };
+    if fresh && !list(&cfg["profiles"]["items"]).iter().any(covered) {
+        cfg["layout_format"] = json!(super::format::FORMAT);
+    }
+    update_starter(cfg, rules);
+    if super::format::format(cfg) <= super::format::FORMAT {
+        remove_profile_shortcuts(cfg);
+    }
 }
 
-fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules) {
+/// Keep the stable profile id. Only adopt the new defaults once,
+/// and never rearrange a saved custom layout or a legacy profile with overlays.
+fn update_starter(cfg: &mut Value, rules: &Rules) {
+    if super::format::format(cfg) != super::format::FORMAT
+        || cfg["profiles"].get("starter_version").is_some()
+    {
+        return;
+    }
+    let profiles = &mut cfg["profiles"];
+    if list(&profiles["items"]).len() != 1 || !list(&profiles["trash"]).is_empty() {
+        return;
+    }
+    let first = &mut profiles["items"][0];
+    if first["id"] != "A" || first["name"] != "A" {
+        return;
+    }
+    first["name"] = json!(STARTER_NAME);
+    if first["home_pages"] == json!([PREVIOUS_HOME])
+        && first["assignments"]
+            .as_object()
+            .is_some_and(|keys| keys.is_empty())
+    {
+        first["home_pages"] = json!([rules.home_default]);
+    }
+    profiles["starter_version"] = json!(1);
+}
+
+fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, default_home: [&str; 10]) {
     // Keep legacy config intact. Once assigned, the home follows its owner,
     // including through profile switches and profile trash/restore.
     let owner = list(&cfg["profiles"]["items"])
@@ -98,7 +154,7 @@ fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules)
             .iter()
             .all(|p| p.get("home_pages").is_none())
     });
-    let mut legacy = rules.home_default.map(String::from);
+    let mut legacy = default_home.map(String::from);
     if let Some(slots) = cfg["home_layout"].as_array() {
         legacy = std::array::from_fn(|i| {
             slots
@@ -135,15 +191,76 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let p = &cfg["profiles"];
+    let tokens: Map<_, _> = list(&p["items"])
+        .iter()
+        .map(|item| (text(&item["id"]).to_owned(), json!(base_token(item))))
+        .collect();
+    // Format 2: keys 1–10 an older OpenDeck wrote back are not part of any editor. Only
+    // their count is told, for the move; the stored profile keeps them.
+    let shown = |bucket: &str| -> Value {
+        let mut ps = p[bucket].clone();
+        if super::format::is_current(cfg) {
+            for item in ps.as_array_mut().into_iter().flatten() {
+                if let Some(m) = item["assignments"].as_object_mut() {
+                    m.retain(|k, _| !super::format::is_top_key(k));
+                }
+            }
+        }
+        ps
+    };
     json!({
         "slots": allowed,
+        "clock_styles": rules.clock_styles,
         "actions": rules.actions.iter().map(|&(id, label, directional, prefix)| {
             json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
         }).collect::<Vec<_>>(),
-        "profiles": {"active": p["active"], "items": p["items"], "trash": p["trash"],
-                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH},
+        "layout_format": super::format::format(cfg),
+        "layout_leftovers": super::format::leftovers(cfg),
+        "profiles": {"active": p["active"], "items": shown("items"), "trash": shown("trash"),
+                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH, "base_tokens": tokens},
         "global_assignments": globals,
     })
+}
+
+/// The save base of one profile: a digest of what a layout save can change in it. Only
+/// answered with deck reads, never stored. It changes with any such edit of that profile,
+/// from this dashboard, another window or the file, and not with the active profile,
+/// brightness, other profiles or a rename (a layout save never writes the name). A restart
+/// with an unchanged file keeps it, and so does a profile recreated with identical content:
+/// neither can lose an edit.
+pub fn base_token(profile: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut content = profile.clone();
+    if let Some(map) = content.as_object_mut() {
+        map.remove("name");
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// Refuse a save whose base no longer matches the stored profile: it was changed elsewhere,
+/// moved to the trash, or deleted (and maybe recreated) since the editor read it.
+fn check_base(cfg: &Value, id: &str, token: &str) -> Result<(), DomainError> {
+    let find = |bucket: &str| {
+        list(&cfg["profiles"][bucket])
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+    };
+    let (code, message) = match (find("items"), find("trash")) {
+        (Some(p), _) if base_token(&p) == token => return Ok(()),
+        (Some(_), _) => (
+            "profile_changed",
+            format!("profile {id} changed since it was read"),
+        ),
+        (None, Some(_)) => (
+            "profile_trashed",
+            format!("profile {id} was moved to the trash"),
+        ),
+        (None, None) => ("profile_deleted", format!("profile {id} was deleted")),
+    };
+    Err(DomainError::rule(Kind::Conflict, code, message))
 }
 
 fn active_index(cfg: &Value, id: &str) -> Result<usize, DomainError> {
@@ -187,29 +304,62 @@ fn next_id(cfg: &Value) -> String {
         .unwrap()
 }
 
-fn delete_plan(cfg: &Value, id: &str) -> Value {
-    let target = json!(format!("profile:{id}"));
-    let matching_slots = |map: &Value, prefix: &str| -> Vec<String> {
-        map.as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(_, value)| **value == target)
-            .map(|(key, _)| format!("{prefix}{key}"))
-            .collect()
-    };
-    let mut assigned = Vec::new();
-    for p in list(&cfg["profiles"]["items"]) {
-        let prefix = if p["id"] == cfg["profiles"]["active"] {
-            String::new()
-        } else {
-            format!("{}/", text(&p["id"]))
-        };
-        assigned.extend(matching_slots(&p["physical"], &prefix));
-        assigned.extend(matching_slots(&p["assignments"], &prefix));
+/// Retire only direct profile targets, including copies that could return on restore.
+/// Removing an override exposes the page default. An inline shortcut leaves an empty slot.
+fn remove_profile_shortcuts(cfg: &mut Value) {
+    fn retired(value: &Value) -> bool {
+        text(value).starts_with("profile:")
     }
+    fn clear_map(map: Option<&mut Value>) {
+        if let Some(map) = map.and_then(Value::as_object_mut) {
+            map.retain(|key, action| !(key.starts_with("btn:") || global(key)) || !retired(action));
+        }
+    }
+    fn clear_row(row: &mut Value) {
+        for item in row.as_array_mut().into_iter().flatten() {
+            if retired(item) {
+                *item = json!("");
+            } else if let Some(pages) = item.get_mut("pages").and_then(Value::as_array_mut) {
+                pages.iter_mut().for_each(clear_row);
+            }
+        }
+    }
+    for section in ["inputs", "input_actions"] {
+        clear_map(cfg.get_mut(section));
+    }
+    if let Some(home) = cfg.get_mut("home_layout") {
+        clear_row(home);
+    }
+    for bucket in ["items", "trash"] {
+        for profile in cfg["profiles"][bucket].as_array_mut().into_iter().flatten() {
+            for section in ["assignments", "physical"] {
+                clear_map(profile.get_mut(section));
+            }
+            if let Some(pages) = profile.get_mut("home_pages").and_then(Value::as_array_mut) {
+                pages.iter_mut().for_each(clear_row);
+            }
+            for entry in profile
+                .get_mut("folder_trash")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(pages) = entry
+                    .pointer_mut("/folder/pages")
+                    .and_then(Value::as_array_mut)
+                {
+                    pages.iter_mut().for_each(clear_row);
+                }
+            }
+        }
+    }
+}
+
+fn delete_plan(cfg: &Value) -> Value {
     let trash = list(&cfg["profiles"]["trash"]);
     let full = trash.len() >= MAX_TRASH;
-    json!({"assigned": assigned, "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
+    // Keep the response shape for existing dashboards.
+    json!({"assigned": [], "in_layout": [], "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
 }
 
 fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError> {
@@ -232,20 +382,7 @@ fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError>
         }
         trash.drain(..=trash.len() - MAX_TRASH);
     }
-    let target = json!(format!("profile:{id}"));
-    let clear = |map: &mut Value| {
-        if let Some(map) = map.as_object_mut() {
-            for action in map.values_mut().filter(|v| **v == target) {
-                *action = json!("none");
-            }
-        }
-    };
-    clear(&mut cfg["input_actions"]);
     let items = cfg["profiles"]["items"].as_array_mut().unwrap();
-    for p in items.iter_mut() {
-        clear(&mut p["assignments"]);
-        clear(&mut p["physical"]);
-    }
     let removed = items.remove(index);
     if cfg["profiles"]["active"] == id {
         cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
@@ -305,6 +442,22 @@ pub fn execute(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| text(&cfg["profiles"]["active"]));
+            // Clients from before the token may omit it; they get no concurrent-edit protection.
+            // In the new layout format a save must name its profile and base: a page loaded
+            // before the migration would otherwise put keys 1–10 back or drop the new layout.
+            let current = super::format::is_current(cfg);
+            if current
+                && (body["base_token"].as_str().is_none() || text(&body["profile_id"]).is_empty())
+            {
+                return Err(DomainError::rule(
+                    Kind::Conflict,
+                    "refresh_required",
+                    "reload the dashboard before saving: the layout format changed",
+                ));
+            }
+            if let Some(token) = body["base_token"].as_str() {
+                check_base(cfg, pid, token)?;
+            }
             let index = active_index(cfg, pid)?;
             assignments(cfg, index, body, extra, rules)?
         }
@@ -320,8 +473,14 @@ pub fn execute(
                 ));
             }
             let id = next_id(cfg);
-            let (default, assignments, home_pages, physical) = if source.is_empty() {
-                (id.clone(), json!({}), empty_home(), json!({}))
+            let (default, assignments, home_pages, physical, options) = if source.is_empty() {
+                (
+                    id.clone(),
+                    json!({}),
+                    empty_home(),
+                    json!({}),
+                    [None, None, None],
+                )
             } else {
                 let p = &cfg["profiles"]["items"][active_index(cfg, source)?];
                 (
@@ -329,6 +488,8 @@ pub fn execute(
                     p["assignments"].clone(),
                     p["home_pages"].clone(),
                     p["physical"].clone(),
+                    // The copy plays the same GIF: its file is copied with the profile.
+                    [p.get("clock_style"), p.get("wide_gif"), p.get("long_press")],
                 )
             };
             let label = name(if requested.is_empty() {
@@ -336,7 +497,15 @@ pub fn execute(
             } else {
                 requested
             })?;
-            let profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
+            let mut profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
+            for (key, value) in ["clock_style", "wide_gif", "long_press"]
+                .into_iter()
+                .zip(options)
+            {
+                if let Some(value) = value {
+                    profile[key] = value.clone();
+                }
+            }
             cfg["profiles"]["items"]
                 .as_array_mut()
                 .unwrap()
@@ -357,7 +526,7 @@ pub fn execute(
         }
         Command::DeletePlan(id) => {
             active_index(cfg, id)?;
-            return Ok(Outcome::Read(delete_plan(cfg, id)));
+            return Ok(Outcome::Read(delete_plan(cfg)));
         }
         Command::Delete { id, confirmed } => delete(cfg, id, confirmed)?,
         Command::Get(id) => {

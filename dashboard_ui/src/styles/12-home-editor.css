@@ -18,7 +18,7 @@
 .field-label {
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .field-hint {
@@ -50,11 +50,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 650;
+  font-weight: 590;
 }
 
 .quick-title .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .quick-desc {
@@ -65,7 +65,20 @@
 .quick-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* 기능 키 묶음과 폴더 묶음 사이에 세로 구분선 */
+.quick-group {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.quick-group + .quick-group {
+  padding-left: 16px;
+  border-left: 1px solid var(--hair-strong);
 }
 
 .chip-btn {
@@ -73,9 +86,9 @@
   padding: 0 16px;
   background: var(--card-2);
   border: 1px solid var(--hair-strong);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 510;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease);
 }
@@ -86,8 +99,8 @@
 
 .chip-btn[aria-pressed=true] {
   background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--indicator);
+  color: var(--accent-text);
 }
 
 .quick-note {
@@ -110,10 +123,20 @@
   gap: 8px;
 }
 
+.setup-name {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+}
+
+.setup-plan > .error-text {
+  margin: 0;
+}
+
 .setup-label {
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .setup-items {
@@ -131,7 +154,7 @@
   gap: 4px;
   padding: 3px 10px;
   background: var(--raised);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: 13px;
 }
 
@@ -142,7 +165,7 @@
 
 .setup-items li.is-app {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   padding-right: 4px;
 }
 
@@ -159,7 +182,7 @@
   padding: 0;
   background: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   color: inherit;
 }
 
@@ -219,9 +242,9 @@
   background: none;
   border: 0;
   border-radius: var(--r-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .transfer-crumb:hover {
@@ -253,7 +276,7 @@
   color: var(--text-2);
   font-family: var(--mono);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 590;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease);
 }
@@ -264,9 +287,9 @@
 }
 
 .transfer-page[aria-current] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
 }
 
 .transfer-page.is-add {
@@ -307,7 +330,7 @@
   overflow: hidden;
   background: linear-gradient(180deg, var(--key-face), var(--key-face-2));
   border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   color: #e3e8f0;
   text-align: center;
   transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease),
@@ -349,7 +372,7 @@
   width: 38px;
   height: 38px;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: var(--r-btn);
 }
 
 .home-key-label {
@@ -357,7 +380,7 @@
   max-width: 100%;
   overflow: hidden;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 590;
   line-height: 1.3;
   overflow-wrap: anywhere;
   -webkit-line-clamp: 2;
@@ -366,12 +389,46 @@
 
 .home-key-flag {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-btn);
   background: rgba(255, 255, 255, 0.08);
   color: #a9b3c4;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 590;
   white-space: nowrap;
+}
+
+/* 프로필 키에 가려진 폴더·앱: 지워지지 않았다는 것을 칸에서도 알 수 있게 이름만 작게 */
+.home-key-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  color: #8b95a7;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-key-hidden .icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.hidden-under {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 510;
+}
+
+.hidden-under .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--warn);
 }
 
 .home-key-flag.is-error {
@@ -390,7 +447,7 @@
 }
 
 .home-key.is-empty .home-key-label {
-  font-weight: 500;
+  font-weight: 510;
 }
 
 .home-key.is-reserved {
@@ -399,15 +456,15 @@
 }
 
 .home-key.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+  border-color: var(--indicator);
+  box-shadow: none;
 }
 
 .home-key.is-drop-target,
 .transfer-page.is-drop-target,
 .transfer-crumb.is-drop-target,
 .transfer-up.is-drop-target {
-  outline: 2px dashed var(--accent);
+  outline: 1px dashed var(--indicator);
   outline-offset: 2px;
   background-color: var(--accent-soft);
 }
@@ -436,7 +493,7 @@
 /* inspector for the selected home slot */
 .home-inspector {
   position: sticky;
-  top: 24px;
+  top: calc(var(--topbar) + 16px);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -462,7 +519,8 @@
 }
 
 .home-inspector .inspector-head + .home-field,
-.home-inspector .inspector-head + .folder-open {
+.home-inspector .inspector-head + .folder-open,
+.inspector .inspector-head + .home-field {
   padding-top: 0;
   border-top: 0;
 }
@@ -525,7 +583,7 @@
 
 .color-swatch:focus-within,
 .file-btn:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -543,8 +601,8 @@
 }
 
 .app-picker-anchor > .btn.is-open {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--indicator);
+  box-shadow: none;
 }
 
 /* The list opens directly under its button (a native select popup can't be placed). */
@@ -584,6 +642,52 @@
   outline: none;
 }
 
+/* 내 앱 · 시스템 앱. 검색하면 두 목록을 함께 찾고, 어느 탭도 고른 상태로 보이지 않는다. */
+.app-menu-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.app-menu-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 6px 8px 8px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 510;
+  cursor: pointer;
+}
+
+.app-menu-tab:hover {
+  color: var(--text);
+}
+
+.app-menu-tab.is-selected {
+  border-bottom-color: var(--indicator);
+  color: var(--text);
+}
+
+.app-menu-count {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.app-menu-heading {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 590;
+}
+
 .app-menu-list {
   max-height: 264px;
   margin: 0;
@@ -603,13 +707,13 @@
 
 .app-menu-item.is-active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .app-menu-name {
   overflow: hidden;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 510;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -697,7 +801,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: 590;
 }
 
 .bin-row .field-hint {
@@ -742,7 +846,7 @@
   .home-key {
     padding: 18px 2px 4px;
     gap: 2px;
-    border-radius: 8px;
+    border-radius: var(--r-btn);
   }
 
   .home-key-face {
@@ -763,7 +867,8 @@
     font-size: 11px;
   }
 
-  .home-key-flag:not(.is-error) {
+  .home-key-flag:not(.is-error),
+  .home-key-hidden {
     display: none;
   }
 
@@ -781,4 +886,87 @@
 
 .home-key-face:empty {
   display: none;
+}
+
+/* D200: 와이드 키 길게 누르기로 상위로 나간다는 안내 */
+.home-wide-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+}
+
+.home-wide-hint .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- one device editor: bottom shared keys, scope note, device action ---------- */
+.deck-bottom {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 720px;
+  margin: 10px auto 0;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.deck-bottom .key {
+  aspect-ratio: 1;
+}
+
+.deck-bottom .key.is-wide {
+  aspect-ratio: auto;
+}
+
+/* The D200X buttons and knobs: a panel as wide as the device screen above it (.home-screen).
+   Its contents span the key grid (.folder-slots, at most 720px, centered inside the screen's
+   1px border and 16px padding), buttons at the grid's left edge and knobs at its right. */
+.home-main .extras {
+  justify-content: space-between;
+  max-width: none;
+  margin: 4px 0 0;
+  padding: 14px max(16px, calc((100% - 722px) / 2));
+  background: var(--deck-body);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  border-radius: var(--r-lg);
+}
+
+/* When the knobs wrap onto their own line, they still end at the grid's right edge. */
+.home-main .extras-group:last-child {
+  margin-left: auto;
+}
+
+/* Narrow windows: the screen's padding drops to 8px; keep the contents on the key grid. */
+@media (max-width: 690px) {
+  .home-main .extras {
+    padding: 12px 8px;
+  }
+}
+
+.home-main .deck-note {
+  margin: 0;
+}
+
+.scope-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  word-break: keep-all;
+}
+
+.scope-hint.is-alert {
+  color: var(--danger, #e5484d);
+  font-weight: 590;
+}
+
+.slot-action .cover-warning {
+  margin-top: 6px;
 }

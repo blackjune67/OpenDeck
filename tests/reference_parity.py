@@ -13,7 +13,6 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-import button_overlay
 import dashboard
 import i18n
 import market
@@ -27,6 +26,24 @@ def snapshot(binary, config, fixture, page, view=None):
     if view:
         args += ["--view", view]
     return json.loads(subprocess.check_output(args, text=True))
+
+
+def check_keys(native, expected, page, lang):
+    # The feature content follows the reference. OpenDeck owns its navigation row.
+    ko = lang == "ko"
+    machines = "머신" if ko else "Machines"
+    header = {1: "1/3 페이지", 2: "한도", 6: "3/3 페이지"} if ko else {1: "Page 1/3", 2: "Limits", 6: "Page 3/3"}
+    assert native[:10] == expected[:10], (lang, page, native, expected)
+    nav = [(k["header"], k["title"], k["sub"]) for k in native[10:]]
+    blank = ("", "", "")
+    level = {2: 80, 6: 50}.get(page)
+    hint = (f"길게: 밝기 {level}" if ko else f"Hold: bright {level}") if level else ""
+    assert nav == [
+        blank if page == 2 else ("이전" if ko else "Prev", "◀", machines if page == 6 else ""),
+        (header[page], "홈" if ko else "Home", hint),
+        blank if page == 2 else ("다음" if ko else "Next", "▶", machines if page == 1 else ""),
+        blank,
+    ], (lang, page, nav)
 
 
 def market_keys(binary, config, fixture):
@@ -44,7 +61,6 @@ def market_keys(binary, config, fixture):
             "input_actions": {"btn:2": "volume_up", "btn:4": "media_next", "btn:7": "none"},
         }
         config.write_text(json.dumps(settings))
-        names = {"volume_up": "Volume up", "media_next": "Next track"}
         indices = [market.Index("KOSPI", "2,500.00", 0.12, "OPEN"), market.Index("KOSDAQ", "789.30", -1.2, "CLOSE")]
         with patch.object(i18n, "LANG", lang):
             for i, (view, quotes) in enumerate(zip(market.VIEWS, by_view)):
@@ -54,14 +70,12 @@ def market_keys(binary, config, fixture):
                         "indices": [dataclasses.asdict(ix) for ix in indices],
                         "breadth": [60, 32],
                     }))
-                    nxt = market.VIEW_LABEL[market.VIEWS[(i + 1) % 6]]
-                    expected = {**pages.page_market(view, rows), **pages.nav(6, 8, 50, ("보기", f"→ {nxt}"))}
-                    expected = button_overlay.overlay_assignments(expected, settings["input_actions"], names.__getitem__)
+                    expected = dashboard.screen_keys(pages.page_market(view, rows))
                     native = snapshot(binary, config, fixture, 6, view)
-                    assert native["keys"] == dashboard.screen_keys(expected), (lang, view, native["keys"], dashboard.screen_keys(expected))
+                    check_keys(native["keys"], expected, 6, lang)
                     wide = [row[0] for row in native["wide"]]
                     assert wide == ["KOSPI", "2,500.00", "+0.12%", "KOSDAQ", "789.30", "-1.20%",
-                                    "▲ 60", "▼ 32", i18n.tr(f"{market.VIEW_LABEL[view]} · 장중")]
+                                    f"{i+1}/{len(market.VIEWS)}", "▲ 60", "▼ 32", i18n.tr(f"{market.VIEW_LABEL[view]} · 장중")]
 
 
 def limit_keys(binary, config, fixture):
@@ -87,9 +101,13 @@ def limit_keys(binary, config, fixture):
         with patch.object(i18n, "LANG", lang), patch.object(pages, "until", lambda dt, at=now: usage.until(dt, at)):
             for page in (1, 2):
                 body = pages.page_summary(models, StudioState(True, [], "hooks"), now) if page == 1 else pages.page_grid(models, now)
-                expected = dashboard.screen_keys({**body, **pages.nav(page, 8, 80)})
+                expected = dashboard.screen_keys(body)
+                if page == 1:
+                    # These columns are reserved for the fourth and fifth services.
+                    for i in (3, 4, 8, 9):
+                        expected[i] = {**expected[i], "header": "", "title": "", "sub": ""}
                 native = snapshot(binary, config, fixture, page)["keys"]
-                assert native == expected, (lang, page, native, expected)
+                check_keys(native, expected, page, lang)
 
 
 def local_mole(binary, config):
@@ -115,11 +133,6 @@ case "$body" in
     *hw.memsize*) printf '%s\n' '17179869184' '22' '34' '209715200' '52428800' '1700000000' ;;
     *'mo status --json'*) echo '{"health_score":87,"top_processes":[{"name":"Fixture CPU","cpu":12}]}' ;;
     *'wc -l'*) printf '%s\n' '2' '1048576' ;;
-    *'herdr-core ls --json'*) echo '{"terminals":[]}' ;;
-    *'gitat()'*) printf '%s\0' '/worktrees/a/clean' 'topic' '0' '1700000000' 'main' '0' ;;
-    *'ps -axo pid='*)
-        printf '%s\0' '10' '{"id":"remote","pid":10,"project":"Fixture","host":"Remote","agent":"codex","status":"blocked","top":true,"updated":@NOW@}'
-        ;;
     *'agy_usage.json'*) echo '{"checked":@NOW@,"code":0,"payload":{"status":"SUCCESS","command":{"data":{"groups":[{"name":"fixture","buckets":[{"window":"5h","remaining_fraction":0.75},{"window":"weekly","remaining_fraction":0.82}]}]}}}}' ;;
     *) exit 2 ;;
 esac
@@ -128,8 +141,6 @@ esac
     env = {**os.environ, "HOME": str(home), "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
     config.write_text(json.dumps({
         "ui_lang": "ko", "machines": [{"name": "Remote", "ssh": "fixture-mac", "mole": True}],
-        "studio": {"enabled": True, "host": "fixture-mac", "worktree_globs": ["~/worktrees/*/*"]},
-        "hooks": {"hosts": ["fixture-mac"]},
         "agy": {"enabled": True, "host": "fixture-mac"},
     }))
     def keys(page):
@@ -139,13 +150,9 @@ esac
     machine = keys(17)
     assert [k["title"] for k in machine[:6]] == ["87", "22%", "66%", "50GB", "1.0GB", "Fixture CPU"]
     assert machine[9]["sub"] == "1.0GB · 2개"
-    wt = keys(16)[0]
-    assert (wt["header"], wt["title"], wt["sub"]) == ("a", "정리 가능", "clean · 앞섬 0")
-    agent = keys(3)[0]
-    assert (agent["header"], agent["title"], agent["sub"]) == ("Fixture · Remote", "결정 1", "X1 · 실행 0")
     limits = keys(2)
     assert (limits[1]["title"], limits[6]["title"]) == ("75%", "82%")
-    print("SSH command fixtures exercised the full Rust binary for remote machine, worktree, agent, and agy data.")
+    print("SSH command fixtures exercised the full Rust binary for remote machine and agy data.")
 
 
 def invalid_args(binary):
@@ -182,7 +189,7 @@ def main(binary):
         invalid_args(binary)
         if "--live" in sys.argv[2:]:
             local_mole(binary, config)
-    print("Reference key parity passed for six market views, missing data, overlays, and both LLM pages in Korean and English.")
+    print("Reference key parity passed for six market views, missing data, protected keys, and both LLM pages in Korean and English.")
 
 
 if __name__ == "__main__":

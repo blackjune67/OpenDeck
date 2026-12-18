@@ -1,8 +1,35 @@
 /target/
 __pycache__/
 config.json
+# Backups made before a layout migration (next to the config they copy)
+*.backups/
 .DS_Store
 dashboard_ui/node_modules/
 
 # Local planning notes and work logs
-/docs/
+/.omo/
+# docs/ holds local plans and notes; only docs/public/ is tracked.
+/docs/*
+!/docs/public/
+/.debug-journal.md
+
+# Personal and scratch configs (config.example.json stays tracked)
+config.*.json
+!config.example.json
+
+# Signing material and secrets
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+.env
+.env.*
+
+# Editor, tool and log files
+.vscode/
+.idea/
+.openidea/
+*.swp
+.ouroboros/
+*.log

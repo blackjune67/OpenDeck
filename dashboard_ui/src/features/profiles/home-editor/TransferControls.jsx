@@ -3,7 +3,7 @@ import { isFolder, reservedSlot } from "../../../domain/folderTransfer.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 
-export default function TransferControls({ pages, assignments, path, page, slot, transfer }) {
+export default function TransferControls({ pages, assignments, path, page, slot, transfer, onBegin }) {
   const t = useT();
   const [choice, setChoice] = React.useState("");
   const source = path.reduce((rows, [p, i]) => rows[p][i].pages, pages)[page][slot];
@@ -25,7 +25,7 @@ export default function TransferControls({ pages, assignments, path, page, slot,
 
   return <div className="transfer-controls">
     <label className="transfer-destination"><span className="visually-hidden">{t("home.destination")}</span>
-      <span className="picker"><select aria-label={t("home.destination")} value={JSON.stringify(selected)} onChange={e => setChoice(e.target.value)}>
+      <span className="picker"><select aria-label={t("home.destination")} value={JSON.stringify(selected)} onChange={e => { onBegin?.(); setChoice(e.target.value); }}>
         {groups.map(({ label, options }) => <optgroup key={JSON.stringify(options[0])} label={label}>
           {options.map(option => {
             const value = JSON.stringify(option);

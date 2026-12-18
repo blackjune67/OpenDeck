@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key><string>OpenDeck</string>
+    <key>CFBundleName</key><string>OpenDeck</string>
+    <key>CFBundleExecutable</key><string>OpenDeck</string>
+    <key>CFBundleIdentifier</key><string>com.github.blackjune67.OpenDeck</string>
+    <key>CFBundleIconFile</key><string>OpenDeck.icns</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 jakeparkcolde · MIT License</string>
+    <key>SUFeedURL</key><string>https://github.com/blackjune67/OpenDeck/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>OpkCD9nrFMDAF2caT4pxknRz6qjxIK0JFLJJnkpay/k=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUAutomaticallyUpdate</key><false/>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>OpenDeck uses automation to run actions assigned to your deck controls.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>OpenDeck can check machines you configure on your local network.</string>
+</dict>
+</plist>

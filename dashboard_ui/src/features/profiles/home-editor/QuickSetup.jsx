@@ -1,65 +1,101 @@
+import { tapOf } from "../../../domain/pressActions.js";
 import React from "react";
 import AppPicker from "../app-picker/AppPicker.jsx";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
-import { presets, planSetup, addSetup } from "../../../domain/quickSetup.js";
+import { containsName } from "../../../domain/folderTransfer.js";
+import { EMPTY_FOLDER, addSetup, createdSlot, featureSetups, folderSetups, isFeatureSetup, needsApp, planSetup, presets, uniqueName } from "../../../domain/quickSetup.js";
 
-export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate }) {
+export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate, onInteraction }) {
   const t = useT();
+  const nameId = React.useId();
   const [name, setName] = React.useState("");
   const [app, setApp] = React.useState(null);
-  const { existing, page, slot } = name ? planSetup(pages, assignments, name) : {};
-  const media = name === "미디어";
-  const close = () => { setName(""); setApp(null); };
+  const [typed, setTyped] = React.useState("");
+  const [picking, setPicking] = React.useState(false);
+  // Opening a preset is just inspection. Keep unfinished input and the app
+  // picker on their original profile until the user adds or cancels.
+  const pending = picking || !!app || !!typed;
+  React.useEffect(() => {
+    if (!pending || !onInteraction) return;
+    onInteraction(true);
+    return () => onInteraction(false);
+  }, [pending]);
+  const { existing, at, page, slot } = name ? planSetup(pages, assignments, name) : {};
+  // Folder presets need an app: 미디어 for its player, 개발 for what it holds. An empty folder does not.
+  const media = !!name && needsApp(name);
+  const feature = isFeatureSetup(name);
+  const empty = name === EMPTY_FOLDER;
+  // An empty folder takes the typed name, or 새 폴더 (새 폴더 1, 2… when taken). A typed name
+  // that a folder already uses is refused, as renaming a folder refuses it.
+  const defaultName = uniqueName(pages, t("quick.emptyFolderName"));
+  const emptyName = typed.trim() || defaultName;
+  const taken = empty && !!typed.trim() && containsName(pages, emptyName);
+  // Feature chips name the key in the current language; folder chips are the folder's name.
+  const label = id => isFeatureSetup(id) ? t("home." + id) : id === EMPTY_FOLDER ? t("quick.emptyFolder") : id;
+  const folderName = id => id === EMPTY_FOLDER ? emptyName : id;
+  const chip = id => <button key={id} type="button" className="chip-btn" aria-pressed={id === name}
+    onClick={() => { setName(id === name ? "" : id); setApp(null); setTyped(""); }}>{label(id)}</button>;
+  const close = () => { setName(""); setApp(null); setTyped(""); };
   return <div className="quick-setup">
     <div className="quick-head">
       <span className="quick-title"><Icon name="sparkles" />{t("quick.title")}</span>
-      <span className="quick-desc">{t("quick.desc")}</span>
     </div>
     <div className="quick-chips" role="group" aria-label={t("quick.title")}>
-      {Object.keys(presets).map(label =>
-        <button key={label} type="button" className="chip-btn" aria-pressed={label === name}
-                onClick={() => { setName(label === name ? "" : label); setApp(null); }}>{label}</button>)}
+      <span className="quick-group" role="group" aria-label={t("quick.features")}>{featureSetups.map(chip)}</span>
+      <span className="quick-group" role="group" aria-label={t("quick.folders")}>{folderSetups.map(chip)}</span>
     </div>
     {quickPages.map(({ page, name }) => {
-      const slot = pages[page]?.findIndex(key => key?.pages && key.name === name);
+      const key = isFeatureSetup(name);
+      const slot = pages[page]?.findIndex(k => key ? tapOf(k) === name : k?.pages && k.name === name);
       return slot >= 0 && <p key={page} className="quick-note" role="status">
-        {t("quick.full", { name, page: page + 1, slot: slot + 1 })}
+        {t(key ? "quick.fullKey" : "quick.full", { name: label(name), page: page + 1, slot: slot + 1 })}
       </p>;
     })}
     {name && <div className="setup-plan">{existing ? <>
-      <p className="quick-note" role="status">{name} · {t("home.duplicate")}</p>
+      <p className="quick-note" role="status">{feature
+        ? t("quick.existsKey", { name: label(name), page: at[0] + 1, slot: at[1] + 1 })
+        : <>{name} · {t("home.duplicate")}</>}</p>
       <div className="setup-actions">
         <button type="button" className="btn btn-sm btn-quiet" onClick={close}>{t("dialog.cancel")}</button>
         <button type="button" className="btn btn-sm" onClick={() => {
-          navigate(existing, 0);
+          // A feature key opens its page with the key selected; a folder opens at its first page.
+          navigate(existing, at ? at[0] : 0, at ? at[1] : 0);
           setName("");
-        }}>{t("quick.open")}</button>
+        }}>{t(feature ? "quick.openPage" : "quick.open")}</button>
       </div>
     </> : <>
-      <div className="setup-preview">
+      {!feature && !empty && <div className="setup-preview">
         <span className="setup-label">{t("quick.contents", { name })}</span>
         <ul className="setup-items">
-          {presets[name].map(id => <li key={id}>{t("home." + id)}</li>)}
-          {name === "모니터링" && <li className="is-sub">CPU · {t("quick.metrics")}</li>}
+          {presets[name].map(id => <li key={id}>{t(id === "summary" ? "quick.summary" : "home." + id)}</li>)}
           {app ? <li className="is-app">{app.name}
             <button type="button" className="setup-remove" aria-label={t("quick.removeApp", { name: app.name })} onClick={() => setApp(null)}><Icon name="x" /></button>
           </li> : media && <li className="is-missing">{t("quick.needApp")}</li>}
         </ul>
         <div className="field-row">
-          <AppPicker key={name} app={app} pages={pages} onPick={setApp} />
+          <AppPicker key={name} app={app} pages={pages} onPick={setApp} onInteraction={setPicking} />
         </div>
-      </div>
-      <p className="quick-note" role="status">{t(page === pages.length ? "quick.full" : "quick.place",
-        { name, page: page + 1, slot: slot + 1 })}</p>
+      </div>}
+      {empty && <div className="setup-name">
+        <label className="setup-label" htmlFor={nameId}>{t("home.folderName")}</label>
+        <input id={nameId} className="control" placeholder={defaultName} value={typed}
+               aria-invalid={taken || undefined} onChange={e => setTyped(e.target.value)} />
+      </div>}
+      {taken ? <p className="error-text" role="alert"><Icon name="alert" />{t("home.duplicate")}</p>
+      : <p className="quick-note" role="status">{t(feature ? (page === pages.length ? "quick.fullKey" : "quick.placeKey")
+        : empty ? (page === pages.length ? "quick.fullEmpty" : "quick.placeEmpty")
+        : page === pages.length ? "quick.full" : "quick.place", { name: feature ? label(name) : folderName(name), page: page + 1, slot: slot + 1 })}</p>}
       <div className="setup-actions">
         <button type="button" className="btn btn-sm btn-quiet" onClick={close}>{t("dialog.cancel")}</button>
-        <button type="button" className="btn btn-sm btn-primary" disabled={media && !app} onClick={() => {
-          onChange(addSetup(pages, assignments, name, app),
-            page === pages.length ? { page, name } : undefined);
-          navigate([[page, slot]], 0);
+        <button type="button" className="btn btn-sm btn-primary" disabled={(media && !app) || taken} onClick={() => {
+          onChange(addSetup(pages, assignments, name, app, emptyName),
+            page === pages.length ? { page, name: folderName(name) } : undefined);
+          // Select what was made: the new key, or the new folder's first empty slot.
+          if (feature) navigate([], page, slot);
+          else navigate([[page, slot]], 0, createdSlot(name, app));
           close();
-        }}>+ {name}</button>
+        }}>+ {label(name)}</button>
       </div>
     </>}</div>}
   </div>;

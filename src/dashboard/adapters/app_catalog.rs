@@ -2,12 +2,12 @@
 
 use crate::dashboard::application::ports::AppCatalog;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 pub struct SystemApps;
 
 impl AppCatalog for SystemApps {
-    fn list(&self) -> BTreeSet<String> {
+    fn list(&self) -> BTreeMap<String, &'static str> {
         crate::apps::catalog()
     }
 

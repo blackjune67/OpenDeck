@@ -32,6 +32,8 @@ pub struct Tile {
     pub ratio: Option<f64>,
     pub raw_header: bool,
     pub header_fg: Option<&'static str>,
+    /// A drawn symbol in the middle of the key, with `header` as a small name above it.
+    pub symbol: Option<Symbol>,
 }
 impl Default for Tile {
     fn default() -> Self {
@@ -58,6 +60,7 @@ pub fn tile(
         ratio: None,
         raw_header: false,
         header_fg: None,
+        symbol: None,
     }
 }
 pub type Tiles = BTreeMap<u8, Tile>;
@@ -65,8 +68,40 @@ pub fn blank() -> Tiles {
     (0..10).map(|i| (i, Tile::default())).collect()
 }
 
+mod graphics;
+mod symbols;
+pub use symbols::Symbol;
+/// Snapshots retain the original list of text lines. Decorations are drawn on the device.
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
-pub struct Wide(pub Vec<Line>);
+#[serde(transparent)]
+pub struct Wide(
+    pub Vec<Line>,
+    #[serde(skip)] Vec<graphics::Shape>,
+    #[serde(skip)] Vec<graphics::Fold>,
+    #[serde(skip)] Option<Picture>,
+);
+
+/// A ready 458×196 PNG for the wide key, such as one frame of a GIF. It is sent as it is.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// The animation it belongs to and its frame. Equal ids mean equal bytes.
+    pub id: u64,
+    pub index: usize,
+    png: std::sync::Arc<Vec<u8>>,
+}
+
+impl Picture {
+    /// The PNG's size, which sets how long the device takes to receive it.
+    pub fn bytes(&self) -> usize {
+        self.png.len()
+    }
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        (self.id, self.index) == (other.id, other.index)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line(
     pub String,
@@ -93,6 +128,13 @@ impl Wide {
         align: Align,
     ) {
         self.0.push(Line(text.into(), x, y, size, color, align));
+    }
+    /// A wide key that shows `png` (458×196) instead of drawn text and shapes.
+    pub fn picture(id: u64, index: usize, png: std::sync::Arc<Vec<u8>>) -> Self {
+        Self(vec![], vec![], vec![], Some(Picture { id, index, png }))
+    }
+    pub fn picture_frame(&self) -> Option<&Picture> {
+        self.3.as_ref()
     }
     pub fn message(title: &str, lines: &[String]) -> Self {
         let mut wide = Self::default();
@@ -129,8 +171,19 @@ fn house(img: &mut RgbImage, left: f32, baseline: f32, w: f32, fg: Rgb<u8>) {
         let door = y > baseline - h * 0.34 && (x - cx).abs() <= w * 0.11;
         (roof || body) && !door
     };
-    let (x0, x1) = (left.floor() as i32, (left + w).ceil() as i32);
-    let (y0, y1) = (top.floor() as i32, baseline.ceil() as i32);
+    fill(img, (left, top, left + w, baseline), inside, fg);
+}
+
+/// Blends `fg` into `img` wherever `inside` holds within `bounds` (left, top, right, bottom),
+/// with 4x4 supersampling for smooth edges.
+fn fill(
+    img: &mut RgbImage,
+    (left, top, right, bottom): (f32, f32, f32, f32),
+    inside: impl Fn(f32, f32) -> bool,
+    fg: Rgb<u8>,
+) {
+    let (x0, x1) = (left.floor() as i32, right.ceil() as i32);
+    let (y0, y1) = (top.floor() as i32, bottom.ceil() as i32);
     for py in y0.max(0)..y1 {
         for px in x0.max(0)..x1 {
             let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
@@ -226,6 +279,16 @@ impl Renderer {
     }
     fn icon(&self, t: &Tile) -> Result<Vec<u8>> {
         let mut img = RgbImage::from_pixel(196, 196, color(&t.bg));
+        if let Some(symbol) = t.symbol {
+            // The name small at the top, the symbol large below it.
+            self.line(
+                &mut img,
+                &Line(t.header.clone(), 98, 30, 22., "#c0caf5", Align::Center),
+                176.,
+            );
+            symbol.draw(&mut img, 98., 114., color(t.fg));
+            return png(img);
+        }
         if t.app_icon.is_some() || t.folder_color.is_some() {
             if let Some(image) = t.app_icon.as_deref().and_then(crate::apps::decode) {
                 let small = image::imageops::resize(
@@ -352,12 +415,34 @@ impl Renderer {
         }
         png(img)
     }
-    fn wide(&self, wide: &Wide) -> Result<Vec<u8>> {
+    pub(crate) fn wide(&self, wide: &Wide) -> Result<Vec<u8>> {
+        if let Some(picture) = &wide.3 {
+            return Ok(picture.png.to_vec());
+        }
+        png(self.wide_image(wide))
+    }
+
+    fn wide_image(&self, wide: &Wide) -> RgbImage {
         let mut img = RgbImage::from_pixel(458, 196, color("#0d0e14"));
+        for shape in &wide.1 {
+            shape.draw(&mut img);
+        }
+        let previous = (!wide.2.is_empty()).then(|| {
+            let mut old = img.clone();
+            for fold in &wide.2 {
+                self.line(&mut old, &fold.previous, 432.);
+            }
+            old
+        });
         for line in &wide.0 {
             self.line(&mut img, line, 432.);
         }
-        png(img)
+        if let Some(previous) = previous {
+            for fold in &wide.2 {
+                fold.draw(&mut img, &previous);
+            }
+        }
+        img
     }
     pub fn icons(&self, tiles: &Tiles, wide: &Wide) -> Result<Icons> {
         let mut icons = tiles
@@ -378,16 +463,25 @@ impl Renderer {
 pub type Icons = BTreeMap<u8, Vec<u8>>;
 
 pub fn bundle_icons(rendered: &Icons) -> Result<Vec<u8>> {
+    bundle_entries(rendered.iter().map(|(&slot, data)| (slot, data.as_slice())))
+}
+
+/// Firmware command 0x000d takes the same ZIP format with only the changed slot.
+pub fn bundle_wide(png: &[u8]) -> Result<Vec<u8>> {
+    bundle_entries([(13, png)])
+}
+
+fn bundle_entries<'a>(entries: impl IntoIterator<Item = (u8, &'a [u8])>) -> Result<Vec<u8>> {
     let mut manifest = BTreeMap::new();
     let mut icons = BTreeMap::new();
-    for (&idx, icon) in rendered {
+    for (idx, icon) in entries {
         let name = icon_name(icon);
         let mut entry = json!({"State":0,"ViewParam":[{"Icon":name,"Text":""}]});
         if idx == 13 {
             entry["SmallViewMode"] = json!(2);
         }
         manifest.insert(format!("{}_{}", idx % 5, idx / 5), entry);
-        icons.insert(name, icon.as_slice());
+        icons.insert(name, icon);
     }
     bundle(&manifest, &icons)
 }
@@ -452,6 +546,13 @@ pub struct Event {
     pub encoder: bool,
     pub action: u8,
 }
+/// A repeated release in the same HID read must not activate the key in
+/// the folder just opened. Keep the first release for release-only devices,
+/// all encoder steps and every new press.
+pub(crate) fn dedup_releases(events: &mut Vec<Event>) {
+    events.dedup_by(|a, b| !a.encoder && a.index < 14 && a.action == 0 && a == b);
+}
+
 pub fn parse(bytes: &[u8]) -> Option<Event> {
     if bytes.get(..4)? != [0x7c, 0x7c, 1, 1]
         || u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) < 4
@@ -485,6 +586,7 @@ fn reports(cmd: u16, data: &[u8]) -> Vec<[u8; 1025]> {
 }
 
 mod transfer;
+pub(crate) use transfer::{TransferTime, SLOW_WRITE};
 
 // macOS shared access is needed for separate read/write handles. Keep the
 // process lock until both are closed, including an in-flight write on teardown.
@@ -550,20 +652,13 @@ impl Device {
         Ok((open()?, open()?))
     }
 
-    pub fn product(&self) -> String {
-        self.handle
-            .get_product_string()
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    }
-    pub fn send(&self, cmd: u16, data: &[u8]) -> Result<()> {
+    pub fn send(&self, cmd: u16, data: &[u8]) -> Result<TransferTime> {
         transfer::send(cmd, data, |report| self.handle.write(report))
     }
-    pub fn brightness(&self, level: u8) -> Result<()> {
+    pub fn brightness(&self, level: u8) -> Result<TransferTime> {
         self.send(0x000a, level.min(100).to_string().as_bytes())
     }
-    pub fn keepalive(&self) -> Result<()> {
+    pub fn keepalive(&self) -> Result<TransferTime> {
         self.send(
             6,
             format!("2|0|0|{}|0", chrono::Local::now().format("%H:%M:%S")).as_bytes(),
@@ -583,6 +678,7 @@ impl Device {
             out.extend(parse(&buf[..n]));
             wait = 0;
         }
+        dedup_releases(&mut out);
         Ok(out)
     }
 }
@@ -615,6 +711,73 @@ mod tests {
         assert!(rows[first + 2] < widest / 2);
     }
     #[test]
+    fn media_keys_draw_their_symbol_under_a_small_name() {
+        let renderer = Renderer::new().unwrap();
+        // MEDIA_PNG_DIR=dir writes each key (ko and en) and a strip of all four per language.
+        let out = std::env::var("MEDIA_PNG_DIR").ok();
+        let ids = [
+            "media_previous",
+            "media_play_pause",
+            "media_next",
+            "media_mute",
+        ];
+        for en in [false, true] {
+            let mut strip = RgbImage::from_pixel(196 * 4 + 30, 196, color("#0d0e14"));
+            let mut images = vec![];
+            for (n, id) in ids.iter().enumerate() {
+                let tile = crate::controls::media_tile(id, en).unwrap();
+                let png = renderer.icon(&tile).unwrap();
+                let img = image::load_from_memory(&png).unwrap().into_rgb8();
+                let bg = color(&tile.bg);
+                let ink = |x0: u32, x1: u32, y0: u32, y1: u32| {
+                    (y0..y1)
+                        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                        .filter(|&(x, y)| *img.get_pixel(x, y) != bg)
+                        .count()
+                };
+                // The name sits in a thin band at the top; the symbol fills the middle.
+                assert!(ink(0, 196, 14, 46) > 40, "{id}: no name at the top");
+                let symbol = ink(50, 146, 76, 152);
+                assert!(symbol > 1500, "{id}: symbol too small ({symbol}px)");
+                assert_eq!(ink(0, 196, 158, 196), 0, "{id}: nothing under the symbol");
+                if let Some(dir) = &out {
+                    let lang = if en { "en" } else { "ko" };
+                    std::fs::write(format!("{dir}/{id}-{lang}.png"), &png).unwrap();
+                }
+                image::imageops::replace(&mut strip, &img, (n * 206) as i64, 0);
+                images.push(img);
+            }
+            // Previous and Next mirror each other; the four symbols differ.
+            let (prev, next) = (&images[0], &images[2]);
+            let mirrored = (60..150)
+                .flat_map(|y| (8..188).map(move |x| (x, y)))
+                .filter(|&(x, y)| prev.get_pixel(x, y) != next.get_pixel(196 - 1 - x, y))
+                .count();
+            assert!(
+                mirrored < 200,
+                "previous is not next mirrored: {mirrored}px"
+            );
+            for i in 0..4 {
+                for j in i + 1..4 {
+                    assert_ne!(images[i], images[j], "{} and {} look alike", ids[i], ids[j]);
+                }
+            }
+            if let Some(dir) = &out {
+                let lang = if en { "en" } else { "ko" };
+                let mut bytes = vec![];
+                PngEncoder::new(&mut bytes)
+                    .write_image(
+                        strip.as_raw(),
+                        strip.width(),
+                        strip.height(),
+                        ExtendedColorType::Rgb8,
+                    )
+                    .unwrap();
+                std::fs::write(format!("{dir}/media-keys-{lang}.png"), bytes).unwrap();
+            }
+        }
+    }
+    #[test]
     fn another_session_cannot_write_until_both_handles_close() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("deck.lock");
@@ -645,6 +808,30 @@ mod tests {
                 action: 3
             })
         );
+    }
+    #[test]
+    fn clock_packet_is_a_single_wide_slot_with_the_original_png() {
+        let renderer = Renderer::new().unwrap();
+        let app = crate::app::App::new(json!({"ui_lang":"ko"}));
+        let (tiles, wide) = crate::presentation::render(&app, 1_800_000_000);
+        let icons = renderer.icons(&tiles, &wide).unwrap();
+        let full = bundle_icons(&icons).unwrap();
+        let partial = bundle_wide(&icons[&13]).unwrap();
+        eprintln!("home: {} bytes, clock: {} bytes", full.len(), partial.len());
+        assert!(partial.len() < full.len());
+        assert!(partial
+            .iter()
+            .skip(1016)
+            .step_by(1024)
+            .all(|b| !matches!(b, 0 | 124)));
+        let mut zip = zip::ZipArchive::new(Cursor::new(partial)).unwrap();
+        let layout: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(layout.as_object().unwrap().len(), 1);
+        assert_eq!(layout["3_2"]["SmallViewMode"], 2);
+        let icon = layout["3_2"]["ViewParam"][0]["Icon"].as_str().unwrap();
+        let mut png = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(icon).unwrap(), &mut png).unwrap();
+        assert!(png == icons[&13]);
     }
     #[test]
     fn firmware_safe_zip_has_button_and_wide_png() {

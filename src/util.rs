@@ -29,6 +29,20 @@ pub fn number(v: &Value) -> Option<f64> {
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
+/// RFC 3339 또는 `YYYY-MM-DD HH:MM:SS.f+09:00` 형식의 시각
+pub fn iso(v: &Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    let s = v.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(s)
+        .or_else(|_| chrono::DateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f%:z"))
+        .ok()
+        .map(|d| d.to_utc())
+}
+/// 유닉스 초 숫자 또는 [`iso`] 문자열
+pub fn timestamp(v: &Value) -> Option<i64> {
+    v.as_f64()
+        .map(|x| x as i64)
+        .or_else(|| iso(v).map(|x| x.timestamp()))
+}
 
 pub fn shell_quote(v: &str) -> String {
     format!("'{}'", v.replace('\'', "'\"'\"'"))
@@ -72,34 +86,21 @@ pub fn run(cmd: &mut Command, input: &str, timeout: u64) -> Result<Output> {
     })
 }
 
-pub fn host(host: Option<&str>, script: &str, timeout: u64) -> Result<Output> {
-    let mut command = match host {
-        Some(host) => {
-            let mut cmd = Command::new("ssh");
-            cmd.args([
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=5",
-                "--",
-                host,
-                "/bin/bash",
-                "-s",
-            ]);
-            cmd
-        }
-        None => Command::new("/bin/bash"),
-    };
-    run(
-        &mut command,
-        &format!(
-            r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+fn with_path(script: &str) -> String {
+    format!(
+        r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 {script}
 "#
-        ),
-        timeout,
     )
+}
+
+pub fn host(host: Option<&str>, script: &str, timeout: u64) -> Result<Output> {
+    let mut command = match host {
+        // The same command as always, then OpenDeck's own key if that is refused.
+        Some(host) => return crate::integrations::ssh::exec(host, &with_path(script), timeout),
+        None => Command::new("/bin/bash"),
+    };
+    run(&mut command, &with_path(script), timeout)
 }
 
 pub fn output(out: Result<Output>) -> Option<String> {

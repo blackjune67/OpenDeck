@@ -3,29 +3,30 @@
 
 use super::list;
 use serde_json::{json, Map, Value};
-use std::sync::LazyLock;
 
-static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+pub fn schema() -> Value {
     serde_json::from_str(include_str!("../schema.json")).expect("valid dashboard settings schema")
-});
+}
 
-pub fn snapshot(cfg: &Value, revision: u64) -> Value {
-    let values: Map<String, Value> = list(&SCHEMA)
+pub fn snapshot(schema: &Value, cfg: &Value, revision: u64) -> Value {
+    let values: Map<String, Value> = list(schema)
         .iter()
         .map(|spec| {
             let path = spec["path"].as_str().unwrap();
             let current = path.split('.').try_fold(cfg, |v, key| v.get(key));
+            // Older configs used null for automatic model selection.
+            let current = current.filter(|v| path != "device_model" || !v.is_null());
             (path.into(), current.unwrap_or(&spec["default"]).clone())
         })
         .collect();
-    json!({"schema": *SCHEMA, "revision": revision, "values": values})
+    json!({"schema": schema, "revision": revision, "values": values})
 }
 
-pub fn validate_patch(patch: &Map<String, Value>) -> Map<String, Value> {
+pub fn validate_patch(schema: &Value, patch: &Map<String, Value>) -> Map<String, Value> {
     patch
         .iter()
         .filter_map(|(path, value)| {
-            let error = list(&SCHEMA)
+            let error = list(schema)
                 .iter()
                 .find(|spec| spec["path"] == path.as_str())
                 .map_or_else(
@@ -63,13 +64,13 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
             value.is_null() || value.is_string(),
             "must be text or empty",
         ),
-        "enum" | "enum_int" | "enum_null" => {
+        "enum" | "enum_int" => {
             let matches = if kind == "enum_int" {
                 value
                     .as_f64()
                     .is_some_and(|v| options.iter().any(|o| o.as_f64() == Some(v)))
             } else {
-                options.contains(value) || (kind == "enum_null" && value.is_null())
+                options.contains(value)
             };
             (!matches).then(|| {
                 let options = options
@@ -80,12 +81,7 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                let choices = if kind == "enum_null" {
-                    "empty or one of"
-                } else {
-                    "one of"
-                };
-                format!("must be {choices} [{options}]")
+                format!("must be one of [{options}]")
             })
         }
         "slot_list" => valid(
@@ -98,17 +94,40 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
             }),
             "must be at most 10 slots, each empty or a known shortcut",
         ),
+        "string_list" if spec["group"] == "market" => {
+            let Some(items) = value.as_array() else {
+                return Some("must be a list of text".into());
+            };
+            if items.len() < spec["min"].as_u64().unwrap_or_default() as usize {
+                return Some("select at least one item".into());
+            }
+            if items.len() > spec["max"].as_u64().unwrap() as usize {
+                return Some("too many items".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            for item in items {
+                let Some(id) = item.as_str().filter(|s| !s.trim().is_empty()) else {
+                    return Some("empty or invalid item".into());
+                };
+                if !seen.insert(id) {
+                    return Some("duplicate item".into());
+                }
+                if spec["path"] == "market.portfolio"
+                    && !(id.len() == 6 && id.bytes().all(|c| c.is_ascii_digit()))
+                {
+                    return Some("expected six digits".into());
+                }
+                if !options.is_empty() && !options.contains(item) {
+                    return Some("unknown selection".into());
+                }
+            }
+            None
+        }
         "string_list" => valid(
             value
                 .as_array()
                 .is_some_and(|a| a.iter().all(Value::is_string)),
             "must be a list of text",
-        ),
-        "host_list" => valid(
-            value
-                .as_array()
-                .is_some_and(|a| a.iter().all(|v| v.is_string() || v.is_null())),
-            "must be a list of ssh targets (null = this Mac)",
         ),
         "object_list" => {
             let Some(rows) = value.as_array() else {

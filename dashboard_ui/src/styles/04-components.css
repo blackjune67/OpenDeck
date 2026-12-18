@@ -10,10 +10,10 @@
 }
 
 .page-title {
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 510;
+  letter-spacing: -0.022em;
 }
 
 .page-subtitle {
@@ -31,19 +31,19 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 12px;
-  background: var(--card);
-  border: 1px solid var(--hair);
-  border-radius: 999px;
-  color: var(--text-2);
-  font-size: 13px;
+  min-height: 26px;
+  padding: 0 10px;
+  background: var(--fill-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .chip b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 510;
 }
 
 .chip .icon {
@@ -54,8 +54,7 @@
 
 .chip.is-on {
   color: var(--text);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  background: var(--accent-soft);
+  background: var(--fill-4);
 }
 
 /* ---------- cards ---------- */
@@ -79,7 +78,8 @@
   align-items: center;
   gap: 8px;
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 590;
+  letter-spacing: -0.012em;
 }
 
 .card-sub {
@@ -136,20 +136,22 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 14px;
-  background: var(--raised);
-  border: 1px solid var(--hair-strong);
-  border-radius: var(--r);
-  color: var(--text);
-  font-weight: 550;
+  background: var(--fill-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-btn);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 510;
   white-space: nowrap;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--raised-2);
+  background: var(--fill-4);
+  color: var(--text);
 }
 
 .btn:active:not(:disabled) {
@@ -162,13 +164,15 @@
 
 .btn-primary {
   background: var(--accent);
-  border-color: transparent;
+  border-color: var(--lime-edge);
   color: var(--on-accent);
-  font-weight: 650;
+  font-weight: 590;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(0, 0, 0, 0.15);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .btn-quiet {
@@ -183,6 +187,8 @@
 }
 
 .btn-danger {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
   color: var(--danger);
 }
 
@@ -195,24 +201,26 @@
   background: var(--danger);
   border-color: transparent;
   color: var(--on-danger);
-  font-weight: 650;
+  font-weight: 590;
 }
 
 .btn-sm {
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .control,
 .picker select,
 .picker input {
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 12px;
-  background: var(--card-2);
-  border: 1px solid var(--hair-strong);
-  border-radius: var(--r);
+  background: var(--fill-1);
+  border: 1px solid var(--fill-4);
+  border-radius: var(--r-btn);
+  color: var(--text-2);
+  font-size: 13px;
   transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 
@@ -227,22 +235,22 @@ textarea.control {
 .control:hover,
 .picker select:hover,
 .picker input:hover {
-  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  border-color: var(--hair-strong);
 }
 
 .control:focus,
 .picker select:focus,
 .picker input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--text-2);
+  box-shadow: none;
 }
 
 select.control,
 .picker select {
   appearance: none;
   padding-right: 36px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237d8799' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   cursor: pointer;
@@ -257,12 +265,13 @@ select.control,
 .switch {
   appearance: none;
   position: relative;
-  width: 40px;
-  height: 24px;
+  flex: none;
+  width: 32px;
+  height: 18px;
   margin: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--raised-2);
-  border: 1px solid var(--hair-strong);
+  border: 0;
   cursor: pointer;
   transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease);
 }
@@ -272,22 +281,20 @@ select.control,
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  background: var(--muted);
   transition: transform var(--t) var(--ease);
 }
 
 .switch:checked {
-  background: var(--accent);
-  border-color: transparent;
+  background: var(--text-2);
 }
 
 .switch:checked::after {
-  transform: translateX(16px);
-  background: #fff;
+  transform: translateX(14px);
+  background: var(--bg);
 }
 
 .switch-text {
@@ -312,40 +319,36 @@ select.control,
 
 .action-bar {
   position: fixed;
-  right: 24px;
-  bottom: 20px;
-  left: calc(var(--sidebar) + 24px);
+  bottom: 24px;
+  left: 50%;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  max-width: 1192px;
-  margin: 0 auto;
-  padding: 10px 10px 10px 18px;
-  background: color-mix(in srgb, var(--card) 88%, transparent);
+  width: min(760px, calc(100% - 48px));
+  padding: 8px 8px 8px 16px;
+  background: var(--glass-2);
   border: 1px solid var(--hair-strong);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(14px);
+  border-radius: var(--r-card);
+  box-shadow: var(--float);
+  transform: translateX(-50%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   transition: border-color var(--t) var(--ease);
-}
-
-.action-bar.is-dirty {
-  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 /* 바꾼 것이 없으면 저장 줄을 숨긴다 (아래 내용을 가리지 않게) */
 .action-bar:not(.is-dirty) {
   opacity: 0;
   visibility: hidden;
-  transform: translateY(12px);
+  transform: translate(-50%, 12px);
   pointer-events: none;
   transition: opacity var(--t) var(--ease), transform var(--t) var(--ease), visibility 0s linear var(--t);
 }
 
 .action-bar.is-dirty {
-  transition: opacity var(--t) var(--ease), transform var(--t) var(--ease), border-color var(--t) var(--ease);
+  transition: opacity var(--t) var(--ease), transform var(--t) var(--ease);
 }
 
 .action-status {
@@ -365,11 +368,12 @@ select.control,
 }
 
 .dirty-dot {
-  width: 8px;
-  height: 8px;
+  flex: none;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--warn);
-  box-shadow: 0 0 0 3px var(--warn-soft);
+  background: var(--lime);
+  box-shadow: 0 0 0 1px var(--lime-edge);
 }
 
 .action-buttons {
@@ -388,7 +392,7 @@ select.control,
 
 .toasts {
   position: fixed;
-  top: 20px;
+  top: calc(var(--topbar) + 12px);
   right: 20px;
   z-index: 60;
   display: flex;
@@ -405,21 +409,20 @@ select.control,
   padding: 12px 8px 12px 14px;
   background: var(--card);
   border: 1px solid var(--hair-strong);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--r);
+  border-radius: var(--r-card);
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
   animation: toast-in var(--t) var(--ease);
 }
 
 .toast.is-error {
-  border-left-color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 .toast-icon {
   width: 18px;
   height: 18px;
-  color: var(--accent);
+  color: var(--ok);
 }
 
 .toast.is-error .toast-icon {
@@ -452,4 +455,16 @@ select.control,
     opacity: 0;
     transform: translateY(-6px) scale(0.98);
   }
+}
+
+/* ---------- numbers, IDs and addresses in the mono face ---------- */
+
+.usage-details dd,
+.number-field input,
+.key-num,
+.count,
+.hero-value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }

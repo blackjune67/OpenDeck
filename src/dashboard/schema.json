@@ -23,34 +23,6 @@
     "group": "general"
   },
   {
-    "path": "screensaver_min",
-    "type": "number",
-    "min": 0,
-    "default": 10,
-    "group": "general"
-  },
-  {
-    "path": "screensaver_scene",
-    "type": "enum",
-    "options": [
-      "aqua",
-      "fire",
-      "rain",
-      "beach",
-      "alternate"
-    ],
-    "default": "aqua",
-    "group": "general"
-  },
-  {
-    "path": "aquarium_fish",
-    "type": "int",
-    "min": 0,
-    "max": 99,
-    "default": 14,
-    "group": "general"
-  },
-  {
     "path": "device_brightness",
     "type": "enum_int",
     "options": [
@@ -64,12 +36,12 @@
   },
   {
     "path": "device_model",
-    "type": "enum_null",
+    "type": "enum",
     "options": [
       "D200",
       "D200X"
     ],
-    "default": null,
+    "default": "D200",
     "group": "device"
   },
   {
@@ -133,24 +105,6 @@
     "group": "server"
   },
   {
-    "path": "agent_source",
-    "type": "enum",
-    "options": [
-      "herdr",
-      "hooks"
-    ],
-    "default": "hooks",
-    "group": "agents"
-  },
-  {
-    "path": "hooks.hosts",
-    "type": "host_list",
-    "default": [
-      null
-    ],
-    "group": "agents"
-  },
-  {
     "path": "machines",
     "type": "object_list",
     "group": "machines",
@@ -193,52 +147,16 @@
     ]
   },
   {
-    "path": "studio.enabled",
-    "type": "bool",
-    "default": false,
-    "group": "studio"
-  },
-  {
-    "path": "studio.host",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.tower_space",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.tower_main_tab",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.lead_pane",
-    "type": "string",
-    "default": "",
-    "group": "studio"
-  },
-  {
-    "path": "studio.worktree_globs",
-    "type": "string_list",
-    "default": [],
-    "group": "studio"
-  },
-  {
     "path": "agy.enabled",
     "type": "bool",
     "default": false,
-    "group": "agents"
+    "group": "extras"
   },
   {
     "path": "agy.host",
     "type": "string",
     "default": "",
-    "group": "agents"
+    "group": "extras"
   },
   {
     "path": "market.enabled",
@@ -247,45 +165,48 @@
     "group": "market"
   },
   {
+    "path": "market.views",
+    "type": "string_list",
+    "min": 1,
+    "max": 6,
+    "group": "market"
+  },
+  {
+    "path": "market.movers_count",
+    "type": "int",
+    "min": 1,
+    "max": 5,
+    "default": 5,
+    "group": "market"
+  },
+  {
     "path": "market.portfolio",
     "type": "string_list",
+    "max": 10,
     "default": [],
     "group": "market"
   },
   {
     "path": "market.sectors",
     "type": "string_list",
-    "default": [],
+    "max": 10,
     "group": "market"
   },
   {
-    "path": "sound.enabled",
-    "type": "bool",
-    "default": false,
-    "group": "sound"
+    "path": "market.macro",
+    "type": "string_list",
+    "min": 1,
+    "max": 10,
+    "group": "market"
   },
   {
-    "path": "sound.volume",
-    "type": "number",
-    "min": 0,
-    "max": 1,
-    "default": 0.6,
-    "group": "sound"
+    "path": "codex.enabled",
+    "type": "bool",
+    "default": true,
+    "group": "extras"
   },
   {
     "path": "parcels.enabled",
-    "type": "bool",
-    "default": false,
-    "group": "extras"
-  },
-  {
-    "path": "flow.enabled",
-    "type": "bool",
-    "default": false,
-    "group": "extras"
-  },
-  {
-    "path": "higgsfield.enabled",
     "type": "bool",
     "default": false,
     "group": "extras"

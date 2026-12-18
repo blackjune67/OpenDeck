@@ -1,89 +1,258 @@
 /*
  * OpenDeck dashboard styles.
  *
- * Direction: a calm control panel for a desk device. Deep slate neutrals, one emerald accent
- * that means "live / apply" (connection lamp, primary action, selection), red only for
- * destructive actions, amber only for "unsaved". System fonts so the page works offline.
- * Earlier revisions followed "unslop" by Damir Sokolovsky (https://heydamir.design/unslop, CC BY 4.0).
+ * Direction: Refero Styles "Linear — midnight precision instrument".
+ * - One accent, acid lime: the single primary action on a screen and the active indicator.
+ *   Data (usage bars, meters) stays achromatic.
+ * - Surfaces are separated by thin 1px lines, not shadows. Only floating layers keep a soft shadow.
+ * - Three radii: 6px (buttons, inputs), 12px (cards, keys), 9999px (pills).
+ * - Inter up to weight 590; numbers, IDs and addresses in a monospace face.
+ * - Light mode keeps the same rules on white; lime only fills buttons, the indicator turns ink.
+ *   The deck preview is hardware, so it stays dark in both themes.
+ *
+ * Theme: <html data-theme="dark|light"> when the user picks one, otherwise the OS setting
+ * (prefers-color-scheme). See shared/theme/theme.jsx and the boot script in index.html.
  */
+
+/*! Inter (c) 2016 The Inter Project Authors; JetBrains Mono (c) 2020 The JetBrains Mono Project Authors.
+    Both licensed under the SIL Open Font License 1.1: https://openfontlicense.org (full text: src/fonts/OFL-*.txt) */
+/* Fonts are embedded in the CSS (offline dashboard). Latin subsets only, so Hangul and every
+   other script falls through to the system fonts in --font / --mono. Licenses: fonts/OFL-*.txt */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../fonts/inter-latin-wght.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../fonts/jetbrains-mono-latin-wght.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------- palette (dark is the default) ---------- */
 
 :root {
   color-scheme: dark;
 
-  --bg: #0b0d12;
-  --bg-side: #0e1117;
-  --card: #131720;
-  --card-2: #171c27;
-  --raised: #1c2230;
-  --raised-2: #252c3c;
-  --hair: rgba(148, 163, 184, 0.12);
-  --hair-strong: rgba(148, 163, 184, 0.22);
-  --text: #e8ecf3;
-  --text-2: #a7b0c0;
-  --muted: #7d8799;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.18);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.45);
-  --overlay: rgba(5, 7, 10, 0.66);
+  --void: #08090a;      /* page */
+  --carbon: #0f1011;    /* cards, top bar */
+  --obsidian: #161718;  /* raised panels, keys */
+  --graphite: #23252a;  /* hairlines */
+  --smoke: #383b3f;     /* stronger hairlines */
+  --paper: #ffffff;     /* headings */
+  --mist: #d0d6e0;      /* body text */
+  --fog: #8a8f98;       /* secondary text */
+  --ash: #62666d;       /* faint meta */
+  --lime: #e4f222;      /* the one accent */
+  --green: #27a644;
+  --coral: #eb5757;
+  --amber: #e2b340;
 
-  --accent: #34d399;
-  --accent-hover: #4ee3aa;
-  --accent-soft: rgba(52, 211, 153, 0.12);
-  --accent-ring: rgba(52, 211, 153, 0.45);
-  --on-accent: #052016;
+  --fill-1: rgba(255, 255, 255, 0.02);
+  --fill-2: rgba(255, 255, 255, 0.04);
+  --fill-3: rgba(255, 255, 255, 0.05);
+  --fill-4: rgba(255, 255, 255, 0.08);
 
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.12);
-  --on-danger: #2a0707;
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
+  --indicator: var(--lime);
+  --lime-edge: transparent;
+  --glass: rgba(8, 9, 10, 0.82);
+  --glass-2: rgba(22, 23, 24, 0.92);
+  --float: 0 4px 32px rgba(8, 9, 10, 0.6);
+  --ok-text: #6fd88a;
+  --bad-text: #ff9a9a;
+  --folder-text: #b4b6ff;
 
-  --deck-body: #07080b;
-  --key-face: #141821;
-  --key-face-2: #10131a;
+  --deck-void: #030304;
 
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Pretendard", "Apple SD Gothic Neo", "Inter",
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
     "Segoe UI", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Apple SD Gothic Neo", monospace;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    "Apple SD Gothic Neo", monospace;
 
-  --r-sm: 6px;
-  --r: 10px;
-  --r-lg: 14px;
-  --r-xl: 20px;
+  --r-btn: 6px;
+  --r-card: 12px;
+  --r-pill: 9999px;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --t-fast: 150ms;
   --t: 220ms;
 
-  --sidebar: 248px;
+  --topbar: 56px;
+  --page-width: 1200px; /* the page body and the top bar's contents */
+  --page-pad: 32px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --void: #f7f8f8;
+  --carbon: #ffffff;
+  --obsidian: #f3f4f5;
+  --graphite: #e3e4e6;
+  --smoke: #cfd1d5;
+  --paper: #08090a;
+  --mist: #3c4149;
+  --fog: #6b6f76;
+  --ash: #8a8f98;
+  --green: #1a7f37;
+  --coral: #c93c37;
+  --amber: #a16207;
+  --fill-1: #fbfbfc;
+  --fill-2: rgba(8, 9, 10, 0.03);
+  --fill-3: rgba(8, 9, 10, 0.05);
+  --fill-4: rgba(8, 9, 10, 0.1);
+  --indicator: #08090a;
+  --lime-edge: rgba(8, 9, 10, 0.18);
+  --glass: rgba(247, 248, 248, 0.85);
+  --glass-2: rgba(255, 255, 255, 0.94);
+  --float: 0 4px 24px rgba(8, 9, 10, 0.1);
+  --ok-text: #1a7f37;
+  --bad-text: #c93c37;
+  --folder-text: #4338ca;
+}
+
+/* "Auto": follow the OS until the user picks a theme. Keep in sync with the block above. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --void: #f7f8f8;
+    --carbon: #ffffff;
+    --obsidian: #f3f4f5;
+    --graphite: #e3e4e6;
+    --smoke: #cfd1d5;
+    --paper: #08090a;
+    --mist: #3c4149;
+    --fog: #6b6f76;
+    --ash: #8a8f98;
+    --green: #1a7f37;
+    --coral: #c93c37;
+    --amber: #a16207;
+    --fill-1: #fbfbfc;
+    --fill-2: rgba(8, 9, 10, 0.03);
+    --fill-3: rgba(8, 9, 10, 0.05);
+    --fill-4: rgba(8, 9, 10, 0.1);
+    --indicator: #08090a;
+    --lime-edge: rgba(8, 9, 10, 0.18);
+    --glass: rgba(247, 248, 248, 0.85);
+    --glass-2: rgba(255, 255, 255, 0.94);
+    --float: 0 4px 24px rgba(8, 9, 10, 0.1);
+    --ok-text: #1a7f37;
+    --bad-text: #c93c37;
+    --folder-text: #4338ca;
+  }
+}
+
+/* ---------- semantic names used by the component files ---------- */
+
+:root {
+  --bg: var(--void);
+  --card: var(--carbon);
+  --card-2: var(--fill-1);
+  --raised: var(--obsidian);
+  --raised-2: var(--graphite);
+  --hair: var(--graphite);
+  --hair-strong: var(--smoke);
+  --text: var(--paper);
+  --text-2: var(--mist);
+  --muted: var(--fog);
+  --faint: var(--ash);
+  --shadow: none;
+  --shadow-lg: var(--float);
+  --overlay: rgba(8, 9, 10, 0.66);
+
+  /* lime fills the primary action only; selection and "active" use --indicator */
+  --accent: var(--lime);
+  --accent-hover: #ecf75a;
+  --on-accent: #08090a;
+  --accent-soft: var(--fill-3);
+  --accent-ring: color-mix(in srgb, var(--indicator) 45%, transparent);
+  --accent-text: var(--paper);
+  --focus: var(--mist);
+
+  --danger: var(--coral);
+  --danger-soft: color-mix(in srgb, var(--coral) 12%, transparent);
+  --on-danger: #ffffff;
+  --warn: var(--amber);
+  --warn-soft: color-mix(in srgb, var(--amber) 12%, transparent);
+  --ok: var(--green);
+
+  --deck-body: var(--deck-void);
+  --key-face: var(--obsidian);
+  --key-face-2: var(--obsidian);
+
+  /* older radius names map onto the three allowed radii */
+  --r-sm: var(--r-btn);
+  --r: var(--r-btn);
+  --r-lg: var(--r-card);
+  --r-xl: 24px; /* deck body only: it is the shape of the device */
+}
+
+:root[data-theme="light"] {
+  --overlay: rgba(8, 9, 10, 0.32);
+  --shadow: 0 1px 2px rgba(8, 9, 10, 0.04);
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f5f6f8;
-    --bg-side: #eef0f3;
-    --card: #ffffff;
-    --card-2: #fafbfc;
-    --raised: #f1f3f6;
-    --raised-2: #e6e9ee;
-    --hair: rgba(15, 23, 42, 0.08);
-    --hair-strong: rgba(15, 23, 42, 0.16);
-    --text: #0f172a;
-    --text-2: #475569;
-    --muted: #64748b;
-    --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 20px rgba(15, 23, 42, 0.06);
-    --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.18);
-    --overlay: rgba(15, 23, 42, 0.36);
-    --accent: #047857;
-    --accent-hover: #065f46;
-    --accent-soft: rgba(4, 120, 87, 0.1);
-    --accent-ring: rgba(4, 120, 87, 0.4);
-    --on-accent: #ffffff;
-    --danger: #b91c1c;
-    --danger-soft: rgba(185, 28, 28, 0.08);
-    --on-danger: #ffffff;
-    --warn: #b45309;
-    --warn-soft: rgba(180, 83, 9, 0.1);
-    --deck-body: #1a1d24;
+  :root:not([data-theme]) {
+    --overlay: rgba(8, 9, 10, 0.32);
+    --shadow: 0 1px 2px rgba(8, 9, 10, 0.04);
   }
+}
+
+/* The deck preview is hardware: dark in both themes. Custom properties resolve where they are
+   declared, so the semantic names are re-declared here as well as the palette. */
+.preview-body,
+.deck,
+.home-screen,
+.home-main .extras {
+  --void: #08090a;
+  --carbon: #0f1011;
+  --obsidian: #161718;
+  --graphite: #23252a;
+  --smoke: #383b3f;
+  --paper: #ffffff;
+  --mist: #d0d6e0;
+  --fog: #8a8f98;
+  --ash: #62666d;
+  --green: #27a644;
+  --coral: #eb5757;
+  --fill-1: rgba(255, 255, 255, 0.02);
+  --fill-2: rgba(255, 255, 255, 0.04);
+  --fill-3: rgba(255, 255, 255, 0.05);
+  --fill-4: rgba(255, 255, 255, 0.08);
+  --indicator: var(--lime);
+  --folder-text: #b4b6ff;
+  --card: var(--carbon);
+  --raised: var(--obsidian);
+  --raised-2: var(--graphite);
+  --hair: var(--graphite);
+  --hair-strong: var(--smoke);
+  --text: var(--paper);
+  --text-2: var(--mist);
+  --muted: var(--fog);
+  --faint: var(--ash);
+  --accent-soft: var(--fill-3);
+  --accent-ring: color-mix(in srgb, var(--lime) 45%, transparent);
+  --accent-text: var(--paper);
+  --danger: var(--coral);
+  --danger-soft: color-mix(in srgb, var(--coral) 12%, transparent);
+  --amber: #e2b340;
+  --warn: var(--amber);
+  --warn-soft: color-mix(in srgb, var(--amber) 12%, transparent);
+  --ok: var(--green);
+  --bg: var(--void);
+  --card-2: var(--fill-1);
+  --focus: var(--mist);
+  --lime-edge: transparent;
+  --key-face: var(--obsidian);
+  --key-face-2: var(--obsidian);
+  color-scheme: dark;
 }

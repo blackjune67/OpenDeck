@@ -1,0 +1,219 @@
+//! 페이지 이동, 폴더 경로, 홈 바로 가기, 설정 저장 뒤 위치 복원
+
+use super::{App, Feed, Intent, Page};
+use crate::features::market;
+use crate::system::controls::{self, Action};
+use crate::{dashboard, util};
+use serde_json::{json, Value};
+
+/// 홈 화면(0페이지) 바로 가기: (설정 이름, 가는 페이지, 제목, 설명, 색)
+pub const HOME_ITEMS: [(&str, Page, &str, &str, &str); 4] = [
+    ("summary", Page::Summary, "요약", "서비스 사용량", "#7aa2f7"),
+    ("limits", Page::Limits, "한도", "LLM 상세", "#bb9af7"),
+    ("machines", Page::Machines, "머신", "CPU·디스크", "#73daca"),
+    ("stocks", Page::Stocks, "주식", "히트맵", "#e0af68"),
+];
+/// 없앤 바로 가기. 저장된 설정에 남아 있으면 웹 저장은 받아 주고, 기기에서는 빈 칸으로 둔다.
+pub const RETIRED_HOME_ITEMS: [&str; 1] = ["agents"];
+/// 홈 첫 세 칸은 요약, 머신, 주식 순서다. 한도는 요약에서 연다.
+pub const HOME_DEFAULT: [&str; 10] = ["summary", "machines", "stocks", "", "", "", "", "", "", ""];
+
+impl App {
+    /// 지금 화면이 들어올 때 새로 받아야 하는 데이터
+    pub(crate) fn page_feed(&self) -> Option<Feed> {
+        match self.nav.page {
+            Page::Stocks => {
+                (self.cfg["market"]["enabled"] == true).then_some(Feed::Market(self.nav.view))
+            }
+            Page::MachineDetail => Some(Feed::Machines(Some(self.nav.device_idx))),
+            Page::Home | Page::Summary | Page::Limits | Page::Machines => None,
+        }
+    }
+
+    /// 페이지를 연다.
+    pub(crate) fn go(&mut self, p: Page) -> Vec<Intent> {
+        if self.nav.page != p {
+            self.toast = None;
+            self.dev_armed = None;
+        }
+        self.nav.summary_info = false;
+        self.nav.limit_focus = None;
+        self.nav.page = p;
+        if p == Page::Stocks && self.cfg["market"]["enabled"] == true {
+            self.nav.market_visited = true;
+        }
+        self.page_feed().map(Intent::Refresh).into_iter().collect()
+    }
+
+    /// 지금 폴더(또는 홈)의 레이아웃 페이지 목록
+    pub(crate) fn layout_pages(&self) -> &Value {
+        let mut pages = &controls::profile(&self.cfg)["home_pages"];
+        for &(page, slot) in &self.nav.folder_path {
+            pages = &pages[page][slot]["pages"];
+        }
+        pages
+    }
+
+    /// 화면 위 열 칸이 기본 할당 대신 폴더나 둘째 홈의 칸을 쓰는지
+    pub(crate) fn local_shortcuts(&self) -> bool {
+        self.nav.page == Page::Home
+            && (!self.nav.folder_path.is_empty() || self.nav.layout_page != 0)
+    }
+
+    pub(in crate::app) fn shortcut_page(&self) -> &Value {
+        let pages = self.layout_pages();
+        if pages.is_array() {
+            &pages[self.nav.layout_page]
+        } else {
+            &self.cfg["home_layout"]
+        }
+    }
+
+    pub(crate) fn shortcuts(&self) -> [Value; 10] {
+        let page = self.shortcut_page();
+        std::array::from_fn(|i| {
+            if page.is_array() {
+                dashboard::tap_key(&page[i]).clone()
+            } else {
+                json!(HOME_DEFAULT[i])
+            }
+        })
+    }
+
+    pub(crate) fn reset_home(&mut self) {
+        self.cancel_presses();
+        self.nav.folder_path.clear();
+        self.nav.layout_page = 0;
+        self.go(Page::Home);
+    }
+
+    pub(in crate::app) fn navigate(&mut self, action: Action) -> Vec<Intent> {
+        match action {
+            Action::Next(d) => return self.step_page(d),
+            Action::Home => self.reset_home(),
+            Action::Up => match self.nav.page {
+                Page::Home => {
+                    if let Some((page, _)) = self.nav.folder_path.pop() {
+                        self.nav.layout_page = page;
+                    }
+                }
+                page => return self.go(page.parent(self.nav.limit_focus.is_some())),
+            },
+            _ => unreachable!(),
+        }
+        vec![]
+    }
+
+    /// 주식 와이드 키만 활성 보기 순서를 순환한다.
+    pub(super) fn next_market_view(&mut self) -> Vec<Intent> {
+        let settings = market::Settings::read(&self.cfg["market"]);
+        let Some(next) = settings.next(self.nav.view) else {
+            return vec![];
+        };
+        self.nav.view = next;
+        self.nav.market_visited = true;
+        vec![Intent::Refresh(Feed::Market(next))]
+    }
+
+    /// 다른 모델에서 저장한 폴더에 나갈 길이 없으면 홈 키를 임시로 제공한다.
+    pub(crate) fn fallback_home(&self) -> Option<u8> {
+        if self.nav.page != Page::Home || self.nav.folder_path.is_empty() {
+            return None;
+        }
+        let profile = controls::profile(&self.cfg);
+        let pages = util::list(self.layout_pages());
+        let shared = dashboard::shared_navigation(profile, self.extra_inputs);
+        if dashboard::reachable_exits(pages, &shared).get(self.nav.layout_page) != Some(&false) {
+            return None;
+        }
+        let row = &pages[self.nav.layout_page];
+        (0..10u8)
+            .rev()
+            .find(|&i| row[i as usize] == "")
+            .or_else(|| profile["assignments"]["btn:13"].is_null().then_some(13))
+            .or(Some(9))
+    }
+
+    pub(in crate::app) fn step_page(&mut self, d: i8) -> Vec<Intent> {
+        // 상세와 기능 화면에서는 홈·폴더 페이지 이동으로 넘어가지 않는다.
+        if self.nav.page != Page::Home {
+            return match self.nav.page.adjacent(d) {
+                Some(page) => self.go(page),
+                None => vec![],
+            };
+        }
+        let count = util::list(self.layout_pages()).len();
+        if !self.nav.folder_path.is_empty() || count > 0 {
+            self.go(Page::Home);
+            // Like browser back/forward: stop at the first and last page instead of wrapping.
+            self.nav.layout_page = (self.nav.layout_page as isize + d as isize)
+                .clamp(0, count.saturating_sub(1) as isize)
+                as usize;
+            return vec![];
+        }
+        // 레이아웃 페이지가 없는 이전 홈 형식의 바로 가기.
+        self.go(if d < 0 { Page::Stocks } else { Page::Summary })
+    }
+
+    /// 설정 저장 뒤 폴더 위치를 새 트리에서 다시 찾는다.
+    pub fn reconcile_view(&mut self, previous: &Value) {
+        if controls::profile(previous) != controls::profile(&self.cfg) {
+            self.cancel_presses();
+        }
+        if previous["profiles"]["active"] != self.cfg["profiles"]["active"] {
+            self.reset_home();
+            return;
+        }
+        let home = &controls::profile(&self.cfg)["home_pages"];
+        if !self.nav.folder_path.is_empty() {
+            let mut pages = &controls::profile(previous)["home_pages"];
+            let mut old = None;
+            let mut parent = None;
+            for &(p, s) in &self.nav.folder_path {
+                parent = old.map(|folder| (folder, p));
+                let folder = &pages[p][s];
+                old = Some(folder);
+                pages = &folder["pages"];
+            }
+            let old = old.expect("non-empty folder path");
+            if let Some(path) = locate_folder(home, old) {
+                self.nav.folder_path = path;
+            } else if let Some((path, page)) =
+                parent.and_then(|(node, p)| locate_folder(home, node).map(|path| (path, p)))
+            {
+                self.nav.folder_path = path;
+                self.nav.layout_page = page;
+                self.go(Page::Home);
+            } else {
+                self.reset_home();
+            }
+        }
+        if self.nav.layout_page >= util::list(self.layout_pages()).len() {
+            self.nav.layout_page = 0;
+        }
+    }
+}
+
+// Slots are addresses within one revision. Resolve the old folder in the new
+// tree by its persistent trash/restore identity, or unique name for legacy data.
+fn locate_folder(pages: &Value, old: &Value) -> Option<Vec<(usize, usize)>> {
+    for (p, row) in util::list(pages).iter().enumerate() {
+        for (s, key) in util::list(row).iter().enumerate() {
+            if !key["pages"].is_array() {
+                continue;
+            }
+            let matches = match old["restoreId"].as_str() {
+                Some(id) => key["restoreId"] == id,
+                None => key["name"] == old["name"],
+            };
+            if matches {
+                return Some(vec![(p, s)]);
+            }
+            if let Some(mut child) = locate_folder(&key["pages"], old) {
+                child.insert(0, (p, s));
+                return Some(child);
+            }
+        }
+    }
+    None
+}

@@ -4,12 +4,6 @@
   "device_brightness": 80,
   "device": {"vid": 8711, "pid": 25, "interface": 0},
   "dashboard_web": {"enabled": true, "port": 8765},
-  "agent_source": "hooks",
-  "hooks": {
-    "hosts": [
-      null
-    ]
-  },
   "machines": [
     {
       "name": "MacBook",
@@ -33,22 +27,16 @@
       "machine": "Studio"
     }
   ],
-  "studio": {
-    "enabled": false,
-    "host": "studio-host",
-    "tower_space": "CONTROL_TOWER",
-    "tower_main_tab": "lead",
-    "lead_pane": "t1",
-    "worktree_globs": [
-      "~/worktrees/*/*"
-    ]
-  },
+  "codex": {"enabled": true},
   "agy": {
     "enabled": false,
-    "host": "studio-host"
+    "host": ""
   },
   "market": {
     "enabled": true,
+    "views": ["top", "kosdaq", "movers", "portfolio", "sectors", "macro"],
+    "movers_count": 5,
+    "macro": ["usd_krw", "jpy100_krw", "eur_krw", "dxy", "wti", "brent", "gold", "silver", "us_10y", "us_2y"],
     "portfolio": [
       "005930",
       "000660",
@@ -67,11 +55,5 @@
       "소프트웨어"
     ]
   },
-  "screensaver_min": 10,
-  "screensaver_scene": "aqua",
-  "aquarium_fish": 14,
-  "sound": {"enabled": false, "volume": 0.6},
-  "parcels": {"enabled": false},
-  "flow": {"enabled": false},
-  "higgsfield": {"enabled": false}
+  "parcels": {"enabled": false}
 }
