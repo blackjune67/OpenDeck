@@ -27,7 +27,7 @@ src/
 | Native deck strings | `locale.rs`, `translations.json` (not the dashboard dictionaries) |
 
 ## CONVENTIONS
-- Follow [the shared architecture rules](../ARCHITECTURE.md). When adding a child file to a leaf module, move `name.rs` to `name/mod.rs` and keep the existing parent declaration. See `integrations/claude_statusline/`.
+- Follow [the shared architecture rules](../docs/public/architecture.md). When adding a child file to a leaf module, move `name.rs` to `name/mod.rs` and keep the existing parent declaration. See `integrations/claude_statusline/`.
 - Keep related tests beside small units or in the module's `tests.rs` behind `#[cfg(test)]`. Use root `tests/` for public contracts.
 - Keep snapshot and status-line mode selection ahead of live-runtime startup.
 - Trace device changes across `app` (intent), `runtime` (execution), and `system` or `deck` (I/O).
