@@ -7,6 +7,13 @@
 ## OVERVIEW
 OpenDeck turns an Ulanzi D200/D200X into a macOS status board and launcher. The Rust binary drives the USB device and serves an embedded React dashboard for status, profiles, and settings.
 
+## ARCHITECTURE
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before planning, implementing or reviewing structural changes. Also read the nested `AGENTS.md` files along each affected path.
+
+- Use `name.rs` for a leaf and `name/mod.rs` for a new module with child files. Preserve the caller's Rust module path when splitting a file.
+- Keep pure rules, external I/O, state transitions and rendering separate. Plans should show the target tree, responsibility of each module, dependency direction and verification steps.
+- Keep shared rules in this repository. Local plans under `docs/` are ignored by Git and may be absent in another checkout.
+
 ## STRUCTURE
 ```text
 OpenDeck/

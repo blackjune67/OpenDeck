@@ -14,6 +14,7 @@ Owns external machine and market data, and the Claude Code status-line connectio
 | Intent execution and worker deduplication | `../runtime/executor.rs` |
 
 ## CONVENTIONS
+- Follow [ARCHITECTURE.md](../../ARCHITECTURE.md) for new integration modules. When splitting `market.rs`, move the entry to `market/mod.rs`, keep provider I/O, parsing and caching here, and move pure rules to `features/market/` and deck rendering to `presentation/market.rs`.
 - Machine summary, detail collection, dry-run preview, and actual cleanup are different paths; test the one you changed.
 - Market view indices connect `VIEWS`, layout rendering, and `--snapshot 6 --view`; review the CLI when reordering them.
 - Machine inventory starts at `configured`; `collect` also accepts a device selector for narrower refreshes.
