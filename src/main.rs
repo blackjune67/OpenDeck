@@ -43,6 +43,7 @@ fn main_result() -> Result<()> {
         }
         cli::Mode::Run { config } => {
             let home = home()?;
+            integrations::ssh::sweep_askpass();
             // agentdeck → opendeck 이름 변경: 같은 폴더면 Claude Code 상태줄 연동을 새 경로로 옮긴다.
             match claude_statusline::connection::follow_rename() {
                 Ok(true) => eprintln!("Claude Code status line now runs opendeck"),
@@ -55,6 +56,14 @@ fn main_result() -> Result<()> {
     }
 }
 fn main() {
+    // ssh's password helper for a one-time key install (see integrations::ssh).
+    if let Some(socket) = std::env::var_os(integrations::ssh::ASKPASS_ENV) {
+        let prompt = std::env::args().nth(1).unwrap_or_default();
+        std::process::exit(integrations::ssh::askpass(
+            std::path::Path::new(&socket),
+            &prompt,
+        ));
+    }
     if let Err(err) = main_result() {
         eprintln!(
             "{}",

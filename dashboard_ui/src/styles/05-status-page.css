@@ -105,6 +105,42 @@
   font-size: 12px;
 }
 
+/* machine connections */
+
+.machines-card {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.machine-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.machine-item b {
+  color: var(--text);
+  font-weight: 560;
+}
+
+.machine-state {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.machine-item.is-offline .machine-state {
+  color: var(--bad-text);
+}
+
 .preview {
   padding: 20px;
   margin-bottom: 16px;
@@ -326,9 +362,10 @@ button.preview-key:focus-visible {
     grid-template-columns: minmax(0, 1fr) 320px;
     grid-template-areas:
       "stage figures"
+      "stage machines"
       "stage quick"
       "stage .";
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
     gap: 16px;
     align-items: start;
   }
@@ -342,6 +379,11 @@ button.preview-key:focus-visible {
   .status-layout > .overview {
     grid-area: figures;
     grid-template-columns: 1fr;
+    margin: 0;
+  }
+
+  .status-layout > .machines-card {
+    grid-area: machines;
     margin: 0;
   }
 

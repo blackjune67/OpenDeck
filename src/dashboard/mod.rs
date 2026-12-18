@@ -461,5 +461,10 @@ fn live_state(app: &App, connected: bool) -> Value {
         "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
         "view": if connected { app.view().map(crate::app::View::to_json) } else { None },
+        // Connection only, so polling does not send a new frame every time the numbers move.
+        "machines": app.data.machines.iter().map(|m| json!({
+            "name": m.name, "state": m.state(),
+            "reason": m.reason().map(crate::integrations::ssh::Reason::code),
+        })).collect::<Vec<_>>(),
     })
 }

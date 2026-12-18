@@ -11,7 +11,10 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
+/// Exit status of the probe on a host that is not macOS.
+const NOT_MAC: i32 = 65;
 const PROBE: &str = r#"
+[ "$(uname -s)" = Darwin ] || exit 65
 mem=$(sysctl -n hw.memsize) || exit 1
 # Delta mode reports traffic over the one-second interval in the second sample.
 sample=$(LC_ALL=C top -l 2 -n 0 -s 1 -c d)
@@ -65,6 +68,10 @@ pub struct Machine {
     pub ssh: Option<String>,
     pub mole: bool,
     online: bool,
+    /// Whether a probe has finished since the machine was configured.
+    checked: bool,
+    /// Why the last probe failed, for the deck's `OFF` tile and the dashboard.
+    reason: Option<super::ssh::Reason>,
     cpu: f64,
     network: Option<Network>,
     mem_used: f64,
@@ -180,10 +187,31 @@ impl Machine {
         self.online = true;
         Some(())
     }
-    fn refresh(mut self, home: &Path, detail: bool) -> Self {
-        if let Some(out) = output(host(self.host(), PROBE, 25)) {
-            self.parse(&out);
+    /// `unknown` before the first probe, then `online` or `offline`.
+    pub fn state(&self) -> &'static str {
+        match (self.checked, self.online) {
+            (false, _) => "unknown",
+            (true, true) => "online",
+            (true, false) => "offline",
         }
+    }
+    pub fn reason(&self) -> Option<super::ssh::Reason> {
+        self.reason
+    }
+    fn refresh(mut self, home: &Path, detail: bool) -> Self {
+        use super::ssh::{classify, Reason};
+        self.reason = match host(self.host(), PROBE, 25) {
+            Ok(out) if out.status.success() => self
+                .parse(String::from_utf8_lossy(&out.stdout).trim())
+                .map_or(Some(Reason::Unreadable), |()| None),
+            Ok(out) if out.status.code() == Some(NOT_MAC) => Some(Reason::NotMac),
+            Ok(out) if out.status.code() == Some(255) && self.host().is_some() => {
+                Some(classify(&String::from_utf8_lossy(&out.stderr)))
+            }
+            Ok(_) => Some(Reason::Unreadable),
+            Err(_) => Some(Reason::Timeout),
+        };
+        self.checked = true;
         if self.mole {
             self.health = json(host(self.host(), "mo status --json 2>/dev/null", 30));
             self.dry = dry_info(home, self.key());
@@ -416,7 +444,8 @@ fn meter(h: &str, title: String, sub: String, v: f64, c: &'static str) -> crate:
     t
 }
 fn offline(m: &Machine) -> crate::deck::Tile {
-    let mut t = tile(&m.name, "OFF", "연결 안 됨", RED);
+    let sub = m.reason.map_or("연결 안 됨", super::ssh::Reason::short);
+    let mut t = tile(&m.name, "OFF", sub, RED);
     t.border = Some(RED);
     t
 }
@@ -743,5 +772,23 @@ mod tests {
         assert_eq!(size(&purge), Some(14.33));
         assert_eq!(&purge[3], "61");
         assert_eq!(size(&clean), Some(900. / 1024.));
+    }
+
+    #[test]
+    fn an_off_machine_says_why_once_probed() {
+        use super::super::ssh::Reason;
+        let mut m = Machine {
+            name: "Studio".into(),
+            ssh: Some("june@studio".into()),
+            ..Machine::default()
+        };
+        assert_eq!((m.state(), m.reason()), ("unknown", None));
+        assert_eq!(offline(&m).sub, "연결 안 됨");
+        m.checked = true;
+        m.reason = Some(Reason::Refused);
+        assert_eq!(m.state(), "offline");
+        assert_eq!(offline(&m).sub, "원격 로그인 꺼짐");
+        m.reason = Some(Reason::KeyNeeded);
+        assert_eq!(render(&[m], &serde_json::json!({}))[&0].sub, "키 필요");
     }
 }

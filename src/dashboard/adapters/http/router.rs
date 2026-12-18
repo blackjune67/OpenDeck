@@ -54,9 +54,15 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::Apps
     } else if path == "/api/settings"
         || path == "/api/claude"
-        || ["/api/apps/", "/api/deck", "/api/profiles", "/api/trash"]
-            .iter()
-            .any(|prefix| path.starts_with(prefix))
+        || [
+            "/api/apps/",
+            "/api/deck",
+            "/api/profiles",
+            "/api/trash",
+            "/api/machines/",
+        ]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
     {
         // Unknown paths under these prefixes still have their body checked and are
         // answered 404 by the runtime.
@@ -91,6 +97,11 @@ pub enum ApiRoute {
     Claude,
     PickApp,
     MissingApps,
+    /// SSH checks block for up to 25 seconds and the key install carries a password: both
+    /// stay on this request's own thread and never enter the runtime queue.
+    MachineCheck,
+    MachineTrust,
+    MachineInstallKey,
     Runtime,
 }
 
@@ -99,6 +110,9 @@ pub fn api_route(method: &Method, path: &str) -> ApiRoute {
         (Method::Get | Method::Put, "/api/claude") => ApiRoute::Claude,
         (Method::Post, "/api/apps/pick") => ApiRoute::PickApp,
         (Method::Post, "/api/apps/missing") => ApiRoute::MissingApps,
+        (Method::Post, "/api/machines/check") => ApiRoute::MachineCheck,
+        (Method::Post, "/api/machines/trust") => ApiRoute::MachineTrust,
+        (Method::Post, "/api/machines/install-key") => ApiRoute::MachineInstallKey,
         _ => ApiRoute::Runtime,
     }
 }

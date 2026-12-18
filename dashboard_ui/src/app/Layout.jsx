@@ -4,6 +4,7 @@ import { DevicePicker } from "../shared/deck/DevicePicker.jsx";
 import { useLive } from "../shared/live/live.jsx";
 import { LangSwitch, useT } from "../shared/i18n/i18n.jsx";
 import { ThemeSwitch } from "../shared/theme/theme.jsx";
+import MachineAlerts from "../features/status/MachineAlerts.jsx";
 
 export default function Layout() {
   const { live, connected } = useLive();
@@ -38,6 +39,7 @@ export default function Layout() {
       </header>
       <main className="content">
         <div className="content-inner">
+          <MachineAlerts />
           <Outlet />
         </div>
       </main>

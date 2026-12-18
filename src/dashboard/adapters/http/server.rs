@@ -375,12 +375,21 @@ fn serve(
                 if data.len() as u64 > MAX_BODY {
                     return send(req, Reply::json(413, json!({"error": "request too large"})));
                 }
-                if !data.is_empty() {
+                let parsed = if data.is_empty() {
+                    Ok(None)
+                } else {
                     match serde_json::from_slice::<Value>(&data) {
-                        Ok(value) if value.is_object() => body = value,
-                        _ => {
-                            return send(req, Reply::json(400, json!({"error": body_error(path)})))
-                        }
+                        Ok(value) if value.is_object() => Ok(Some(value)),
+                        _ => Err(()),
+                    }
+                };
+                // The raw body may hold a password (install-key): clear it before going on.
+                data.fill(0);
+                match parsed {
+                    Ok(Some(value)) => body = value,
+                    Ok(None) => {}
+                    Err(()) => {
+                        return send(req, Reply::json(400, json!({"error": body_error(path)})))
                     }
                 }
             }
@@ -415,6 +424,9 @@ fn serve(
                         .unwrap_or_default();
                     Reply::json(200, json!(service::missing_apps(apps, paths)))
                 }
+                ApiRoute::MachineCheck | ApiRoute::MachineTrust | ApiRoute::MachineInstallKey => {
+                    machines(api_route(&method, path), &mut body)
+                }
                 ApiRoute::Runtime => dispatch(ApiRequest {
                     method,
                     path: path.into(),
@@ -426,6 +438,36 @@ fn serve(
         }
     };
     send(req, reply)
+}
+
+/// SSH checks, host trust and the one-time key install, one at a time. The password is taken
+/// out of the body and wiped after use.
+fn machines(route: ApiRoute, body: &mut Value) -> Reply {
+    use crate::integrations::ssh;
+    let mut password = match body.get_mut("password").map(Value::take) {
+        Some(Value::String(p)) => p,
+        _ => String::new(),
+    };
+    let Ok(_one) = ssh::BUSY.try_lock() else {
+        ssh::wipe(&mut password);
+        return Reply::json(409, json!({"error": "busy"}));
+    };
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let target = text(&body["ssh"]).trim().to_owned();
+    let reply = match (route, home) {
+        (ApiRoute::MachineCheck, _) => Reply::json(200, ssh::check(&target, body["mole"] == true)),
+        (_, None) => Reply::json(500, json!({"error": "HOME is unavailable"})),
+        (ApiRoute::MachineTrust, Some(home)) => {
+            let (status, answer) = ssh::trust(&target, text(&body["fingerprint"]), &home);
+            Reply::json(status, answer)
+        }
+        (_, Some(home)) => {
+            let (status, answer) = ssh::install_key(&target, std::mem::take(&mut password), &home);
+            Reply::json(status, answer)
+        }
+    };
+    ssh::wipe(&mut password);
+    reply
 }
 
 fn send(req: Request, reply: Reply) -> io::Result<()> {

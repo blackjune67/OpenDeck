@@ -1,5 +1,6 @@
 import React from "react";
 import { addChip, splitChips } from "../../domain/settingsForm.js";
+import MachineConnection from "./MachineConnection.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
 
@@ -147,6 +148,7 @@ function ObjectList({ id, spec, value, onChange, disabled, dirty }) {
                   onClick={() => { setRemoved({ index: i, row }); onChange(rows.filter((_, j) => j !== i)); }}>
             <Icon name="trash" />{t("settings.remove")}
           </button>
+          {spec.path === "machines" && <MachineConnection ssh={row.ssh} mole={row.mole} disabled={disabled} />}
         </div>
       ))}
       {removed && (

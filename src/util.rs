@@ -86,34 +86,21 @@ pub fn run(cmd: &mut Command, input: &str, timeout: u64) -> Result<Output> {
     })
 }
 
-pub fn host(host: Option<&str>, script: &str, timeout: u64) -> Result<Output> {
-    let mut command = match host {
-        Some(host) => {
-            let mut cmd = Command::new("ssh");
-            cmd.args([
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=5",
-                "--",
-                host,
-                "/bin/bash",
-                "-s",
-            ]);
-            cmd
-        }
-        None => Command::new("/bin/bash"),
-    };
-    run(
-        &mut command,
-        &format!(
-            r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+fn with_path(script: &str) -> String {
+    format!(
+        r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 {script}
 "#
-        ),
-        timeout,
     )
+}
+
+pub fn host(host: Option<&str>, script: &str, timeout: u64) -> Result<Output> {
+    let mut command = match host {
+        // The same command as always, then OpenDeck's own key if that is refused.
+        Some(host) => return crate::integrations::ssh::exec(host, &with_path(script), timeout),
+        None => Command::new("/bin/bash"),
+    };
+    run(&mut command, &with_path(script), timeout)
 }
 
 pub fn output(out: Result<Output>) -> Option<String> {

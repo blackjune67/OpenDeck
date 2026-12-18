@@ -15,6 +15,7 @@ Owns the HTTP boundary, disk persistence, and installed-app lookup (score 8: dis
 
 ## CONVENTIONS
 - `web_route` classifies before body parsing; `api_route` then chooses a web-thread handler or runtime dispatch; `endpoint` maps runtime requests.
+- `/api/machines/{check,trust,install-key}` run on the request's own thread (one at a time, 409 `busy`), never through the runtime queue; the raw body is zeroed after parsing because it may hold a password.
 - Status, SSE, and app lookups need not wait on the device loop. Keep expensive app lookup off the loop.
 - Unknown paths in selected API prefixes still pass through body checks and runtime routing. Do not silently send API misses through the single-page fallback.
 - `confirm_trash_full` reads the last nonempty query value; only `1` or `true` confirm.

@@ -599,7 +599,9 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
         state["live"],
         json!({
             "active_profile":"A","page":0,"connected":false,"model":"D200","model_source":"default",
-            "view":null
+            "view":null,
+            // Without a deck no probe has run yet.
+            "machines":[{"name":"This Mac","state":"unknown","reason":null}]
         })
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 14);
@@ -865,7 +867,7 @@ fn sse_frames_follow_live_changes_saves_and_keepalives() {
     let mut stream = BufReader::new(response.into_reader());
     let initial = frame(&mut stream);
     assert_eq!(initial["live"], get(port, "/api/deck")["live"]);
-    assert_eq!(initial["live"].as_object().unwrap().len(), 6);
+    assert_eq!(initial["live"].as_object().unwrap().len(), 7);
     // Without a deck there is no location to show, in either response.
     assert_eq!(initial["live"]["view"], Value::Null);
     let seq = initial["seq"].as_u64().unwrap();

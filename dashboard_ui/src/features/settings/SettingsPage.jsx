@@ -17,8 +17,8 @@ import { useToast } from "../../shared/ui/Toast.jsx";
 import { SettingRow, controlId } from "./SettingRow.jsx";
 import IntegrationCards from "./IntegrationCards.jsx";
 import { useDeck } from "../../shared/deck/queries.js";
+import { TAB_EVENT, TAB_KEY } from "../../shared/settingsTab.js";
 
-const TAB_KEY = "opendeck.settingsTab";
 // The top-bar selector applies device_model immediately on every page.
 const isDraftSetting = (spec) => spec.path !== "device_model" && !META[spec.path]?.connection;
 const readTab = () => { try { return localStorage.getItem(TAB_KEY); } catch { return null; } };
@@ -79,6 +79,11 @@ export function SettingsView({ onUnsaved = () => {} }) {
   const [saving, setSaving] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [tab, setTab] = React.useState(readTab);
+  React.useEffect(() => {
+    const follow = (e) => { if (typeof e.detail === "string") setTab(e.detail); };
+    globalThis.addEventListener?.(TAB_EVENT, follow);
+    return () => globalThis.removeEventListener?.(TAB_EVENT, follow);
+  }, []);
   const [advanced, setAdvanced] = React.useState({});
   const [seenServer, setSeenServer] = React.useState(null); // the outside change the user already saw
   const [dialog, setDialog] = React.useState(null);
