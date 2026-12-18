@@ -39,7 +39,9 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
 [[ -n $(plutil -extract NSHumanReadableCopyright raw "$plist") ]]
 if [[ ${2:-} == --community ]]; then
     [[ $(plutil -extract OpenDeckCommunityBuild raw "$plist") == true ]]
-    [[ ! -e "$contents/Frameworks/Sparkle.framework" ]]
+    codesign -dv --verbose=4 "$app" 2>&1 | grep -F "Has Library Load Constraints"
+    codesign -d --entitlements - --xml "$app" 2>/dev/null |
+        plutil -extract 'com\.apple\.security\.cs\.disable-library-validation' raw - | grep -qx true
     for executable in "$app" "$contents/Helpers/opendeck"; do
         codesign -dv "$executable" 2>&1 | grep -F 'Signature=adhoc'
     done
@@ -49,11 +51,25 @@ elif [[ ${2:-} == --release ]]; then
         echo "Non-notarized build rejected." >&2
         exit 1
     fi
+fi
+if [[ ${2:-} == --community || ${2:-} == --release ]]; then
+    # Only the ad-hoc UI host is allowed to replace Team ID validation.
+    for executable in "$app" "$contents/Helpers/opendeck"; do
+        if [[ ${2:-} == --community && "$executable" == "$app" ]]; then continue; fi
+        if codesign -d --entitlements - --xml "$executable" 2>/dev/null |
+            grep -F 'com.apple.security.cs.disable-library-validation'; then
+            echo "Unexpected library validation exception on $executable" >&2
+            exit 1
+        fi
+    done
+    [[ -s "$contents/Resources/Sparkle-LICENSE.txt" ]]
     for key in CFBundleIdentifier SUFeedURL SUPublicEDKey SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
         [[ $(plutil -extract "$key" raw "$plist") == "$(plutil -extract "$key" raw packaging/macos/Info.plist)" ]]
     done
     [[ -s "$contents/Frameworks/Sparkle.framework/Sparkle" ]]
     otool -L "$contents/MacOS/OpenDeck" | grep -F '@rpath/Sparkle.framework/'
+fi
+if [[ ${2:-} == --release ]]; then
     spctl --assess --type execute -v "$app"
     team=$(codesign -dv --verbose=4 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
     [[ "$team" =~ ^[A-Z0-9]{10}$ ]]

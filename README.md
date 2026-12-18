@@ -12,9 +12,9 @@ OpenDeck supports **Apple Silicon Macs running macOS 26 or 27**. Quit Ulanzi Stu
 
 ### DMG
 
-1. Download the DMG and `SHA256SUMS` from the same [GitHub release](https://github.com/blackjune67/OpenDeck/releases). Run `shasum -a 256 -c SHA256SUMS` in the download directory to check the file.
+1. Download the DMG and `SHA256SUMS` from the same [GitHub release](https://github.com/blackjune67/OpenDeck/releases). Run `grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -` in the download directory to check the file.
 2. Open the DMG, drag **OpenDeck** to **Applications** and eject the disk image.
-3. To update, choose **Quit OpenDeck** from the menu bar and replace the app from a new DMG.
+3. To update manually, choose **Quit OpenDeck** from the menu bar and replace the app from a new DMG.
 
 ### Homebrew
 
@@ -26,7 +26,7 @@ brew trust --cask blackjune67/tap/opendeck
 brew install --cask opendeck
 ```
 
-For subsequent updates, quit OpenDeck and run the following commands. Homebrew verifies the DMG checksum.
+To update from the terminal, quit OpenDeck and run the following commands. Homebrew verifies the DMG checksum.
 
 ```sh
 brew update
@@ -34,6 +34,12 @@ brew upgrade --cask opendeck
 ```
 
 Remove the app with `brew uninstall --cask opendeck`. Your settings are preserved.
+
+### Automatic updates
+
+Both DMG and Homebrew installs support **Check for Updates…** in the menu bar. In **Settings → General → App updates**, enable **Automatically check for updates** for daily checks. Enable **Automatically download and install** to apply verified updates when OpenDeck quits. Closing the settings window keeps the app running. Use **Quit OpenDeck** in the menu bar.
+
+If the installed version has no update menu, install the new version manually once. Checks may fail until the first public release supplies the update feed.
 
 ### First launch
 

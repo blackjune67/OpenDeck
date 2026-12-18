@@ -12,9 +12,9 @@ OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으
 
 ### DMG
 
-1. [GitHub Releases](https://github.com/blackjune67/OpenDeck/releases)에서 같은 버전의 DMG와 `SHA256SUMS`를 받으세요. 두 파일을 받은 폴더에서 `shasum -a 256 -c SHA256SUMS`로 일치 여부를 확인하세요.
+1. [GitHub Releases](https://github.com/blackjune67/OpenDeck/releases)에서 같은 버전의 DMG와 `SHA256SUMS`를 받으세요. 두 파일을 받은 폴더에서 `grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -`로 일치 여부를 확인하세요.
 2. DMG를 열고 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그한 뒤 디스크 이미지를 추출하세요.
-3. 업데이트할 때는 메뉴 막대에서 **OpenDeck 종료**를 선택한 뒤 새 DMG의 앱으로 교체하세요.
+3. 수동으로 교체할 때는 메뉴 막대에서 **OpenDeck 종료**를 선택한 뒤 새 DMG의 앱으로 교체하세요.
 
 ### Homebrew
 
@@ -26,7 +26,7 @@ brew trust --cask blackjune67/tap/opendeck
 brew install --cask opendeck
 ```
 
-이후에는 OpenDeck을 종료하고 아래 명령으로 업데이트하세요. Homebrew가 다운로드한 DMG의 SHA-256을 자동으로 확인해요.
+터미널에서 직접 업데이트하려면 OpenDeck을 종료하고 아래 명령을 실행하세요. Homebrew가 다운로드한 DMG의 SHA-256을 자동으로 확인해요.
 
 ```sh
 brew update
@@ -34,6 +34,12 @@ brew upgrade --cask opendeck
 ```
 
 삭제할 때는 `brew uninstall --cask opendeck`을 사용하세요. 개인 설정은 남아 있어요.
+
+### 자동 업데이트
+
+DMG와 Homebrew 모두 메뉴 막대에서 **업데이트 확인…**을 선택할 수 있어요. **설정 → 일반 → 앱 업데이트**에서 **업데이트 자동 확인**을 켜면 하루에 한 번 새 버전을 확인해요. **자동 다운로드 및 설치**까지 켜면 서명을 확인한 업데이트를 앱 종료 시 설치해요. 설정 창을 닫아도 앱은 계속 실행되므로 메뉴 막대에서 **OpenDeck 종료**를 선택하세요.
+
+이전 버전에 업데이트 메뉴가 없다면 새 버전을 한 번 직접 설치하세요. 첫 공개 전에는 업데이트 목록이 없어 확인에 실패할 수 있어요.
 
 ### 처음 실행할 때
 

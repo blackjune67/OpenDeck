@@ -30,5 +30,7 @@ app="$work/Applications/OpenDeck.app"
 codesign --verify --deep --strict "$app"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$version" ]]
 [[ $(plutil -extract OpenDeckCommunityBuild raw "$app/Contents/Info.plist") == true ]]
+[[ -s "$app/Contents/Frameworks/Sparkle.framework/Sparkle" ]]
+[[ $(brew info --cask --json=v2 opendeck | plutil -extract casks.0.auto_updates raw -) == true ]]
 brew upgrade --cask --appdir="$work/Applications" opendeck
 echo "Homebrew installed OpenDeck $version from the verified DMG."

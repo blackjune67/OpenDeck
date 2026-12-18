@@ -11,12 +11,16 @@ OpenDeck · Apple Silicon · macOS 26 / 27
    악성 소프트웨어 또는 파일 손상 경고가 표시된 경우 진행하지 마세요.
 
 Homebrew로 설치했다면 이 DMG를 따로 복사할 필요가 없습니다.
-앱을 종료한 뒤 처음에 사용한 방식으로 업데이트하세요.
+두 설치 방식 모두 설정 → 일반 → 앱 업데이트에서 자동 확인과 자동 설치를 켤 수 있습니다.
+업데이트를 바로 확인하려면 메뉴 막대에서 업데이트 확인…을 선택하세요.
 
 This build has not been notarized by Apple. Verify the source and SHA-256.
 Quit OpenDeck and Ulanzi Studio. Drag OpenDeck.app to Applications, eject
 the disk image and launch the installed app. If macOS cannot verify the
 developer, only for a copy you trust, go to System Settings → Privacy &
 Security → Open Anyway. Do not override malware or damaged-file warnings.
+
+For DMG and Homebrew installs, enable automatic checks and installation
+in Settings → General → App updates, or use Check for Updates… in the menu bar.
 
 https://github.com/blackjune67/OpenDeck/releases

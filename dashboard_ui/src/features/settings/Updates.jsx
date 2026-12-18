@@ -46,7 +46,7 @@ export default function Updates() {
       <div className="row">
         <div className="row-label">
           <span className="row-name">{t("updates.title")} · OpenDeck {status?.version}</span>
-          {status && <span className="row-help">{t(status.enabled ? "updates.help" : status.community ? "updates.community" : "updates.local")}</span>}
+          {status && <span className="row-help">{t(status.enabled ? "updates.help" : "updates.local")}</span>}
           {failed && <span className="error-text" role="alert">{t("updates.failed")}</span>}
         </div>
         {status?.enabled && <span className="row-control">

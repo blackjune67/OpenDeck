@@ -7,6 +7,7 @@ cask "opendeck" do
   desc "Launcher and status dashboard for Ulanzi D200 and D200X"
   homepage "https://github.com/blackjune67/OpenDeck"
 
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :tahoe
   depends_on maximum_macos: :golden_gate
@@ -18,6 +19,6 @@ cask "opendeck" do
     If macOS blocks the first launch because it cannot verify the developer,
     verify the source before choosing System Settings > Privacy & Security > Open Anyway.
     Do not override a malware or damaged-file alert.
-    Quit OpenDeck before upgrading with brew upgrade --cask opendeck.
+    Use OpenDeck > Settings > General for automatic updates.
   EOS
 end

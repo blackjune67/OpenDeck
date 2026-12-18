@@ -1,6 +1,6 @@
 #!/bin/bash
 # Generate a single full-update feed from an isolated directory. The caller
-# must finish signing, notarizing and stapling before these bytes are signed.
+# must finish all packaging (including notarization when used) before signing.
 set -euo pipefail
 bin=${1:?Sparkle bin directory}
 dir=${2:?Directory with a single DMG}
@@ -9,12 +9,16 @@ bundle=com.github.blackjune67.OpenDeck
 prefix="https://github.com/blackjune67/OpenDeck/releases/download/v$version/"
 key=(--account "$bundle")
 build=$("$(dirname "$0")/build-number.sh")
-if [[ $# == 4 ]]; then
+channel=${4:?Expected community, notarized or test}
+[[ "$channel" == community || "$channel" == notarized || "$channel" == test ]]
+if [[ "$channel" == test ]]; then
     build=118
     # Smoke tests use an ephemeral key and a different bundle identifier.
-    key=(--ed-key-file "$4")
-    bundle="$bundle.Test"
-    prefix=https://example.invalid/
+    key=(--ed-key-file "$5")
+    [[ "$7" == "$bundle.Test."* ]]
+    bundle=$7
+    prefix=$6
+    [[ "$prefix" =~ ^http://127\.0\.0\.1:[0-9]+/$ ]]
 fi
 name="OpenDeck-$version-arm64.dmg"
 feed="$dir/appcast.xml"
@@ -24,6 +28,11 @@ feed="$dir/appcast.xml"
 sed -i '' '/<sparkle:minimumSystemVersion>/a\
             <sparkle:maximumSystemVersion>27.999.999</sparkle:maximumSystemVersion>
 ' "$feed"
+if [[ "$channel" != notarized ]]; then
+    # Signed marker for the next release's downgrade guard.
+    sed -i '' 's|<channel>|<channel><!-- OpenDeck community -->|' "$feed"
+    grep -Fq '<!-- OpenDeck community -->' "$feed"
+fi
 "$bin/sign_update" "${key[@]}" "$feed"
 "$bin/sign_update" "${key[@]}" --verify "$feed"
 read_xml() { xmllint --nonet --xpath "$1" "$feed"; }

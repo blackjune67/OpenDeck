@@ -14,16 +14,11 @@ final class Updates: NSObject, WKScriptMessageHandlerWithReply {
     private var dashboard: URL?
     private weak var checkItem: NSMenuItem?
     private(set) var hasDraft = false
-    private let community = Bundle.main.object(forInfoDictionaryKey: "OpenDeckCommunityBuild") as? Bool == true
     private let title = label("Check for Updates…", "업데이트 확인…")
 
     func install(in menu: NSMenu) {
         let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         checkItem = item
-        if community {
-            item.title = label("Manual updates · DMG or Homebrew", "수동 업데이트 · DMG 또는 Homebrew")
-            return
-        }
         guard Bundle.main.object(forInfoDictionaryKey: "OpenDeckLocalBuild") as? Bool != true else {
             item.title = label("Updates unavailable in local builds", "로컬 빌드 · 업데이트 비활성화")
             return
@@ -78,7 +73,7 @@ final class Updates: NSObject, WKScriptMessageHandlerWithReply {
         status["downloads"] = updater?.automaticallyDownloadsUpdates == true
         #else
         guard action == "status" else { replyHandler(nil, "Local build"); return }
-        let status: [String: Any] = ["version": version, "enabled": false, "community": community]
+        let status: [String: Any] = ["version": version, "enabled": false]
         #endif
         replyHandler(status, nil)
     }

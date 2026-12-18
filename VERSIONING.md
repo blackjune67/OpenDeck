@@ -75,13 +75,13 @@ cargo test --locked --all-targets
 
 ## 자동 업데이트 도입 시 추가 규칙
 
-**0.1.1에는 업데이트 기능이 없다.** 0.2.0 커뮤니티 배포본은 DMG 교체 또는 Homebrew로 업데이트한다. Sparkle은 향후 공증 배포용 빌드에서만 활성화한다. [배포 절차](RELEASE.md)를 따른다.
+**0.1.1에는 업데이트 기능이 없다.** 0.2.0 커뮤니티 빌드 119부터 DMG와 Homebrew 모두 Sparkle을 사용한다. [배포 절차](RELEASE.md)를 따른다.
 기존 사용자는 업데이트 기능을 포함한 버전을 한 번 수동으로 설치해야 한다.
 
 - macOS 메뉴 막대 앱에 [Sparkle 2](https://sparkle-project.org/documentation/)와 **업데이트 확인…** 메뉴를 넣는다.
   자동 확인과 자동 설치는 따로 선택하게 한다. 기본 동작은 사용자 동의 후 주기적으로 확인하고 설치 시점을 묻는 방식으로 한다.
 - 앱에 고정 HTTPS 피드 주소와 Sparkle 공개 키를 포함한다. 개인 키는 저장소와 앱에 넣지 않는다.
-  [Apple 서명·공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)을 완료한
+  커뮤니티 빌드는 임시 서명 후, 공증 빌드는 [Apple 공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)과 티켓 부착 후
   최종 DMG를 대상으로 Sparkle의 `generate_appcast`를 실행해 업데이트 서명과 목록을 만든다.
 - [배포 피드](https://sparkle-project.org/documentation/publishing/)의 `sparkle:version`은 `CFBundleVersion`과 맞춘다.
   이전 배포보다 반드시 커야 한다. 사용자에게 보여 주는 `sparkle:shortVersionString`에는 앱 표시 버전을 쓴다.

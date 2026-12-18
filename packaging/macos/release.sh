@@ -31,14 +31,20 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/opendeck-release.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 echo "Checking OpenDeck $tag"
 missing=0
+"$src/sparkle.sh" "$work/vendor"
+bin="$work/vendor/bin"
+feed="https://github.com/$repo/releases/latest/download/appcast.xml"
+[[ "$feed" == "$(plutil -extract SUFeedURL raw "$plist")" ]] || fail "Unexpected update feed."
+if pub=$("$bin/generate_keys" --account "$bundle" -p) && [[ "$pub" == "$(plutil -extract SUPublicEDKey raw "$plist")" ]]; then
+    echo "OK Sparkle signing key"
+else
+    echo "Restore the original Sparkle private key. Do not replace the public key." >&2
+    missing=1
+fi
 if $community; then
-    echo "Community distribution without Developer ID, notarization or Sparkle"
+    echo "Community distribution with Sparkle, without Developer ID or notarization"
     command -v brew >/dev/null || fail "Install Homebrew to check the cask."
 else
-    "$src/sparkle.sh" "$work/vendor"
-    bin="$work/vendor/bin"
-    feed="https://github.com/$repo/releases/latest/download/appcast.xml"
-    [[ "$feed" == "$(plutil -extract SUFeedURL raw "$plist")" ]] || fail "Unexpected update feed."
     identities=$(security find-identity -v -p codesigning | awk -F '"' '/"Developer ID Application: / { print $2 }')
     if [[ -z ${DEVELOPER_ID_APPLICATION:-} && -n "$identities" && "$identities" != *$'\n'* ]]; then
         export DEVELOPER_ID_APPLICATION="$identities"
@@ -53,12 +59,6 @@ else
         echo "OK Apple notarization credentials"
     else
         echo "Check Keychain profile $NOTARY_PROFILE." >&2
-        missing=1
-    fi
-    if pub=$("$bin/generate_keys" --account "$bundle" -p) && [[ "$pub" == "$(plutil -extract SUPublicEDKey raw "$plist")" ]]; then
-        echo "OK Sparkle signing key"
-    else
-        echo "Restore the original Sparkle private key. Do not replace the public key." >&2
         missing=1
     fi
 fi
@@ -78,11 +78,15 @@ latest=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$work/releases" | sort -V | tail -
 if [[ -n "$latest" ]]; then
     [[ "$tag" != "$latest" && "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)" == "$tag" ]] ||
         fail "Increase the version beyond $latest."
-fi
-if $community && [[ -n "$latest" ]]; then
-    files=$(gh release view --repo "$repo" --json assets --jq '.assets[].name')
-    if grep -Fxq appcast.xml <<<"$files"; then
-        fail "Latest already serves Sparkle. Do not replace the signed feed with a community build."
+    # Check the highest stable version even if Latest was rolled back.
+    gh release download "$latest" --repo "$repo" --pattern appcast.xml --dir "$work/previous"
+    previous="$work/previous/appcast.xml"
+    "$bin/sign_update" --account "$bundle" --verify "$previous"
+    last_build=$(xmllint --nonet --xpath 'string(//*[local-name()="version"])' "$previous")
+    [[ "$last_build" =~ ^[1-9][0-9]*$ && $("$src/build-number.sh") -gt "$last_build" ]] ||
+        fail "Increase the build number beyond $last_build."
+    if $community && ! grep -Fq '<!-- OpenDeck community -->' "$previous"; then
+        fail "Refusing to replace a notarized release with a community build."
     fi
 fi
 
@@ -91,11 +95,11 @@ verify_release() {
     if $community; then
         "$src/verify.sh" "$dir/$name" --community
         packaging/homebrew/render.sh "$version" "$dir/$name" | cmp - "$dir/Casks/opendeck.rb"
-        return
+    else
+        xcrun stapler validate "$dir/$name"
+        spctl --assess --type open --context context:primary-signature -v "$dir/$name"
+        "$src/verify.sh" "$dir/$name" --release
     fi
-    xcrun stapler validate "$dir/$name"
-    spctl --assess --type open --context context:primary-signature -v "$dir/$name"
-    "$src/verify.sh" "$dir/$name" --release
     "$bin/sign_update" --account "$bundle" --verify "$dir/appcast.xml"
     local sig
     sig=$(xmllint --nonet --xpath 'string(//enclosure/@*[local-name()="edSignature"])' "$dir/appcast.xml")
@@ -107,18 +111,20 @@ if [[ $mode == prepare ]]; then
     cargo test --locked --all-targets
     (cd dashboard_ui && npm ci && npm test && npm run build)
     git diff --exit-code -- dashboard_dist || fail "Commit rebuilt dashboard assets first."
+    "$src/test-updates.sh"
     mkdir "$work/assets"
     if $community; then
         "$src/build.sh" --community
         packaging/homebrew/test-cask.sh
-        cp -R "target/community/$tag"/{"$name",SHA256SUMS,Casks} "$work/assets/"
+        cp -R "target/community/$tag"/{"$name",Casks} "$work/assets/"
+        channel=community
     else
-        "$src/test-updates.sh"
+        channel=notarized
         "$src/build.sh"
         cp "target/dmg/$name" "$work/assets/"
-        "$src/appcast.sh" "$bin" "$work/assets" "$version"
-        (cd "$work/assets" && shasum -a 256 "$name" appcast.xml > SHA256SUMS)
     fi
+    "$src/appcast.sh" "$bin" "$work/assets" "$version" "$channel"
+    (cd "$work/assets" && shasum -a 256 "$name" appcast.xml > SHA256SUMS)
     verify_release "$work/assets"
     echo "$commit" > "$work/assets/commit"
     mkdir -p "$(dirname "$dest")"
@@ -133,12 +139,10 @@ gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' > "$work/tags"
 if grep -Fxq "$tag" "$work/tags"; then fail "Tag already exists. Refusing to replace it."; fi
 (cd "$dest" && shasum -a 256 -c SHA256SUMS)
 verify_release "$dest"
-assets=("$name" SHA256SUMS)
+assets=("$name" SHA256SUMS appcast.xml)
 notes=(--generate-notes)
 if $community; then
     notes=(--notes-file "$src/INSTALL.txt")
-else
-    assets+=(appcast.xml)
 fi
 (cd "$dest" && gh release create "$tag" --repo "$repo" --draft --target "$commit" --title "OpenDeck $version" \
     "${notes[@]}" "${assets[@]}")
@@ -148,10 +152,9 @@ for asset in "${assets[@]}"; do
     cmp "$dest/$asset" "$work/remote/$asset"
 done
 gh release edit "$tag" --repo "$repo" --draft=false --latest
+curl --proto '=https' -fsSL --retry 3 -o "$work/live.xml" "$feed"
+cmp "$dest/appcast.xml" "$work/live.xml" || fail "Release published. Verify the latest feed before retrying."
 if $community; then
     echo "DMG published. Publish the cask with ./packaging/homebrew/publish.sh $tag"
-else
-    curl --proto '=https' -fsSL --retry 3 -o "$work/live.xml" "$feed"
-    cmp "$dest/appcast.xml" "$work/live.xml" || fail "Release published. Verify the latest feed before retrying."
 fi
 echo "Published and verified $tag"

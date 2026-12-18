@@ -7,7 +7,7 @@
 
 | 작업 | 필요한 항목 |
 | --- | --- |
-| 내 Mac에서 DMG 빌드 및 실행 | 로컬 임시 서명. 앱 업데이트는 비활성화된다. |
+| 개발용 DMG 빌드 (옵션 없음) | 로컬 임시 서명. 앱 업데이트는 비활성화된다. |
 | 음량·밝기 키 등 제어 기능 | 각 사용자가 필요한 경우 macOS에서 [손쉬운 사용](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac)을 허용한다. |
 | Gatekeeper가 개발자를 확인하는 공증 배포 | 배포자가 Developer ID Application으로 서명하고 Apple 공증을 받는다. [Gatekeeper 안내](https://support.apple.com/en-us/102445) |
 | Sparkle 자동 업데이트 파일과 목록 검증 | 배포자는 Sparkle 개인 키로 서명하고 설치 앱은 내장 공개 키로 검증한다. |
@@ -18,17 +18,30 @@
 ## 현재 배포 방식 — DMG와 Homebrew
 
 **Apple Developer Program 가입 없이** 커뮤니티 빌드를 배포한다. Apple 공증은 없으며
-Sparkle 자동 업데이트를 포함하지 않는다. 두 설치 방법은 동일한 DMG를 사용한다.
+DMG와 Homebrew 모두 같은 앱에 [Sparkle](https://sparkle-project.org/documentation/)을 포함한다.
 앱 설치와 처음 실행하는 방법은 [한국어 안내](README.ko.md#설치하기)를 참고한다.
+
+### 자동 업데이트와 서명
+
+메뉴 막대에서 직접 확인할 수 있고 설정 → 일반에서 자동 확인과 자동 설치를 따로 선택한다.
+[기본 주기](https://sparkle-project.org/documentation/customization/)는 24시간이다. 자동 설치를 선택하면
+앱 종료 시 설치할 수 있다. 첫 공개 전에는 `releases/latest/download/appcast.xml`이 없어 확인에 실패할 수 있다.
+[Homebrew Cask](https://docs.brew.sh/Cask-Cookbook)는 `auto_updates true`로 앱 자체 업데이트를 표시한다.
+
+커뮤니티 앱과 Sparkle은 공통 Apple Team ID가 없다. [라이브러리 검증 예외](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)를
+앱 본체에만 부여하고 [라이브러리 제약](https://developer.apple.com/documentation/security/defining-launch-environment-and-library-constraints)으로
+시스템 외부 라이브러리를 빌드에 포함한 arm64 Sparkle의 CDHash로 제한한다. Rust 실행 파일과 공증 빌드에는 이 예외가 없다.
+Sparkle 압축 파일은 고정 SHA-256으로 검증한다. 업데이트 목록과 DMG는 Ed25519로 서명하고 앱은 내장 공개 키로 검증한다.
 
 ### 내 Mac에서만 준비하고 검증하기
 
-저장소 루트에서 실행한다. Rust, Xcode 명령줄 도구와 Homebrew가 필요하다.
+저장소 루트에서 실행한다. Rust, Xcode 명령줄 도구, Homebrew가 필요하다. 업데이트 시험에는 Python 3과 macOS GUI 세션을 사용한다.
 대시보드 소스를 수정했다면 먼저 `dashboard_ui`에서 `npm ci`와 `npm run build`를 실행한다.
 
 ```sh
 ./packaging/macos/build.sh --community
 ./packaging/homebrew/test-cask.sh
+./packaging/macos/test-updates.sh
 ```
 
 `target/community/v0.2.0/` 아래에 다음 파일이 생성된다. 버전은 Cargo.toml을 따른다.
@@ -43,7 +56,7 @@ macOS의 격리 속성·보안 설정을 변경하지 않는다. 공개 전에 �
 
 ### 공개 준비
 
-변경 사항을 커밋한 뒤 깨끗한 작업 트리에서 실행한다. GitHub CLI 로그인과 저장소 쓰기 권한이 필요하다.
+변경 사항을 커밋한 뒤 깨끗한 작업 트리에서 실행한다. GitHub CLI 로그인, 저장소 쓰기 권한과 아래 3절의 Sparkle 서명 키가 필요하다.
 아래 두 명령은 공개하지 않는다.
 
 ```sh
@@ -51,9 +64,10 @@ macOS의 격리 속성·보안 설정을 변경하지 않는다. 공개 전에 �
 ./packaging/macos/release.sh --community prepare
 ```
 
-Rust와 대시보드 테스트, 재빌드 일치 여부, DMG 및 Cask를 검증한 후
-`target/releases/community/v버전/`에 파일과 커밋 ID를 보관한다. 이미 준비한 버전은 덮어쓰지 않는다.
-공증된 앱이 Latest에서 Sparkle 피드를 제공하기 시작하면 이 방식으로 덮어쓸 수 없다.
+Rust와 대시보드 테스트, 재빌드 일치 여부, 업데이트 설치, DMG 및 Cask를 검증한다.
+`target/releases/community/v버전/`에 최종 DMG, 서명된 `appcast.xml`, 두 파일의 `SHA256SUMS`, Cask와 커밋 ID를 보관한다. 이미 준비한 버전은 덮어쓰지 않는다.
+기존 정식 릴리스가 있으면 가장 높은 버전의 서명된 목록을 검증하고 표시 버전과 빌드 번호를 모두 비교한다.
+공증 배포로 전환한 뒤에는 커뮤니티 빌드 게시를 차단한다.
 
 ### 실제 공개
 
@@ -64,8 +78,8 @@ Rust와 대시보드 테스트, 재빌드 일치 여부, DMG 및 Cask를 검증�
 ./packaging/homebrew/publish.sh v0.2.0
 ```
 
-첫 명령은 OpenDeck의 GitHub Release 초안에 DMG와 SHA256SUMS를 올린다. 두 파일을 내려받아 준비본과 대조하고
-Latest로 공개한다. 두 번째 명령은 공개 주소에서 받은 DMG를 다시 대조하고 Cask를 게시한다.
+첫 명령은 OpenDeck의 GitHub Release 초안에 DMG, `appcast.xml`, `SHA256SUMS`를 올린다. 세 파일을 내려받아 준비본과 대조하고
+Latest로 공개하고 고정 주소의 업데이트 목록을 대조한다. 두 번째 명령은 공개 주소에서 받은 DMG를 다시 대조하고 Cask를 게시한다.
 [전용 Tap](https://github.com/blackjune67/homebrew-tap)에 미리 등록한 `Casks/opendeck.rb`는 첫 출시 전까지 `disable!`로 설치를 차단한다.
 공개 DMG와 준비본이 일치하면 두 번째 명령이 실제 배포 파일의 SHA-256을 담은 Cask로 교체하면서 설치가 활성화된다.
 테스트용 DMG의 체크섬을 그대로 두고 `disable!`만 수동으로 제거하지 않는다. Cask 게시에 실패하면 원인을 해결하고 두 번째 명령만 재시도한다.
@@ -81,13 +95,13 @@ brew trust --cask blackjune67/tap/opendeck
 brew install --cask opendeck
 ```
 
-이후 버전에서는 앱을 종료하고 `brew update`와 `brew upgrade --cask opendeck`을 실행한다.
+수동으로 업데이트할 경우 Homebrew 사용자는 앱을 종료하고 `brew update`와 `brew upgrade --cask opendeck`을 실행한다.
 DMG로 직접 설치한 사용자는 응용 프로그램의 앱을 새 버전으로 교체한다.
 개인 설정 파일은 두 방식 모두 `~/Library/Application Support/OpenDeck/config.json`을 사용한다.
 
 ## 향후 선택 사항 — Developer ID와 공증을 이용하는 배포
 
-아래 절차는 Sparkle을 활성화한 공증 배포로 전환할 때 사용한다. 커뮤니티 빌드에는 필요 없다.
+아래 1·2절은 공증 배포용이다. 3절의 Sparkle 서명 키는 커뮤니티 배포에도 필요하다.
 
 ### 최초 한 번, 배포 담당자가 할 일
 
@@ -162,7 +176,7 @@ Apple 공증 서비스로 DMG를 전송하고 티켓을 붙인다. 그 **최종 
 ### 배포 직전 시험
 
 - `./packaging/macos/test-updates.sh`는 임시 키와 로컬 서버로 서명, 변조 거부, 업데이트 탐색, 설정 동작을 시험한다.
-  시험용 앱에는 별도 번들 ID를 사용하며 실제 앱을 교체하지 않는다.
+  매번 새 번들 ID로 임시 앱을 만들어 다운로드부터 종료 시 교체와 새 버전 실행까지 확인한다. 설치된 OpenDeck은 유지한다.
 - 첫 출시 전에는 별도 테스트용 피드와 별도 번들 ID를 사용해 두 개의 서명·공증된 빌드 간 실제 설치를 확인한다.
   macOS 26과 27에서 새 설치, 기존 설정 유지, 앱 재실행, 덱 재연결, USB 및 포트 반환을 확인한다.
 - 최신 버전, 구버전, 지원 범위 밖 OS, 네트워크 중단, 권한 거절, 설치 연기, 미저장 상태에서의 취소도 확인한다.

@@ -33,7 +33,7 @@ contents="$app/Contents"
 name="OpenDeck-$version-arm64.dmg"
 mkdir -p "$contents"/{MacOS,Helpers,Resources,Frameworks} "$work/OpenDeck.iconset"
 swift=(-O -target arm64-apple-macosx26.0)
-if [[ "$identity" != - ]]; then
+if $community || [[ "$identity" != - ]]; then
     "$src/sparkle.sh" "$work/vendor"
     framework="$contents/Frameworks/Sparkle.framework"
     ditto "$work/vendor/Sparkle.framework" "$framework"
@@ -69,7 +69,11 @@ if [[ "$identity" != - ]]; then
     done
 fi
 codesign "${sign[@]}" --options runtime "$contents/Helpers/opendeck"
-codesign "${sign[@]}" --options runtime "$app"
+if $community; then
+    "$src/sign-community.sh" "$app"
+else
+    codesign "${sign[@]}" --options runtime "$app"
+fi
 codesign --verify --deep --strict --verbose=2 "$app"
 ln -s /Applications "$work/volume/Applications"
 hdiutil create -quiet -volname OpenDeck -fs HFS+ -format UDZO -srcfolder "$work/volume" "$work/$name"
@@ -81,7 +85,7 @@ if [[ -n "$profile" ]]; then
     xcrun stapler staple "$work/$name"
     xcrun stapler validate "$work/$name"
 elif $community; then
-    echo "Community DMG. Ad hoc signed, no Apple notarization or Sparkle." >&2
+    echo "Community DMG. Ad hoc signed with Sparkle. Not notarized by Apple." >&2
 else
     echo "Local build only. This disk image has not been notarized." >&2
 fi
