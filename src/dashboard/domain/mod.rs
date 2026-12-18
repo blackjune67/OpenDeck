@@ -6,7 +6,9 @@
 //! they are not copied here.
 
 pub mod error;
+pub mod format;
 pub mod layout;
+pub mod migration;
 pub mod navigation;
 pub mod profile;
 pub mod settings;
@@ -37,6 +39,8 @@ pub struct Rules {
     pub active_profile: fn(&Value) -> &Value,
     /// Whether a config has an active (not trashed) profile with this id.
     pub profile_exists: fn(&Value, &str) -> bool,
+    /// Whether `page:N` names a screen of the deck.
+    pub valid_page: fn(u8) -> bool,
 }
 
 // The same semantics as crate::util::{list, text}, kept here so the domain does not

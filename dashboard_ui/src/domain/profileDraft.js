@@ -44,15 +44,8 @@ export function coveredSlots(assignments, home) {
   });
 }
 
-// The device can change pages before the new screen image arrives. Never
-// expose a feature image as an editable key during that transition.
-export function displayContext({ active, live, screen, editHome }) {
-  if (!active || live?.connected === false) return { mode: "home", screen: null };
-  const current = live?.page == null || live.page === screen?.page ? screen : null;
-  if (!live?.page && !screen?.page) return { mode: "home", screen: current };
-  if (editHome) return { mode: "editHome", screen: null };
-  return { mode: "preview", screen: current };
-}
+// Which screen and mode belong to the deck's live place: see deckView.js.
+export { displayContext } from "./deckView.js";
 
 export const canDrop = ({ view, onHome, home }, a, b) =>
   onHome && a !== b && a != null &&
@@ -99,8 +92,11 @@ export function identifyFolders(pages, newId) {
 
 // The PUT api/deck/assignments body. Fields left undefined are dropped by JSON.stringify:
 // unchanged assignments, untouched home pages and an untouched folder trash are not sent.
-export const saveBody = ({ view, profile, profileId, extra, newId }) => ({
+// `profile` is the profile the draft started from and `baseToken` its save base, so the
+// server refuses the save if the stored profile changed since. The profile is always named.
+export const saveBody = ({ view, profile, profileId, extra, newId, baseToken }) => ({
   profile_id: profileId,
+  base_token: baseToken ?? undefined,
   clock_style: changedClock(view, profile) ? view.clockStyle : undefined,
   assignments: sameJson(view.assignments, profile.assignments) ? undefined : view.assignments,
   home_pages: view.pages && identifyFolders(view.pages, newId),

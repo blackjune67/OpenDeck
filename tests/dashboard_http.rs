@@ -124,7 +124,13 @@ fn request(
         Ok(response) | Err(ureq::Error::Status(_, response)) => response,
         Err(err) => panic!("{method} {path}: {err}"),
     };
-    assert_eq!(response.status(), status, "{method} {path}");
+    if response.status() != status {
+        let code = response.status();
+        panic!(
+            "{method} {path}: {code} != {status}: {}",
+            response.into_string().unwrap_or_default()
+        );
+    }
     assert_eq!(response.header("Cache-Control"), Some("no-store"));
     response
 }
@@ -544,13 +550,15 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     let mut deck = Deck::start(port, true);
     deck.ready();
     let state = get(port, "/api/deck");
-    assert_eq!(state.as_object().unwrap().len(), 8);
+    assert_eq!(state.as_object().unwrap().len(), 10);
+    assert_eq!(state["layout_format"], 1);
+    assert_eq!(state["layout_leftovers"], 0);
     assert_eq!(state["clock_styles"][0], "classic");
     assert_eq!(
         state["live"],
         json!({
             "active_profile":"A","page":0,"connected":false,"model":"D200","model_source":"default",
-            "scene":null,"saver_active":false
+            "scene":null,"saver_active":false,"view":null
         })
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 14);
@@ -563,7 +571,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(state["profiles"]["max_active"], 5);
     assert_eq!(
         get(port, "/api/deck/screen"),
-        json!({"page":null,"page_name":null,"rev":0,"keys":[]})
+        json!({"page":null,"page_name":null,"rev":0,"keys":[],"view":null})
     );
     assert_eq!(
         api(
@@ -697,7 +705,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     // D200 (no model set): knob and physical button slots are not listed, they do not exist there.
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
-        json!({"assigned":["A/btn:0","btn:0"],"trash_full":false,"oldest":null})
+        json!({"assigned":["A/btn:0","btn:0"],"in_layout":[],"trash_full":false,"oldest":null})
     );
     api(
         port,
@@ -709,7 +717,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
         json!({
-            "assigned":["A/knob:1:press","A/btn:0","knob:1:press","btn:0"],"trash_full":false,"oldest":null
+            "assigned":["A/knob:1:press","A/btn:0","knob:1:press","btn:0"],"in_layout":[],"trash_full":false,"oldest":null
         })
     );
     api(
@@ -767,7 +775,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     );
     assert_eq!(
         get(port, "/api/profiles/G/delete-plan"),
-        json!({"assigned":[],"trash_full":true,"oldest":"B"})
+        json!({"assigned":[],"in_layout":[],"trash_full":true,"oldest":"B"})
     );
     assert_eq!(
         api(port, "DELETE", "/api/profiles/G", Value::Null, 409)["error"],
@@ -816,7 +824,9 @@ fn sse_frames_follow_live_changes_saves_and_keepalives() {
     let mut stream = BufReader::new(response.into_reader());
     let initial = frame(&mut stream);
     assert_eq!(initial["live"], get(port, "/api/deck")["live"]);
-    assert_eq!(initial["live"].as_object().unwrap().len(), 7);
+    assert_eq!(initial["live"].as_object().unwrap().len(), 8);
+    // Without a deck there is no location to show, in either response.
+    assert_eq!(initial["live"]["view"], Value::Null);
     let seq = initial["seq"].as_u64().unwrap();
     api(port, "POST", "/api/profiles", Value::Null, 201);
     api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
@@ -1556,4 +1566,624 @@ fn codex_status_uses_only_the_session_log_under_home() {
     assert_eq!(get(port, "/api/codex"), status);
     request(port, "POST", "/api/codex", None, 404);
     request(port, "PUT", "/api/codex", None, 404);
+}
+
+#[test]
+fn stale_save_bases_are_refused_without_touching_the_config() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    let token = |state: &Value, id: &str| state["profiles"]["base_tokens"][id].clone();
+    let first = get(port, "/api/deck");
+    let a = token(&first, "A");
+    assert!(a.is_string());
+    // The token is a response value only: it is not stored anywhere.
+    assert!(!deck.disk().to_string().contains(a.as_str().unwrap()));
+    assert!(first["profiles"]["items"][0].get("base_token").is_none());
+
+    // Switching the active profile or changing the brightness leaves A's base alone.
+    api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_brightness":100}}),
+        200,
+    );
+    assert_eq!(token(&get(port, "/api/deck"), "A"), a);
+
+    // A save from this base succeeds and gives a new base.
+    let saved = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:2":"volume_up"}}),
+        200,
+    );
+    let a2 = token(&saved, "A");
+    assert_ne!(a2, a);
+    assert!(!deck.disk().to_string().contains(a2.as_str().unwrap()));
+    // Renaming does not move the base: a layout save never writes the name.
+    api(
+        port,
+        "POST",
+        "/api/profiles/A/rename",
+        json!({"name":"Renamed"}),
+        200,
+    );
+    assert_eq!(token(&get(port, "/api/deck"), "A"), a2);
+    // Another window still holding the old base cannot overwrite it.
+    let before = deck.disk();
+    let stale = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:3":"volume_down"}}),
+        409,
+    );
+    assert_eq!(stale["error"], "profile_changed");
+    assert_eq!(deck.disk(), before);
+    // B is unaffected by A's edits.
+    let b = token(&saved, "B");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","base_token":b,"assignments":{"btn:2":"volume_up"}}),
+        200,
+    );
+
+    // An edit of the file itself changes the base too.
+    let mut edited = deck.disk();
+    edited["profiles"]["items"][0]["name"] = json!("Edited");
+    edited["profiles"]["items"][0]["assignments"]["btn:5"] = json!("volume_up");
+    std::thread::sleep(Duration::from_millis(1100));
+    std::fs::write(&deck.config, edited.to_string()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while get(port, "/api/deck")["profiles"]["items"][0]["name"] != "Edited" {
+        assert!(Instant::now() < deadline, "the file edit was not picked up");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let refused = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a2,"assignments":{}}),
+        409,
+    );
+    assert_eq!(refused["error"], "profile_changed");
+
+    // Trashed and deleted profiles are told apart from changed ones.
+    let current = token(&get(port, "/api/deck"), "A");
+    api(port, "DELETE", "/api/profiles/A", Value::Null, 200);
+    let trashed = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":current,"assignments":{}}),
+        409,
+    );
+    assert_eq!(trashed["error"], "profile_trashed");
+    api(port, "DELETE", "/api/trash/A", Value::Null, 200);
+    let deleted = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":current,"assignments":{}}),
+        409,
+    );
+    assert_eq!(deleted["error"], "profile_deleted");
+    // A profile created again under the freed id is not the one the old base was read from.
+    let b_old = token(&get(port, "/api/deck"), "B");
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    api(port, "DELETE", "/api/trash/B", Value::Null, 200);
+    let recreated = api(port, "POST", "/api/profiles", Value::Null, 201);
+    assert_eq!(recreated["profile"]["id"], "B");
+    let replaced = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","base_token":b_old,"assignments":{}}),
+        409,
+    );
+    assert_eq!(replaced["error"], "profile_replaced");
+    // Without a token the old behaviour stays (no concurrent-edit protection).
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"B","assignments":{"btn:4":"volume_up"}}),
+        200,
+    );
+}
+
+#[test]
+fn layout_migration_keeps_legacy_files_until_applied_then_backs_up_and_applies_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let token = |state: &Value, id: &str| state["profiles"]["base_tokens"][id].clone();
+    let legacy = |disk: &Value| {
+        disk.get("layout_format").is_none()
+            && disk["profiles"]["items"][0]["assignments"]
+                .get("btn:0")
+                .is_some()
+    };
+    // A format-1 file stays format 1 through startup, settings, profile commands and saves.
+    assert!(legacy(&deck.disk()), "startup");
+    assert_eq!(get(port, "/api/deck")["layout_format"], 1);
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_brightness":100}}),
+        200,
+    );
+    api(port, "POST", "/api/profiles", Value::Null, 201);
+    api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
+    api(
+        port,
+        "POST",
+        "/api/profiles/A/rename",
+        json!({"name":"Work"}),
+        200,
+    );
+    let a = token(&get(port, "/api/deck"), "A");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:0":"page:4","btn:2":"volume_up"}}),
+        200,
+    );
+    // Clone, delete, restore and an outside edit followed by a save.
+    let copy = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
+    let copy = copy["profile"]["id"].as_str().unwrap().to_owned();
+    api(
+        port,
+        "DELETE",
+        &format!("/api/profiles/{copy}"),
+        Value::Null,
+        200,
+    );
+    api(
+        port,
+        "POST",
+        &format!("/api/profiles/{copy}/restore"),
+        Value::Null,
+        200,
+    );
+    let mut outside = deck.disk();
+    outside["outside_dashboard"] = json!(10);
+    let revision = get(port, "/api/deck")["revision"].as_u64().unwrap();
+    thread::sleep(Duration::from_millis(20));
+    std::fs::write(&deck.config, format!("{outside:#}\n")).unwrap();
+    // Wait until the runtime has read the outside edit.
+    let start = Instant::now();
+    while get(port, "/api/deck")["revision"].as_u64().unwrap() == revision {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the outside edit was not read"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let a = token(&get(port, "/api/deck"), "A");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":a,"assignments":{"btn:0":"page:4","btn:2":"volume_up"}}),
+        200,
+    );
+    assert_eq!(
+        deck.disk()["outside_dashboard"],
+        10,
+        "the outside edit was read"
+    );
+    assert!(
+        legacy(&deck.disk()),
+        "after settings, profile commands and a save"
+    );
+    // Delete and restore add no empty fields to a profile.
+    assert!(deck.disk()["profiles"]["items"][0]
+        .get("folder_trash")
+        .is_none());
+    let backups = deck.config.with_file_name("config.json.backups");
+
+    // The preview: key 1 holds page:4 over Summary, key 3 volume_up over an empty slot.
+    let plan = get(port, "/api/deck/migration");
+    assert_eq!(
+        (plan["format"].clone(), plan["target"].clone()),
+        (json!(1), json!(2))
+    );
+    let entries = plan["entries"].as_array().unwrap();
+    let both = entries.iter().find(|e| e["key"] == "items:A:0").unwrap();
+    assert_eq!(
+        (
+            both["case"].clone(),
+            both["assigned"].clone(),
+            both["item"].clone()
+        ),
+        (json!("both"), json!("page:4"), json!("summary"))
+    );
+    assert!(both["free"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"page":0,"slot":1})));
+    assert_eq!(
+        entries.iter().find(|e| e["key"] == "items:A:2").unwrap()["case"],
+        "move"
+    );
+    let basis = plan["basis"].clone();
+
+    // Refusals write nothing and make no backup.
+    let before = std::fs::read(&deck.config).unwrap();
+    let refused = |body: Value, status: u16, code: &str| {
+        assert_eq!(
+            api(port, "POST", "/api/deck/migration", body, status)["error"],
+            code
+        );
+        assert_eq!(std::fs::read(&deck.config).unwrap(), before);
+        assert!(!backups.exists());
+    };
+    refused(json!({"basis":basis}), 422, "migration_unresolved");
+    refused(
+        json!({"basis":"stale","resolutions":{}}),
+        409,
+        "migration_changed",
+    );
+    refused(
+        json!({"basis":basis,"resolutions":{"items:A:0":{"keep":"assigned","to":{"page":0,"slot":3}}}}),
+        422,
+        "migration_destination",
+    );
+    refused(
+        json!({"basis":basis,"resolutions":{"items:A:0":{"keep":"assigned","to":{"page":1,"slot":0}}}}),
+        422,
+        "migration_destination",
+    );
+
+    // Apply: page:4 takes key 1, Summary moves to key 2, volume_up fills key 3.
+    let done = api(
+        port,
+        "POST",
+        "/api/deck/migration",
+        json!({"basis":basis,"resolutions":{
+            "items:A:0":{"keep":"assigned","to":{"page":0,"slot":1}},
+            format!("items:{copy}:0"):{"keep":"item","to":{"page":0,"slot":1}},
+        }}),
+        200,
+    );
+    let backup = PathBuf::from(done["backup"].as_str().unwrap());
+    assert_eq!(backup.parent().unwrap(), backups);
+    assert_eq!(
+        std::fs::read(&backup).unwrap(),
+        before,
+        "the bytes as they were"
+    );
+    assert_eq!(
+        std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        std::fs::metadata(&backups).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let disk = deck.disk();
+    assert_eq!(disk["layout_format"], 2);
+    let work = &disk["profiles"]["items"][0];
+    assert_eq!(work["home_pages"][0][0], "page:4");
+    assert_eq!(work["home_pages"][0][1], "summary");
+    assert_eq!(work["home_pages"][0][2], "volume_up");
+    assert!(work["assignments"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .all(|k| !matches!(k.as_str(), "btn:0" | "btn:2")));
+    assert_eq!(disk["outside_dashboard"], 10, "other settings untouched");
+    assert_eq!(done["layout_format"], 2);
+
+    // Once only: no second backup, nothing to plan.
+    assert_eq!(
+        api(
+            port,
+            "POST",
+            "/api/deck/migration",
+            json!({"basis":basis}),
+            409
+        )["error"],
+        "already_migrated"
+    );
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+    assert_eq!(get(port, "/api/deck/migration")["entries"], json!([]));
+
+    // A restart reads the migrated file as it is: nothing is written, keys 1–10 stay gone.
+    let migrated = std::fs::read(&deck.config).unwrap();
+    deck.child.kill().unwrap();
+    deck.child.wait().unwrap();
+    deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
+        .arg("--config")
+        .arg(&deck.config)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    deck.ready();
+    assert_eq!(std::fs::read(&deck.config).unwrap(), migrated);
+    assert_eq!(get(port, "/api/deck")["layout_format"], 2);
+    assert!(get(port, "/api/profiles/A")["assignments"]
+        .get("btn:0")
+        .is_none());
+
+    // New-format saves: a base and profile are required, an old page's base is refused,
+    // keys 1–10 belong to the layout, which now takes actions.
+    let saved = std::fs::read(&deck.config).unwrap();
+    assert_eq!(
+        api(
+            port,
+            "PUT",
+            "/api/deck/assignments",
+            json!({"profile_id":"A","assignments":{}}),
+            409
+        )["error"],
+        "refresh_required"
+    );
+    assert_eq!(
+        api(
+            port,
+            "PUT",
+            "/api/deck/assignments",
+            json!({"profile_id":"A","base_token":a,"assignments":{}}),
+            409
+        )["error"],
+        "format_changed"
+    );
+    let now = token(&get(port, "/api/deck"), "A");
+    let bad = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":now,"assignments":{"btn:4":"home"}}),
+        422,
+    );
+    assert!(bad["errors"]["btn:4"].is_string());
+    // A page action must name a screen of the deck.
+    let mut wrong = work["home_pages"].clone();
+    wrong[0][7] = json!("page:99");
+    let bad = api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":now,"home_pages":wrong}),
+        422,
+    );
+    assert!(bad["message"].as_str().unwrap().contains("page:99"));
+    assert_eq!(std::fs::read(&deck.config).unwrap(), saved);
+    let mut pages = work["home_pages"].clone();
+    pages[0][4] = json!("profile:B");
+    pages[0][6] = json!("media_mute");
+    let mut old = vec![json!(""); 10];
+    old[0] = json!("profile:B");
+    let trash = json!([{"id":"t1","parentId":null,"page":0,"slot":8,
+        "folder":{"name":"Old","pages":[old]}}]);
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":now,"home_pages":pages,"folder_trash":trash}),
+        200,
+    );
+    assert_eq!(
+        deck.disk()["profiles"]["items"][0]["home_pages"][0][4],
+        "profile:B"
+    );
+    // Deleting B empties every layout slot that switched to it, deleted folders included,
+    // and the plan names them first.
+    let plan = get(port, "/api/profiles/B/delete-plan");
+    assert_eq!(plan["in_layout"], json!(["A/1·5", "A/Old(trash) 1·1"]));
+    api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    let a = &deck.disk()["profiles"]["items"][0];
+    assert_eq!(a["home_pages"][0][4], "");
+    assert_eq!(a["folder_trash"][0]["folder"]["pages"][0][0], "");
+    // The next save is accepted: nothing points at the deleted profile.
+    let now = token(&get(port, "/api/deck"), "A");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":now,"home_pages":a["home_pages"],"folder_trash":a["folder_trash"]}),
+        200,
+    );
+}
+
+#[test]
+fn deleting_a_profile_clears_trashed_references_so_a_reused_id_is_not_picked_up() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let b = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
+    let c = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
+    let (b, c) = (
+        b.as_str().unwrap().to_owned(),
+        c.as_str().unwrap().to_owned(),
+    );
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":c,"assignments":{"btn:10":format!("profile:{b}")}}),
+        200,
+    );
+    // C goes to the trash still switching to B; then B is deleted and purged.
+    api(
+        port,
+        "DELETE",
+        &format!("/api/profiles/{c}"),
+        Value::Null,
+        200,
+    );
+    api(
+        port,
+        "DELETE",
+        &format!("/api/profiles/{b}"),
+        Value::Null,
+        200,
+    );
+    let trashed = |disk: &Value, id: &str| {
+        disk["profiles"]["trash"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(trashed(&deck.disk(), &c)["assignments"]["btn:10"], "none");
+    api(port, "DELETE", &format!("/api/trash/{b}"), Value::Null, 200);
+    // A new profile may get B's id; restoring C does not switch to it.
+    let reused = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
+    api(
+        port,
+        "POST",
+        &format!("/api/profiles/{c}/restore"),
+        Value::Null,
+        200,
+    );
+    let restored = get(port, &format!("/api/profiles/{c}"));
+    assert_eq!(restored["assignments"]["btn:10"], "none", "new id {reused}");
+}
+
+/// Resolve every choice of a migration plan the simplest way and apply it.
+fn migrate_all(port: u16) -> Value {
+    let plan = get(port, "/api/deck/migration");
+    let mut res = serde_json::Map::new();
+    for e in plan["entries"].as_array().unwrap() {
+        let key = e["key"].as_str().unwrap().to_owned();
+        match e["case"].as_str().unwrap() {
+            "both" => {
+                res.insert(key, json!({"keep":"assigned","to":e["free"][0]}));
+            }
+            "none_over" => {
+                res.insert(key, json!({"keep":"show"}));
+            }
+            _ => {}
+        }
+    }
+    api(
+        port,
+        "POST",
+        "/api/deck/migration",
+        json!({"basis":plan["basis"],"resolutions":res}),
+        200,
+    )
+}
+
+#[test]
+fn keys_an_older_version_writes_back_never_block_a_save_and_are_offered_to_move_again() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    // The fixture's key 1 names no screen; fix it as a user would, then move.
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"assignments":{"btn:0":"page:4"}}),
+        200,
+    );
+    migrate_all(port);
+    assert_eq!(deck.disk()["layout_format"], 2);
+    // An older OpenDeck saves key 1 back into profile A's keys.
+    let mut outside = deck.disk();
+    let slot0 = outside["profiles"]["items"][0]["home_pages"][0][0].clone();
+    outside["profiles"]["items"][0]["assignments"]["btn:0"] = json!("volume_up");
+    let revision = get(port, "/api/deck")["revision"].as_u64().unwrap();
+    thread::sleep(Duration::from_millis(20));
+    std::fs::write(&deck.config, format!("{outside:#}\n")).unwrap();
+    let start = Instant::now();
+    while get(port, "/api/deck")["revision"].as_u64().unwrap() == revision {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the outside edit was not read"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    // No editor sees it; only the count is told.
+    let state = get(port, "/api/deck");
+    assert_eq!(state["layout_leftovers"], 1);
+    let shown = state["profiles"]["items"][0]["assignments"].clone();
+    assert!(shown.get("btn:0").is_none(), "{shown}");
+    // A save as the dashboard sends it (the whole map it was shown) passes and keeps key 1.
+    let mut keys = shown.clone();
+    keys["btn:10"] = json!("volume_down");
+    let base = state["profiles"]["base_tokens"]["A"].clone();
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":base,"assignments":keys}),
+        200,
+    );
+    let disk = deck.disk();
+    assert_eq!(
+        disk["profiles"]["items"][0]["assignments"]["btn:0"],
+        "volume_up"
+    );
+    assert_eq!(
+        disk["profiles"]["items"][0]["assignments"]["btn:10"],
+        "volume_down"
+    );
+    // Sending it unchanged passes too; changing it is still refused.
+    let state = get(port, "/api/deck");
+    let base = state["profiles"]["base_tokens"]["A"].clone();
+    let mut same = keys.clone();
+    same["btn:0"] = json!("volume_up");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":base,"assignments":same}),
+        200,
+    );
+    let base = get(port, "/api/deck")["profiles"]["base_tokens"]["A"].clone();
+    let mut changed = keys.clone();
+    changed["btn:0"] = json!("volume_down");
+    api(
+        port,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"profile_id":"A","base_token":base,"assignments":changed}),
+        422,
+    );
+    // The move is offered for that key alone, with the same preview, backup and checks.
+    let plan = get(port, "/api/deck/migration");
+    assert_eq!(plan["entries"].as_array().unwrap().len(), 1, "{plan}");
+    assert_eq!(plan["entries"][0]["key"], "items:A:0");
+    let done = migrate_all(port);
+    assert!(std::path::Path::new(done["backup"].as_str().unwrap()).exists());
+    assert_eq!(done["layout_leftovers"], 0);
+    let disk = deck.disk();
+    let a = &disk["profiles"]["items"][0];
+    assert!(a["assignments"].get("btn:0").is_none());
+    assert_eq!(a["assignments"]["btn:10"], "volume_down");
+    let placed: Vec<&Value> = a["home_pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p.as_array().unwrap())
+        .collect();
+    assert!(placed.contains(&&json!("volume_up")));
+    assert!(placed.contains(&&slot0) || slot0 == "" || slot0 == "volume_up");
+    let again = api(
+        port,
+        "POST",
+        "/api/deck/migration",
+        json!({"basis":get(port, "/api/deck/migration")["basis"],"resolutions":{}}),
+        409,
+    );
+    assert_eq!(again["error"], "already_migrated");
 }

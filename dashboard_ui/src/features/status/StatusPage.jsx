@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
-import { useDeck, useDeckScreen } from "../../shared/deck/queries.js";
+import { useDeck, useSyncedScreen } from "../../shared/deck/queries.js";
 import ScreenPreview from "../../shared/deck/ScreenPreview.jsx";
 import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { actionName, rotationName, slotName } from "../../shared/deck/slotLabels.js";
@@ -50,7 +50,8 @@ export default function StatusPage() {
   const { live, connected } = useLive();
   const t = useT();
   const { data: deck, isError } = useDeck();
-  const { data: screen } = useDeckScreen();
+  // 기기 위치(live.view)와 같은 화면만 보여 준다. 어긋나 있는 동안은 동기화 중으로 표시한다.
+  const { screen, syncing, failed: syncFailed, retry } = useSyncedScreen(live);
   const head = <PageHead title={t("status.title")} subtitle={t("status.subtitle")} />;
   if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck) return <>{head}<Skeleton /></>;
@@ -60,7 +61,7 @@ export default function StatusPage() {
   const activeName = live && deck ? activeProfile?.name ?? live.active_profile : null;
   // 물리 버튼·노브는 연결된 기기가 D200X(extra_inputs)일 때만 그린다. D200 이나 모델을 모를 때는 절대 그리지 않는다.
   const controls = on && deck?.model?.extra_inputs === true && activeProfile ? { deck, physical: activeProfile.physical || {} } : null;
-  const pageName = live ? screen?.page_name : null;
+  const pageName = live && !syncing ? screen?.page_name : null;
   return (
     <>
       {head}
@@ -101,7 +102,12 @@ export default function StatusPage() {
           <Link to="/profiles" className="btn btn-quiet">{t("status.editKeys")}<Icon name="arrowRight" /></Link>
         </div>
         <div className="preview-body">
-          <ScreenPreview screen={screen} />
+          {syncing
+            ? <p className="preview-empty" role="status">
+                {t(syncFailed ? "status.syncFailed" : "status.syncing")}
+                {syncFailed && <> <button type="button" className="btn btn-sm" onClick={retry}><Icon name="rotateCw" />{t("profiles.syncRetry")}</button></>}
+              </p>
+            : <ScreenPreview screen={screen} />}
           {controls && <DeckControls {...controls} />}
         </div>
       </section>

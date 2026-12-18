@@ -113,7 +113,11 @@ fn an_unassigned_wide_key_hold_leaves_a_folder_without_a_fallback_home() {
         assert!(app.nav.folder_path.is_empty());
         app.press(0, Duration::ZERO);
         app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!("none");
-        assert_eq!(app.fallback_home(), Some(9), "covering the wide key brings back the fallback");
+        assert_eq!(
+            app.fallback_home(),
+            Some(9),
+            "covering the wide key brings back the fallback"
+        );
         assert!(!app.clock_visible());
     }
 }
@@ -489,7 +493,10 @@ fn quick_setup_folder_keys_render_and_dispatch() {
         (8, "소리 끄기", 7),
     ] {
         assert_eq!(tiles[&i].title, label);
-        assert!(tiles[&i].header.is_empty(), "no MEDIA caption above {label}");
+        assert!(
+            tiles[&i].header.is_empty(),
+            "no MEDIA caption above {label}"
+        );
         assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
             [Intent::System(controls::Job::Media(k))] if *k == code));
     }
@@ -1171,7 +1178,14 @@ fn knob_press_app(ids: &[&str], active: &str, action: &str) -> App {
 }
 
 fn knob_press(app: &mut App) -> Vec<Intent> {
-    app.handle(Event { index: 17, encoder: true, action: 1 }, true)
+    app.handle(
+        Event {
+            index: 17,
+            encoder: true,
+            action: 1,
+        },
+        true,
+    )
 }
 
 #[test]
@@ -1196,20 +1210,267 @@ fn saved_switch_to_one_profile_keys_still_work() {
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:C");
     assert!(matches!(knob_press(&mut app).as_slice(), [Intent::Profile(id)] if id == "C"));
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:Z");
-    assert!(knob_press(&mut app).is_empty(), "a deleted profile is ignored");
-    assert_eq!(controls::action("profile_next", true), None, "never on a knob turn");
-    assert_eq!(controls::action("profile_next", false), Some(controls::Action::ProfileNext));
+    assert!(
+        knob_press(&mut app).is_empty(),
+        "a deleted profile is ignored"
+    );
+    assert_eq!(
+        controls::action("profile_next", true),
+        None,
+        "never on a knob turn"
+    );
+    assert_eq!(
+        controls::action("profile_next", false),
+        Some(controls::Action::ProfileNext)
+    );
 }
 
 #[test]
 fn profile_key_tiles_follow_the_deck_language() {
-    for (lang, volume, mute) in [("ko", "음량 올리기", "소리 끄기"), ("en", "Volume up", "Mute")] {
-        let app = App::new(json!({"ui_lang":lang,"profiles":{"active":"A","items":[{"id":"A",
+    for (lang, volume, mute) in [
+        ("ko", "음량 올리기", "소리 끄기"),
+        ("en", "Volume up", "Mute"),
+    ] {
+        let app = App::new(
+            json!({"ui_lang":lang,"profiles":{"active":"A","items":[{"id":"A",
             "home_pages":[["","","","","","","","","",""]],
-            "assignments":{"btn:0":"volume_up","btn:1":"media_mute"}}]}}));
+            "assignments":{"btn:0":"volume_up","btn:1":"media_mute"}}]}}),
+        );
         let tiles = render(&app, 1700000000).0;
         assert_eq!(tiles[&0].title, volume, "{lang}");
-        assert_eq!(tiles[&0].header, if lang == "ko" { "음량" } else { "VOLUME" });
-        assert_eq!((tiles[&1].header.as_str(), tiles[&1].title.as_str()), ("", mute), "{lang}");
+        assert_eq!(
+            tiles[&0].header,
+            if lang == "ko" { "음량" } else { "VOLUME" }
+        );
+        assert_eq!(
+            (tiles[&1].header.as_str(), tiles[&1].title.as_str()),
+            ("", mute),
+            "{lang}"
+        );
     }
+}
+
+#[test]
+fn view_ids_follow_the_location_not_the_picture() {
+    let blank = json!(vec![""; 10]);
+    let mut inner = blank.clone();
+    inner[0] = json!("stocks");
+    let mut home = blank.clone();
+    // Two folders that draw the same keys inside.
+    home[0] = json!({"name":"Dev","pages":[inner.clone()]});
+    home[1] = json!({"name":"Media","pages":[inner]});
+    let mut app = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+        {"id":"A","home_pages":[home, blank]},
+        {"id":"B","home_pages":[["media_next","","","","","","","","",""]]}
+    ]}}));
+    let id = |app: &App| app.view().unwrap().view_id.clone();
+
+    assert!(app.view().is_none(), "nothing before the first sync");
+    app.sync_view(true, 0);
+    let root = id(&app);
+    app.sync_view(true, 0);
+    assert_eq!(id(&app), root, "an unchanged location keeps its id");
+    let v = app.view().unwrap();
+    assert_eq!(
+        (v.profile_id.as_str(), v.page, v.layout_page),
+        ("A", Page::Home, 0)
+    );
+    assert!(v.folder_path.is_empty());
+    assert_eq!(
+        v.to_json(),
+        json!({"profile_id":"A","page":0,"folder_path":[],"layout_page":0,"view_id":root})
+    );
+
+    app.press(0, Duration::ZERO);
+    app.sync_view(true, 0);
+    let dev = id(&app);
+    assert_ne!(dev, root);
+    assert_eq!(app.view().unwrap().folder_path, [(0, 0)]);
+    assert_eq!(
+        app.view().unwrap().to_json()["folder_path"],
+        json!([[0, 0]])
+    );
+
+    app.reset_home();
+    app.press(1, Duration::ZERO);
+    app.sync_view(true, 0);
+    let media = id(&app);
+    assert_ne!(media, dev, "same picture, different folder");
+    assert_eq!(app.view().unwrap().folder_path, [(0, 1)]);
+
+    app.reset_home();
+    app.press(0, Duration::ZERO);
+    app.sync_view(true, 0);
+    assert_eq!(app.view().unwrap().folder_path, [(0, 0)]);
+    assert_ne!(
+        id(&app),
+        dev,
+        "a return is told apart from the earlier visit"
+    );
+
+    // The second home page.
+    app.reset_home();
+    app.step_page(1);
+    app.sync_view(true, 0);
+    assert_eq!(app.view().unwrap().layout_page, 1);
+    let second = id(&app);
+
+    // Config revisions that leave the shown layout alone keep the id.
+    app.cfg["device_brightness"] = json!(20);
+    app.sync_view(true, 1);
+    assert_eq!(id(&app), second);
+    // A saved layout change on the same location gets a new one.
+    app.cfg["profiles"]["items"][0]["home_pages"][1][0] = json!("summary");
+    app.sync_view(true, 2);
+    let changed = id(&app);
+    assert_ne!(changed, second);
+    assert_eq!(app.view().unwrap().layout_page, 1);
+
+    // A model change can change what the deck draws.
+    app.set_extra_inputs(true);
+    app.sync_view(true, 2);
+    assert_ne!(id(&app), changed);
+
+    app.sync_view(false, 2);
+    assert!(app.view().is_none(), "no location while disconnected");
+    app.sync_view(true, 2);
+    let reconnected = id(&app);
+    assert_ne!(reconnected, changed);
+
+    let previous = app.cfg.clone();
+    app.cfg["profiles"]["active"] = json!("B");
+    app.reconcile_view(&previous);
+    app.sync_view(true, 3);
+    let v = app.view().unwrap();
+    assert_eq!(v.profile_id, "B");
+    assert!(v.folder_path.is_empty());
+    assert_ne!(v.view_id, reconnected);
+}
+
+#[test]
+fn layout_format_2_runs_slot_actions_like_assignments_and_ignores_keys_1_to_10() {
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    // The same action as a format-2 layout slot and as a format-1 profile key.
+    for (action, check) in [
+        (
+            "volume_up",
+            (|out: &[Intent], _: &App| matches!(out, [Intent::System(controls::Job::Volume(1))]))
+                as fn(&[Intent], &App) -> bool,
+        ),
+        ("media_mute", |out, _| {
+            matches!(out, [Intent::System(controls::Job::Media(_))])
+        }),
+        (
+            "profile:B",
+            |out, _| matches!(out, [Intent::Profile(id)] if id == "B"),
+        ),
+        ("page:1", |_, app| app.nav.page != Page::Home),
+    ] {
+        let mut slot = vec![json!(""); 10];
+        slot[4] = json!(action);
+        let mut v2 = App::new(
+            json!({"layout_format":2,"ui_lang":"en","profiles":{"active":"A","items":[
+                {"id":"A","home_pages":[slot],"assignments":{"btn:4":"volume_down"}},
+                {"id":"B","home_pages":[vec![""; 10]]}
+            ]}}),
+        );
+        let mut v1 = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[vec![""; 10]],"assignments":{"btn:4":action}},
+            {"id":"B","home_pages":[vec![""; 10]]}
+        ]}}));
+        // The tile is drawn as the action, not as the ignored btn:4.
+        // Media keys keep the layout's own media tile from format 1; only the label must match.
+        let (t2, t1) = (
+            render(&v2, 1700000000).0[&4].clone(),
+            render(&v1, 1700000000).0[&4].clone(),
+        );
+        if action.starts_with("media_") {
+            assert_eq!(t2.title, t1.title, "{action}");
+        } else {
+            assert_eq!(t2, t1, "{action}");
+        }
+        assert!(v2.display_binding(4).is_none());
+        let (a, b) = (tap(&mut v2, 4), tap(&mut v1, 4));
+        assert!(check(&a, &v2), "{action} v2");
+        assert!(check(&b, &v1), "{action} v1");
+    }
+}
+
+#[test]
+fn home_items_are_not_actions() {
+    // A home-layout slot runs an action first and a home item otherwise, while the tile is
+    // drawn the other way round: the two id sets must not overlap.
+    for (id, ..) in HOME_ITEMS {
+        assert!(controls::action(id, false).is_none(), "{id}");
+    }
+}
+
+#[test]
+fn layout_format_2_actions_inside_folders_render_and_run_like_on_home() {
+    let blank = json!(vec![""; 10]);
+    let mut folder_page = blank.clone();
+    folder_page[5] = json!("volume_up");
+    let mut home = blank.clone();
+    home[1] = json!({"name":"미디어","pages":[folder_page]});
+    home[6] = json!("volume_up");
+    let mut app = App::new(
+        json!({"layout_format":2,"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[home],"assignments":{}}
+        ]}}),
+    );
+    let on_home = render(&app, 1700000000).0[&6].clone();
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    assert!(tap(&mut app, 1).is_empty(), "opens the folder");
+    assert_eq!(app.nav.folder_path.len(), 1);
+    assert_eq!(render(&app, 1700000000).0[&5], on_home);
+    assert!(matches!(
+        tap(&mut app, 5).as_slice(),
+        [Intent::System(controls::Job::Volume(1))]
+    ));
+    assert_eq!(
+        app.nav.folder_path.len(),
+        1,
+        "an action stays in the folder"
+    );
+}
+
+#[test]
+fn layout_format_2_ignores_keys_1_to_10_an_older_version_wrote_back() {
+    let blank = json!(vec![""; 10]);
+    let mut home = blank.clone();
+    home[0] = json!("summary");
+    home[1] = json!("volume_up");
+    let cfg = |assignments: Value| {
+        json!({"layout_format":2,"ui_lang":"ko","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[home.clone()],"assignments":assignments}
+        ]}})
+    };
+    let clean = App::new(cfg(json!({})));
+    let mut stale = App::new(cfg(
+        json!({"btn:0":"volume_down","btn:1":"none","btn:2":"page:4"}),
+    ));
+    // Drawn as the layout alone.
+    assert_eq!(render(&stale, 1700000000), render(&clean, 1700000000));
+    let tap = |app: &mut App, index: u8| {
+        let mut out = app.handle(button(index, 1), false);
+        out.extend(app.handle(button(index, 0), false));
+        out
+    };
+    // Pressed as the layout: slot 2 runs its own action, slot 3 is empty, slot 1 opens Summary.
+    assert!(matches!(
+        tap(&mut stale, 1).as_slice(),
+        [Intent::System(controls::Job::Volume(1))]
+    ));
+    assert!(tap(&mut stale, 2).is_empty());
+    assert_eq!(stale.nav.page, Page::Home);
+    tap(&mut stale, 0);
+    assert_eq!(stale.nav.page, Page::Summary);
 }

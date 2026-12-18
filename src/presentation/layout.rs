@@ -33,6 +33,12 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
                     HOME_ITEMS.iter().find(|item| key == item.0)
                 {
                     p.insert(i as u8, tile("", name, sub, color));
+                } else if let Some(id) = key
+                    .as_str()
+                    .filter(|id| *id != "none" && controls::action(id, false).is_some())
+                {
+                    // 새 배치 형식의 동작 칸: 키 할당과 같은 그림
+                    p.insert(i as u8, controls::action_tile(&app.cfg, id, en));
                 }
             }
             (p, clock())

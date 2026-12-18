@@ -160,6 +160,46 @@
   object-fit: cover;
 }
 
+/* A key without a usable picture shows the name the deck drew. */
+.preview-key.is-text {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+
+.preview-key-name {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-2);
+  word-break: keep-all;
+}
+
+button.preview-key {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.preview-key.is-text {
+  padding: 6px;
+}
+
+button.preview-key.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.preview-key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .preview-empty {
   padding: 28px;
   text-align: center;

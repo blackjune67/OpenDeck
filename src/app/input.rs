@@ -40,8 +40,12 @@ impl App {
     }
 
     /// 기능 화면은 14칸 모두 자체 동작을 쓴다. 홈의 프로필 할당만 여기서 결정한다.
+    /// 새 배치 형식(2)에서는 1–10번을 배치만 정하므로 `btn:0`–`btn:9` 할당은 보지 않는다.
     pub fn display_binding(&self, i: u8) -> Option<Binding<'_>> {
-        if self.nav.page != Page::Home || (i < 10 && self.local_shortcuts()) {
+        if self.nav.page != Page::Home
+            || (i < 10
+                && (self.local_shortcuts() || crate::dashboard::layout_format(&self.cfg) >= 2))
+        {
             return None;
         }
         let slot = format!("btn:{i}");
@@ -141,24 +145,8 @@ impl App {
                     self.presses.consumed.insert(e.index);
                 }
                 return match controls::action(&a, slot.rotation) {
-                    Some(Action::System(job)) => vec![Intent::System(job)],
-                    Some(Action::Deck(d)) => vec![Intent::Brightness(
-                        (self.bright_idx as i32 + d).clamp(0, 3) as usize,
-                    )],
-                    Some(Action::Page(0)) => self.navigate(Action::Home),
-                    Some(Action::Page(p)) => match Page::try_from(p) {
-                        Ok(p) => self.go(p),
-                        Err(_) => vec![],
-                    },
-                    Some(nav @ (Action::Next(_) | Action::Up | Action::Home)) => self.navigate(nav),
-                    Some(Action::Refresh) => self.refreshes(),
-                    Some(Action::Profile(id)) if controls::profile_exists(&self.cfg, id) => {
-                        vec![Intent::Profile(id.into())]
-                    }
-                    Some(Action::ProfileNext) => controls::next_profile(&self.cfg)
-                        .map(|id| vec![Intent::Profile(id.into())])
-                        .unwrap_or_default(),
-                    _ => vec![],
+                    Some(action) => self.run(action),
+                    None => vec![],
                 };
             }
             if !slot.display {
@@ -258,6 +246,30 @@ impl App {
         }
     }
 
+    /// 동작 하나를 실행한다. 키 할당과 홈 배치의 동작 칸이 같은 결과를 낸다.
+    fn run(&mut self, action: Action<'_>) -> Vec<Intent> {
+        match action {
+            Action::System(job) => vec![Intent::System(job)],
+            Action::Deck(d) => vec![Intent::Brightness(
+                (self.bright_idx as i32 + d).clamp(0, 3) as usize
+            )],
+            Action::Page(0) => self.navigate(Action::Home),
+            Action::Page(p) => match Page::try_from(p) {
+                Ok(p) => self.go(p),
+                Err(_) => vec![],
+            },
+            nav @ (Action::Next(_) | Action::Up | Action::Home) => self.navigate(nav),
+            Action::Refresh => self.refreshes(),
+            Action::Profile(id) if controls::profile_exists(&self.cfg, id) => {
+                vec![Intent::Profile(id.into())]
+            }
+            Action::ProfileNext => controls::next_profile(&self.cfg)
+                .map(|id| vec![Intent::Profile(id.into())])
+                .unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+
     fn press_shortcut(&mut self, i: u8) -> Vec<Intent> {
         let key = &self.shortcuts()[i as usize];
         if key["type"] == "app" {
@@ -270,12 +282,11 @@ impl App {
             self.nav.layout_page = 0;
             return vec![];
         }
+        // 배치 칸의 동작(이동·미디어·음량·밝기·프로필 등)은 키 할당과 같게 실행한다.
+        // 형식 1의 배치에는 이동과 미디어만 들어 있어 예전과 같다.
         match controls::action(util::text(key), false) {
-            Some(nav @ (Action::Next(_) | Action::Up | Action::Home)) => self.navigate(nav),
-            Some(Action::System(job @ controls::Job::Media(_))) => {
-                vec![Intent::System(job)]
-            }
-            _ => HOME_ITEMS
+            Some(action) => self.run(action),
+            None => HOME_ITEMS
                 .iter()
                 .find(|item| key == item.0)
                 .map_or_else(Vec::new, |item| self.go(item.1)),

@@ -1,6 +1,5 @@
-// Characterization of the profile screen's draft behaviour, written before it was split
-// up. Both tabs edit one draft; the
-// PUT body omits unchanged parts; failures keep the draft; refetches do not reset it.
+// The profile screen: one device-shaped editor (no tabs) over one draft. The PUT body omits
+// unchanged parts; failures keep the draft; refetches do not reset it.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement as h } from "react";
@@ -9,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
 const PAGE = "/src/features/profiles/ProfilesPage.jsx";
+const text = (n) => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
 const row = (...keys) => [...keys, ...Array(10 - keys.length).fill("")];
 const folder = { name: "Work", color: "#f7768e", pages: [row("summary", "", "", "", "", "", "", "", "", "up")] };
 const actions = ["none", "page", "up", "home", "page_next", "page_prev", "volume_up", "volume_down", "profile"].map((id) => ({
@@ -18,16 +18,22 @@ const profile = (id, extra = {}) => ({
   id, name: `P${id}`, assignments: { "btn:1": "page:2" }, physical: { "phys:0": "volume_up" },
   home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", folder)], ...extra,
 });
+// The deck's live place, as the server reports it with every deck read (null: no deck).
+let live = null;
+const place = (page, folder_path = [], layout_page = 0, view_id = `v${page}`) =>
+  ({ profile_id: "A", page, folder_path, layout_page, view_id });
 const deckState = (items = [profile("A"), profile("B")]) => ({
-  actions, revision: 1, slots: [], global_assignments: {}, live: null,
+  actions, revision: 1, slots: [], global_assignments: {}, live,
   model: { model: "D200X", source: "manual", extra_inputs: true },
   profiles: { active: "A", items, trash: [], max_active: 5, max_trash: 5 },
 });
 
 globalThis.sessionStorage = { store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = v; } };
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
+globalThis.document ??= { addEventListener() {}, removeEventListener() {}, getElementById() { return null; } };
 
 async function setup(t) {
+  live = null;
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
   t.after(() => vite.close());
   const { default: Page } = await vite.ssrLoadModule(PAGE);
@@ -37,6 +43,13 @@ async function setup(t) {
   const requests = [];
   const answers = [];
   globalThis.fetch = async (url, init = {}) => {
+    // The app picker's own reads answer from the catalog, outside the queued answers.
+    if (url === "api/apps") return { ok: true, status: 200, json: async () => [{ path: "/Applications/IDEA.app", group: "mine" }] };
+    if (url === "api/apps/missing") return { ok: true, status: 200, json: async () => [] };
+    if (url === "api/apps/pick") {
+      const { path } = JSON.parse(init.body);
+      return { ok: true, status: 200, json: async () => ({ type: "app", path, name: "IDEA", icon: "" }) };
+    }
     requests.push({ url, method: init.method || "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
     const { status = 200, body = [] } = answers.shift() || {};
     return { ok: status < 300, status, json: async () => body };
@@ -47,15 +60,18 @@ async function setup(t) {
   const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
   const cls = (name) => all((p) => p.className?.split(" ").includes(name));
   return {
-    ui, client, requests, answers,
+    ui, client, requests, answers, Page,
     // react-query notifies observers on a timer; let it run inside act.
     async serverUpdate(state) {
       await act(async () => { client.setQueryData(["deck"], state); await new Promise((r) => setTimeout(r, 5)); });
     },
-    async screen(page) {
+    // The deck moves to `page` (or a home location) and finishes drawing it.
+    async screen(page, view = place(page), { drawn = true } = {}) {
       const keys = Array.from({ length: 14 }, (_, i) => ({ slot: `btn:${i}`, icon: true, title: `Quote ${i}`, rev: page }));
+      live = { active_profile: "A", page, connected: true, view };
       await act(async () => {
-        client.setQueryData(["deck-screen"], { page, page_name: page === 6 ? "Stocks" : null, keys });
+        client.setQueryData(["deck"], { ...client.getQueryData(["deck"]), live });
+        if (drawn) client.setQueryData(["deck-screen"], { page, page_name: page === 6 ? "Stocks" : null, keys, view });
         await new Promise((r) => setTimeout(r, 5));
       });
     },
@@ -66,7 +82,9 @@ async function setup(t) {
     async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
     dirty: () => cls("action-bar")[0].props.className.includes("is-dirty"),
     homeKeys: () => cls("home-key"),
-    deckKeys: () => cls("key"),
+    // Keys 11–14 (shared by the profile's home and folders), under the 1–10 grid.
+    shared: () => cls("key"),
+    scope: () => text(all((p) => p.className?.split(" ").includes("inspector-scope"))[0] ?? ""),
     saveButton: () => cls("action-bar")[0].findAll((n) => n.type === "button")[1],
     dialog: () => all((p) => p.role === "dialog")[0],
     // Save, accepting the "home keys will be hidden" question when a draft covers a home slot.
@@ -79,12 +97,27 @@ async function setup(t) {
   };
 }
 
+const D200 = { model: "D200", source: "manual", extra_inputs: false };
+const fnSelect = (s) => s.cls("home-inspector")[0].findAll((n) => n.type === "select")[0];
+const drag = { preventDefault() {}, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } };
+
+test("one editor, no tabs: the grid, the shared keys and the D200X inputs are on one screen", async (t) => {
+  const s = await setup(t);
+  assert.equal(s.cls("view-tab").length, 0);
+  assert.equal(s.cls("view-tabs").length, 0);
+  assert.equal(s.homeKeys().length, 10);
+  assert.equal(s.shared().length, 4);
+  assert.ok(s.shared()[3].props.className.includes("is-wide"));
+  assert.equal(s.cls("phys").length, 2);
+  assert.equal(s.cls("knob").length, 3);
+  assert.ok(Object.keys(globalThis.sessionStorage.store).every((k) => k !== "opendeck.profileTab"));
+});
+
 test("feature previews protect all keys while hardware and explicit Home editing stay available", async (t) => {
   const s = await setup(t);
-  await s.click(s.cls("view-tab")[1]);
-  await s.change(s.select("btn:0"), "home");
   await s.screen(6);
-  assert.equal(s.deckKeys().length, 0);
+  assert.equal(s.homeKeys().length, 0);
+  assert.equal(s.shared().length, 0);
   assert.equal(s.cls("preview-key").length, 14);
   assert.equal(s.cls("protected-keys").length, 1);
   assert.equal(s.select("btn:0"), undefined);
@@ -92,57 +125,93 @@ test("feature previews protect all keys while hardware and explicit Home editing
   for (const key of s.cls("preview-key")) {
     assert.equal(key.props.onClick, undefined);
     assert.equal(key.props.onDrop, undefined);
+    assert.equal(key.props.onDragOver, undefined);
     assert.equal(key.findByType("img").props.draggable, false);
   }
+  // Hardware stays editable on a feature screen; picking it holds the place.
   await s.click(s.cls("phys")[1]);
   await s.change(s.select("phys:1"), "volume_down");
   await s.click(s.cls("knob-dial")[0]);
   await s.change(s.select("knob:0:press"), "up");
-  assert.equal(s.cls("preview-key").length, 14);
+  assert.equal(s.cls("preview-key").length, 14, "the 14 keys stay locked while an input is edited");
+  // Edit Home opens the saved first home page while the deck keeps showing the feature.
   await s.click(s.one("switch-deck-view"));
-  assert.equal(s.deckKeys().length, 14);
-  assert.equal(s.cls("key-icon").length, 0);
-  await s.click(s.deckKeys()[0]);
-  assert.equal(s.select("btn:0").props.value, "home");
-  await s.change(s.select("btn:0"), "volume_up");
-  await s.click(s.one("switch-deck-view"));
-  assert.equal(s.select("btn:0"), undefined);
+  assert.equal(s.homeKeys().length, 10);
+  assert.equal(s.cls("key-icon").length, 0, "no picture from a screen the deck is not showing");
+  await s.click(s.homeKeys()[7]);
+  await s.change(s.select("btn:7"), "volume_up");
+  // Going back to the deck's screen with changes asks first; keep editing stays here.
+  await s.click(s.one("edit-where").findAll((n) => n.type === "button")[0]);
+  const ask = s.dialog();
+  assert.ok(ask);
+  await s.click(ask.findAll((n) => n.type === "button")[2]);
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.select("btn:7").props.value, "volume_up");
   assert.equal(s.requests.filter(r => r.method === "PUT").length, 0);
   s.answers.push({ body: deckState() });
   await s.save();
   assert.deepEqual(s.requests.find(r => r.method === "PUT").body, {
-    profile_id: "A", assignments: { "btn:0": "volume_up", "btn:1": "page:2" },
+    profile_id: "A", assignments: { "btn:1": "page:2", "btn:7": "volume_up" },
     global_assignments: { "phys:1": "volume_down", "knob:0:press": "up" },
   });
+  // Saved on the active profile of a connected deck: back to the deck's screen.
   assert.equal(s.cls("preview-key").length, 14);
   await s.screen(0);
-  assert.equal(s.deckKeys().length, 14);
+  assert.equal(s.homeKeys().length, 10);
   assert.equal(s.cls("switch-deck-view").length, 0);
 });
 
 test("D200 feature screens stay read-only and inactive profiles never show their icons", async (t) => {
   const s = await setup(t);
-  await s.serverUpdate({ ...deckState(), model: { model: "D200", source: "manual", extra_inputs: false } });
-  await s.click(s.cls("view-tab")[1]);
+  await s.serverUpdate({ ...deckState(), model: D200 });
   for (const page of [1, 2, 4, 6, 17]) {
     await s.screen(page);
     assert.equal(s.cls("preview-key").length, 14);
-    assert.equal(s.deckKeys().length, 0);
+    assert.equal(s.homeKeys().length, 0);
     assert.equal(s.cls("extras").length, 0);
+    assert.equal(s.cls("phys").length, 0);
   }
   await s.click(s.cls("profile-tab")[1]);
-  assert.equal(s.deckKeys().length, 14);
+  assert.equal(s.homeKeys().length, 10);
   assert.equal(s.cls("key-icon").length, 0);
   assert.equal(s.dirty(), false);
+});
+
+test("a folder on the deck opens in the editor once its own picture arrives, and stays while edited", async (t) => {
+  const s = await setup(t);
+  // The deck opens the Work folder (home slot 7). Its picture is still the home page.
+  const work = place(0, [[0, 6]], 0, "work");
+  await s.screen(0, work, { drawn: false });
+  assert.equal(s.homeKeys().length, 0, "never the first home page's keys");
+  assert.equal(s.cls("protected-keys").length, 1, "waits for the sync");
+  await s.screen(0, work);
+  assert.equal(s.cls("transfer-up").length, 1, "inside the folder");
+  assert.match(text(s.homeKeys()[0]), /Summary/);
+  assert.match(text(s.homeKeys()[9]), /Up/);
+  // Another folder that looks the same is a different place until its own picture arrives.
+  await s.screen(0, place(0, [[0, 6]], 0, "work-again"), { drawn: false });
+  assert.equal(s.homeKeys().length, 0);
+  await s.screen(0, place(0, [[0, 6]], 0, "work-again"));
+  assert.equal(s.homeKeys().length, 10);
+  // Looking is not a change; picking a key holds the place.
+  await s.click(s.homeKeys()[9]);
+  assert.equal(s.dirty(), false);
+  assert.ok(s.homeKeys()[9].props.className.includes("is-selected"));
+  assert.match(s.scope(), /Work/);
+  await s.screen(0, place(0));
+  assert.equal(s.cls("transfer-up").length, 1, "held while the deck goes home");
+  // Going back to the deck: nothing changed, so no question.
+  await s.click(s.one("edit-where").findAll((n) => n.type === "button")[0]);
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.cls("transfer-up").length, 0);
 });
 
 test("wide clock choices follow the profile draft and never replace a key action", async (t) => {
   const s = await setup(t);
   const deck = { ...deckState(), clock_styles: ["classic", "dial", "flip", "matrix", "calendar", "progress"] };
   await s.serverUpdate(deck);
-  await s.click(s.cls("view-tab")[1]);
   assert.equal(s.cls("clock-picker").length, 0);
-  await s.click(s.deckKeys()[13]);
+  await s.click(s.shared()[3]);
   const radio = i => s.cls("clock-choice")[i].findByType("input");
   assert.equal(s.cls("clock-choice").length, 6);
   for (const choice of s.cls("clock-choice")) {
@@ -160,6 +229,7 @@ test("wide clock choices follow the profile draft and never replace a key action
   await s.change(s.select("btn:13"), "");
   assert.equal(radio(2).props.checked, true);
   await s.click(s.discardButton());
+  await s.click(s.shared()[3]);
   assert.equal(radio(0).props.checked, true);
   await s.change(radio(3), "matrix");
   s.answers.push({ body: { ...deck, profiles: { ...deck.profiles, items: [profile("A", { clock_style: "matrix" })] } } });
@@ -167,30 +237,35 @@ test("wide clock choices follow the profile draft and never replace a key action
   assert.deepEqual(s.requests.find(r => r.method === "PUT").body,
     { profile_id: "A", clock_style: "matrix", global_assignments: {} });
   assert.equal(s.dirty(), false);
+  await s.click(s.shared()[3]);
   assert.equal(radio(3).props.checked, true);
 });
 
-test("both tabs edit one draft and the PUT body carries only what changed", async (t) => {
+test("one draft: a first-home action, a home slot and a shared key go out in one PUT with only what changed", async (t) => {
   const s = await setup(t);
   assert.equal(s.dirty(), false);
-  // Keys tab: give key 1 a fixed action. The home tab now shows that slot as reserved.
-  await s.change(s.select("btn:0"), "home");
+  // A slot that holds something never offers a device action: nothing new may cover it.
+  assert.equal(s.select("btn:0"), undefined);
+  // An empty first-home slot does; the slot then shows the action over it.
+  await s.click(s.homeKeys()[7]);
+  await s.change(s.select("btn:7"), "home");
   assert.equal(s.dirty(), true);
-  assert.ok(s.homeKeys()[0].props.className.includes("is-reserved"));
-  // Home tab: change slot 3's function in the same draft.
-  await s.click(s.homeKeys()[2]);
-  const fn = s.cls("home-inspector")[0].findAll((n) => n.type === "select")[0];
+  assert.ok(s.homeKeys()[7].props.className.includes("is-reserved"));
   // Slot 3 holds the retired Agents shortcut: it is shown as retired so it can be replaced.
+  await s.click(s.homeKeys()[2]);
+  const fn = fnSelect(s);
   assert.equal(fn.props.value, "agents");
   assert.ok(fn.findAll((n) => n.type === "option" && n.props.value === "agents").some((o) => [o.props.children].flat().join("") === "Agents (retired)"));
   await s.change(fn, "home");
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
   s.answers.push({ body: deckState() });
   await s.save();
   const put = s.requests.find((r) => r.method === "PUT");
   assert.equal(put.url, "api/deck/assignments");
   assert.deepEqual(Object.keys(put.body).sort(), ["assignments", "global_assignments", "home_pages", "profile_id"]);
   assert.equal(put.body.profile_id, "A");
-  assert.deepEqual(put.body.assignments, { "btn:1": "page:2", "btn:0": "home" });
+  assert.deepEqual(put.body.assignments, { "btn:1": "page:2", "btn:7": "home", "btn:10": "volume_up" });
   assert.deepEqual(put.body.global_assignments, {});
   assert.equal(put.body.home_pages[0][2], "home");
   // Folders gain a restore identity when saved; nothing else in them changes.
@@ -200,9 +275,23 @@ test("both tabs edit one draft and the PUT body carries only what changed", asyn
   assert.equal(s.dirty(), false);
 });
 
+test("device actions exist only on the first home page; other pages and folders edit the layout", async (t) => {
+  const s = await setup(t);
+  // The Work folder: an empty slot offers apps and functions, not a device action.
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.one("folder-open"));
+  await s.click(s.homeKeys()[3]);
+  assert.equal(s.select("btn:3"), undefined);
+  assert.ok(fnSelect(s));
+  // A second home page: the same.
+  await s.click(s.one("transfer-up"));
+  await s.click(s.cls("transfer-page")[1]); // add page 2
+  await s.click(s.homeKeys()[0]);
+  assert.equal(s.select("btn:0"), undefined);
+});
+
 test("unchanged parts are omitted: a hardware-only edit sends only the changed global", async (t) => {
   const s = await setup(t);
-  await s.click(s.cls("view-tab")[1]);
   await s.click(s.cls("phys")[1]);
   await s.change(s.select("phys:1"), "volume_down");
   s.answers.push({ body: deckState() });
@@ -211,10 +300,37 @@ test("unchanged parts are omitted: a hardware-only edit sends only the changed g
   assert.deepEqual(put.body, { profile_id: "A", global_assignments: { "phys:1": "volume_down" } });
 });
 
+test("T07: where each input applies, on a D200X and on a D200 that keeps the hidden inputs", async (t) => {
+  const s = await setup(t);
+  await s.click(s.homeKeys()[0]);
+  assert.match(s.scope(), /Home.*1/, "key 1: this page");
+  await s.click(s.shared()[0]);
+  assert.match(s.scope(), /home and every folder/, "key 11: shared");
+  await s.click(s.shared()[3]);
+  assert.match(s.scope(), /home and every folder/, "key 14: shared");
+  await s.click(s.cls("phys")[0]);
+  assert.match(s.scope(), /this profile/i, "buttons: the profile");
+  await s.click(s.cls("knob-dial")[1]);
+  assert.match(s.scope(), /this profile/i, "knobs: the profile");
+  await s.click(s.discardButton());
+  // D200: no buttons or knobs anywhere, and a save neither sends nor drops the stored ones.
+  await s.serverUpdate({ ...deckState(), model: D200 });
+  assert.equal(s.cls("phys").length, 0);
+  assert.equal(s.cls("knob").length, 0);
+  assert.equal(s.cls("extras").length, 0);
+  assert.equal(s.cls("deck-note").length, 1);
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "home");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  assert.deepEqual(s.requests.find((r) => r.method === "PUT").body.global_assignments, {});
+});
+
 test("a failed save keeps the draft and shows the server's field errors", async (t) => {
   const s = await setup(t);
-  await s.change(s.select("btn:0"), "home");
-  s.answers.push({ status: 422, body: { error: "invalid", errors: { "btn:0": "bad" } } });
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "home");
+  s.answers.push({ status: 422, body: { error: "invalid", errors: { "btn:10": "bad" } } });
   await s.save();
   assert.equal(s.dirty(), true);
   assert.equal(s.cls("errors").length, 1);
@@ -223,20 +339,29 @@ test("a failed save keeps the draft and shows the server's field errors", async 
   assert.equal(s.cls("errors").length, 0);
 });
 
-test("a refetch keeps the draft; deleting the edited profile on the server resets it", async (t) => {
+test("a refetch keeps the draft; deleting the edited profile keeps it too, until the user decides", async (t) => {
   const s = await setup(t);
   await s.click(s.cls("profile-tab")[1]); // edit B, not the device's active A
-  await s.change(s.select("btn:0"), "home");
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "home");
   await s.serverUpdate({ ...deckState(), revision: 2 });
   assert.equal(s.dirty(), true);
   await s.serverUpdate(deckState([profile("A")]));
+  assert.equal(s.dirty(), true, "a deleted profile does not take the draft with it");
+  const missing = s.one("draft-missing");
+  assert.ok(missing);
+  assert.equal(s.select("btn:10").props.value, "home");
+  // Discarding returns to the deck's profile.
+  await s.click(missing.findAll((n) => n.type === "button").at(-1));
   assert.equal(s.dirty(), false);
+  assert.equal(s.cls("draft-missing").length, 0);
   assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"));
 });
 
 test("switching profiles with unsaved edits asks first; Discard switches and drops the draft", async (t) => {
   const s = await setup(t);
-  await s.change(s.select("btn:0"), "home");
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "home");
   await s.click(s.cls("profile-tab")[1]);
   const dialog = s.cls("dialog")[0];
   assert.ok(dialog);
@@ -247,72 +372,57 @@ test("switching profiles with unsaved edits asks first; Discard switches and dro
   assert.ok(s.cls("profile-tab")[1].props.className.includes("is-selected"));
 });
 
-test("dragging one deck key onto another swaps actions and, on home, the shortcuts", async (t) => {
+test("shared keys trade places among themselves; a key 1–10 never lands on them, and says why", async (t) => {
   const s = await setup(t);
-  const ev = { preventDefault() {}, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } };
-  await act(async () => { s.deckKeys()[1].props.onDragStart(ev); });
-  await act(async () => { s.deckKeys()[3].props.onDrop(ev); });
+  await s.serverUpdate(deckState([profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } }), profile("B")]));
+  assert.equal(s.shared()[1].props.draggable, true, "11 holds an action: it can move");
+  await act(async () => { s.shared()[0].props.onDragStart(drag); });
+  assert.match(text(s.one("scope-hint")), /cannot trade places/);
+  await act(async () => { s.shared()[2].props.onDrop(drag); });
+  // A key 1–10 dragged over a shared key: refused, with the reason under the grid.
+  await act(async () => { s.homeKeys()[0].props.onDragStart(drag); });
+  let accepted = false;
+  await act(async () => { s.shared()[1].props.onDragOver({ ...drag, preventDefault() { accepted = true; } }); });
+  assert.equal(accepted, false);
+  assert.ok(s.one("scope-hint").props.className.includes("is-alert"));
+  assert.equal(s.one("scope-hint").props.role, "alert");
   s.answers.push({ body: deckState() });
   await s.save();
   const put = s.requests.find((r) => r.method === "PUT");
-  assert.deepEqual(put.body.assignments, { "btn:3": "page:2" });
-  // The retired Agents slot stays in the saved layout until it is cleared.
-  assert.deepEqual(put.body.home_pages[0].slice(0, 4), ["summary", "machines", "agents", "limits"]);
+  assert.deepEqual(put.body.assignments, { "btn:1": "page:2", "btn:12": "volume_up" });
+  assert.equal(put.body.home_pages, undefined, "the home layout did not move");
 });
 
-const text = (n) => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
-
-test("Page default clears a key's profile assignment; None saves a key that is off", async (t) => {
+test("an existing first-home action shows both sides and clears to Page default; None saves a key that is off", async (t) => {
   const s = await setup(t);
   s.answers.push({ body: deckState() }, { body: deckState() });
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.deckKeys()[1]);
+  // Key 2 holds Limits under the profile key page:2.
+  await s.click(s.homeKeys()[1]);
+  assert.ok(s.homeKeys()[1].props.className.includes("is-reserved"));
+  assert.match(text(s.one("hidden-under")), /Limits/);
+  assert.match(text(s.one("cover-warning")), /key 2/i);
   await s.change(s.select("btn:1"), "");
   assert.equal(s.dirty(), true);
+  assert.equal(s.homeKeys()[1].props.className.includes("is-reserved"), false, "Limits shows again");
+  assert.equal(s.select("btn:1"), undefined, "and cannot be covered again");
   await s.save();
   assert.deepEqual(s.requests.at(-1).body.assignments, {}, "page:2 is removed, not replaced with none");
-  await s.change(s.select("btn:1"), "none");
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "none");
   await s.save();
-  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "none" });
-});
-
-test("a profile key that would hide a home folder warns in the inspector and asks before saving", async (t) => {
-  const s = await setup(t);
-  s.answers.push({ body: deckState() });
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.deckKeys()[6]);
-  assert.equal(s.cls("cover-warning").length, 0, "nothing covers the folder yet");
-  await s.change(s.select("btn:6"), "none");
-  assert.match(text(s.one("cover-warning")), /Assigning key 7 hides the ‘Work’ folder/);
-  const before = s.requests.length;
-  await act(async () => { await s.saveButton().props.onClick(); });
-  assert.match(text(s.dialog()), /Existing functions will change.*Assigning key 7 hides the ‘Work’ folder/s);
-  const [saveAnyway, cancel] = s.dialog().findAll((n) => n.type === "button");
-  assert.equal(saveAnyway.children.join(""), "Save");
-  await act(async () => { cancel.props.onClick(); });
-  assert.equal(s.dialog(), undefined);
-  assert.equal(s.requests.length, before, "Cancel saves nothing");
-  assert.equal(s.dirty(), true, "and keeps the draft");
-  await act(async () => { await s.saveButton().props.onClick(); });
-  await act(async () => { await s.dialog().findAll((n) => n.type === "button")[0].props.onClick(); await new Promise((r) => setTimeout(r, 5)); });
-  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "page:2", "btn:6": "none" });
+  assert.deepEqual(s.requests.at(-1).body.assignments, { "btn:1": "page:2", "btn:11": "none" });
 });
 
 test("replacing an existing key function lists it before saving; a first assignment does not ask", async (t) => {
   const s = await setup(t);
   s.answers.push({ body: deckState() });
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.deckKeys()[1]);
+  await s.click(s.homeKeys()[1]);
   await s.change(s.select("btn:1"), "page:3");
   await act(async () => { await s.saveButton().props.onClick(); });
   assert.match(text(s.dialog()), /Key 2: .* → /, "page:2 is replaced");
   await act(async () => { s.dialog().findAll((n) => n.type === "button")[1].props.onClick(); });
   await s.change(s.select("btn:1"), "page:2");
-  await s.click(s.deckKeys()[3]);
-  await s.change(s.select("btn:3"), "home");
-  assert.equal(s.cls("cover-warning").length, 1, "the inspector still warns that Machines is hidden");
-  await s.change(s.select("btn:3"), "");
-  await s.click(s.deckKeys()[8]);
+  await s.click(s.homeKeys()[8]);
   await s.change(s.select("btn:8"), "home");
   await act(async () => { await s.saveButton().props.onClick(); });
   assert.equal(s.dialog(), undefined, "key 9 was empty on home and had no assignment");
@@ -334,17 +444,181 @@ test("covering the wide key warns when its long press was a folder page's only e
   trapped.pages[0][8] = "page_next";
   const items = [profile("A", { assignments: { "btn:10": app, "btn:11": app, "btn:12": app }, home_pages: [row(...Array(7).fill(""), trapped)] }), profile("B")];
   await s.serverUpdate(deckState(items));
-  await s.click(s.cls("view-tab")[1]);
-  await s.click(s.deckKeys()[13]);
+  await s.click(s.shared()[3]);
   assert.equal(s.cls("cover-warning").length, 0);
   await s.change(s.select("btn:13"), "volume_up");
   assert.match(text(s.one("cover-warning")), /turns off holding it to go up, so ‘Dev’ page 2 has no way out/);
   assert.equal(s.saveButton().props.disabled, true, "the save stays blocked as before");
   await s.change(s.select("btn:13"), "");
   assert.equal(s.cls("cover-warning").length, 0);
-  await s.click(s.deckKeys()[10]);
+  await s.click(s.shared()[0]);
   await s.change(s.select("btn:10"), "page_prev");
-  await s.click(s.deckKeys()[13]);
+  await s.click(s.shared()[3]);
   await s.change(s.select("btn:13"), "volume_up");
   assert.equal(s.cls("cover-warning").length, 0, "page 2 can page back to Up: no warning");
+});
+
+test("stage 3 done: without a tab, a Dev app, a Media key, a shared key, the clock and a knob in one save", async (t) => {
+  const s = await setup(t);
+  const dev = { name: "Dev", restoreId: "d", pages: [row({ type: "app", name: "Code", path: "/Applications/Code.app" })] };
+  const media = { name: "Media", restoreId: "m", pages: [row("media_previous", "", "media_next", "media_mute")] };
+  const deck = { ...deckState([profile("A", { home_pages: [row(dev, media)] })]), clock_styles: ["classic", "dial"] };
+  await s.serverUpdate(deck);
+  // Dev: pick an app for the empty key 2.
+  await s.click(s.homeKeys()[0]);
+  await s.click(s.one("folder-open"));
+  await s.click(s.homeKeys()[1]);
+  await act(async () => { s.ui.root.findByProps({ "aria-haspopup": "listbox" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { s.ui.root.findByProps({ role: "option" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+  assert.match(text(s.homeKeys()[1]), /IDEA/);
+  // Media: the play key 2.
+  await s.click(s.one("transfer-up"));
+  await s.click(s.homeKeys()[1]);
+  await s.click(s.one("folder-open"));
+  await s.click(s.homeKeys()[1]);
+  await s.change(fnSelect(s), "media_play_pause");
+  // A bottom key, the clock and a knob.
+  await s.click(s.shared()[2]);
+  await s.change(s.select("btn:12"), "volume_up");
+  await s.click(s.shared()[3]);
+  await s.change(s.cls("clock-choice")[1].findByType("input"), "dial");
+  await s.click(s.cls("knob-dial")[2]);
+  await s.change(s.select("knob:2:press"), "home");
+  s.answers.push({ body: deck });
+  await s.save();
+  const puts = s.requests.filter((r) => r.method === "PUT");
+  assert.equal(puts.length, 1);
+  const body = puts[0].body;
+  assert.equal(body.home_pages[0][0].pages[0][1].path, "/Applications/IDEA.app");
+  assert.equal(body.home_pages[0][1].pages[0][1], "media_play_pause");
+  assert.equal(body.assignments["btn:12"], "volume_up");
+  assert.equal(body.clock_style, "dial");
+  assert.deepEqual(body.global_assignments, { "knob:2:press": "home" });
+});
+
+test("after a save ends the session, the first edit from an open quick setup is kept", async (t) => {
+  const s = await setup(t);
+  // The quick setup choice is open before the save.
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  await s.click(chip);
+  // A save ends the edit session; nothing is pinned until the next interaction.
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  assert.equal(s.dirty(), false);
+  // No focus event (as in Safari): the add itself must start the session and keep the folder.
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  await s.click(add);
+  assert.equal(s.dirty(), true, "the new folder is in the draft");
+  assert.ok(s.ui.root.findAll((n) => n.type === "span" && text(n) === " / New folder").length > 0, "its folder opened");
+});
+
+test("after going back to the deck's screen, the first add is kept", async (t) => {
+  const s = await setup(t);
+  await s.screen(0, place(0));
+  // Pin the editor in a folder, then go back to the deck's screen: the session ends there.
+  await s.click(s.homeKeys()[6]);
+  await s.click(s.one("folder-open"));
+  const toDeck = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Go to deck screen")[0];
+  assert.ok(toDeck, "the go-back button");
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  await s.click(chip);
+  await s.click(toDeck);
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  await s.click(add);
+  assert.equal(s.dirty(), true, "the new folder is in the draft");
+});
+
+test("an edit made while a save is in flight stays as a change on top of what was saved", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  const saved = profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } });
+  s.answers.push({ body: deckState([saved, profile("B")]) });
+  let pending;
+  await act(async () => { pending = s.saveButton().props.onClick(); });
+  // The second shared key changes before the answer arrives.
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.equal(s.dirty(), true, "the later edit is still unsaved");
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const puts = s.requests.filter((r) => r.method === "PUT");
+  assert.equal(puts.length, 2);
+  assert.deepEqual(puts[1].body.assignments, { "btn:1": "page:2", "btn:10": "volume_up", "btn:11": "volume_down" });
+});
+
+test("right after a save, an inspector edit without a focus event (Safari) is kept", async (t) => {
+  const s = await setup(t);
+  // The Work folder stays selected through a save of its own name.
+  await s.click(s.homeKeys()[6]);
+  const inspector = () => s.cls("home-inspector")[0];
+  const name = inspector().findAll((n) => n.type === "input" && String(n.props.id || "").endsWith("name"))[0];
+  assert.ok(name, "the folder name field");
+  await s.change(name, "Work 2");
+  await act(async () => { inspector().findAll((n) => n.type === "form")[0].props.onSubmit({ preventDefault() {} }); });
+  assert.equal(s.dirty(), true, "renamed");
+  s.answers.push({ body: deckState([profile("A", { home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", { ...folder, name: "Work 2" })] }), profile("B")]) });
+  await s.save();
+  assert.equal(s.dirty(), false);
+  // Without any click or focus first, the inspector's delete is the first interaction.
+  const del = s.cls("home-inspector")[0].findAll((n) => n.type === "button" && n.props.className?.includes("btn-danger"))[0];
+  assert.ok(del, "the folder is still selected");
+  await s.click(del);
+  assert.equal(s.dirty(), true, "the folder delete is in the draft");
+});
+test("save and go: an edit made while that save is in flight keeps the user on the profile", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  await s.click(s.cls("profile-tab")[1]);
+  const saveAndGo = s.cls("dialog")[0].findAll((n) => n.type === "button")[0];
+  assert.equal(text(saveAndGo), "Save and go");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  s.answers.push({ body: deckState([profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } }), profile("B")]) });
+  let pending;
+  await act(async () => { pending = saveAndGo.props.onClick(); });
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.equal(s.dirty(), true, "the later edit is kept");
+  assert.ok(s.cls("profile-tab")[0].props.className.includes("is-selected"), "still on A");
+});
+
+test("leaving the page with save and go: an edit made during that save stays, and the page stays", async (t) => {
+  const s = await setup(t);
+  await s.click(s.shared()[0]);
+  await s.change(s.select("btn:10"), "volume_up");
+  const calls = [];
+  const leave = (status) => ({ status, proceed: () => calls.push("proceed"), reset: () => calls.push("reset") });
+  await act(async () => { s.ui.update(h(QueryClientProvider, { client: s.client }, h(s.Page, { leave: leave("blocked") }))); });
+  const saveAndGo = s.cls("dialog")[0].findAll((n) => n.type === "button")[0];
+  assert.equal(text(saveAndGo), "Save and go");
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (init.method === "PUT") await gate; return real(url, init); };
+  t.after(() => { globalThis.fetch = real; });
+  s.answers.push({ body: deckState([profile("A", { assignments: { "btn:1": "page:2", "btn:10": "volume_up" } }), profile("B")]) });
+  let pending;
+  await act(async () => { pending = saveAndGo.props.onClick(); });
+  await s.click(s.shared()[1]);
+  await s.change(s.select("btn:11"), "volume_down");
+  release();
+  await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(calls, ["reset"], "the router is told to stay");
+  assert.equal(s.dirty(), true);
 });

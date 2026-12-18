@@ -13,6 +13,11 @@ pub const MAX_TRASH: usize = 5;
 /// a trash list, and per-profile home pages and physical inputs migrated from legacy fields.
 /// Unknown fields are kept.
 pub fn normalize(cfg: &mut Value, rules: &Rules) {
+    // A config with no profiles and no legacy layout fields starts in the current layout
+    // format; any other config keeps its format until the user applies the migration.
+    let fresh = ["profiles", "inputs", "input_actions", "home_layout"]
+        .iter()
+        .all(|key| cfg.get(*key).is_none());
     for bucket in ["items", "trash"] {
         if let Some(profiles) = cfg
             .get_mut("profiles")
@@ -85,6 +90,20 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
         .extend(globals.clone());
 
     migrate_layouts(cfg, &globals, rules);
+    // Fresh means nothing to move, checked on the result too: no profile holds keys 1–10.
+    let covered = |p: &Value| {
+        p["assignments"].as_object().is_some_and(|m| {
+            m.keys().any(|k| {
+                matches!(
+                    k.strip_prefix("btn:").and_then(|n| n.parse::<u8>().ok()),
+                    Some(0..=9)
+                )
+            })
+        })
+    };
+    if fresh && !list(&cfg["profiles"]["items"]).iter().any(covered) {
+        cfg["layout_format"] = json!(super::format::FORMAT);
+    }
 }
 
 fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules) {
@@ -135,16 +154,76 @@ pub fn describe(cfg: &Value, extra: bool, rules: &Rules) -> Value {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let p = &cfg["profiles"];
+    let tokens: Map<_, _> = list(&p["items"])
+        .iter()
+        .map(|item| (text(&item["id"]).to_owned(), json!(base_token(item))))
+        .collect();
+    // Format 2: keys 1–10 an older OpenDeck wrote back are not part of any editor. Only
+    // their count is told, for the move; the stored profile keeps them.
+    let shown = |bucket: &str| -> Value {
+        let mut ps = p[bucket].clone();
+        if super::format::is_current(cfg) {
+            for item in ps.as_array_mut().into_iter().flatten() {
+                if let Some(m) = item["assignments"].as_object_mut() {
+                    m.retain(|k, _| !super::format::is_top_key(k));
+                }
+            }
+        }
+        ps
+    };
     json!({
         "slots": allowed,
         "clock_styles": rules.clock_styles,
         "actions": rules.actions.iter().map(|&(id, label, directional, prefix)| {
             json!({"id": id, "label": label, "directional": directional, "prefix": prefix})
         }).collect::<Vec<_>>(),
-        "profiles": {"active": p["active"], "items": p["items"], "trash": p["trash"],
-                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH},
+        "layout_format": super::format::format(cfg),
+        "layout_leftovers": super::format::leftovers(cfg),
+        "profiles": {"active": p["active"], "items": shown("items"), "trash": shown("trash"),
+                     "max_active": MAX_ACTIVE, "max_trash": MAX_TRASH, "base_tokens": tokens},
         "global_assignments": globals,
     })
+}
+
+/// The save base of one profile: a digest of what a layout save can change in it. Only
+/// answered with deck reads, never stored. It changes with any such edit of that profile,
+/// from this dashboard, another window or the file, and not with the active profile,
+/// brightness, other profiles or a rename (a layout save never writes the name). A restart
+/// with an unchanged file keeps it, and so does a profile recreated with identical content:
+/// neither can lose an edit.
+pub fn base_token(profile: &Value) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut content = profile.clone();
+    if let Some(map) = content.as_object_mut() {
+        map.remove("name");
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.to_string().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// Refuse a save whose base no longer matches the stored profile: it was changed elsewhere,
+/// moved to the trash, or deleted (and maybe recreated) since the editor read it.
+fn check_base(cfg: &Value, id: &str, token: &str) -> Result<(), DomainError> {
+    let find = |bucket: &str| {
+        list(&cfg["profiles"][bucket])
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+    };
+    let (code, message) = match (find("items"), find("trash")) {
+        (Some(p), _) if base_token(&p) == token => return Ok(()),
+        (Some(_), _) => (
+            "profile_changed",
+            format!("profile {id} changed since it was read"),
+        ),
+        (None, Some(_)) => (
+            "profile_trashed",
+            format!("profile {id} was moved to the trash"),
+        ),
+        (None, None) => ("profile_deleted", format!("profile {id} was deleted")),
+    };
+    Err(DomainError::rule(Kind::Conflict, code, message))
 }
 
 fn active_index(cfg: &Value, id: &str) -> Result<usize, DomainError> {
@@ -188,6 +267,37 @@ fn next_id(cfg: &Value) -> String {
         .unwrap()
 }
 
+/// Where a layout holds `target`, as "Folder 2·3" (page and key from 1; the home is "").
+fn layout_refs(pages: &Value, target: &Value, folder: &str, out: &mut Vec<String>) {
+    for (p, row) in list(pages).iter().enumerate() {
+        for (i, key) in list(row).iter().enumerate() {
+            if key == target {
+                out.push(format!("{folder}{}·{}", p + 1, i + 1));
+            } else if key["pages"].is_array() {
+                layout_refs(
+                    &key["pages"],
+                    target,
+                    &format!("{} ", text(&key["name"])),
+                    out,
+                );
+            }
+        }
+    }
+}
+
+/// Empty every layout slot, folders included, whose action `drop` matches.
+fn clear_layout(pages: &mut Value, drop: &dyn Fn(&str) -> bool) {
+    for row in pages.as_array_mut().into_iter().flatten() {
+        for key in row.as_array_mut().into_iter().flatten() {
+            if key.as_str().is_some_and(drop) {
+                *key = json!("");
+            } else if key["pages"].is_array() {
+                clear_layout(&mut key["pages"], drop);
+            }
+        }
+    }
+}
+
 /// What deleting profile `id` affects. Physical button and knob slots are listed only when the
 /// connected model has them (`extra`, the same test as the dashboard's `extra_inputs`): a D200
 /// has no such controls, so naming them there would only confuse.
@@ -202,6 +312,7 @@ fn delete_plan(cfg: &Value, id: &str, extra: bool) -> Value {
             .collect()
     };
     let mut assigned = Vec::new();
+    let mut in_layout = Vec::new();
     for p in list(&cfg["profiles"]["items"]) {
         let prefix = if p["id"] == cfg["profiles"]["active"] {
             String::new()
@@ -212,10 +323,17 @@ fn delete_plan(cfg: &Value, id: &str, extra: bool) -> Value {
             assigned.extend(matching_slots(&p["physical"], &prefix));
         }
         assigned.extend(matching_slots(&p["assignments"], &prefix));
+        let mut found = Vec::new();
+        layout_refs(&p["home_pages"], &target, "", &mut found);
+        for entry in list(&p["folder_trash"]) {
+            let folder = format!("{}({}) ", text(&entry["folder"]["name"]), "trash");
+            layout_refs(&entry["folder"]["pages"], &target, &folder, &mut found);
+        }
+        in_layout.extend(found.into_iter().map(|at| format!("{prefix}{at}")));
     }
     let trash = list(&cfg["profiles"]["trash"]);
     let full = trash.len() >= MAX_TRASH;
-    json!({"assigned": assigned, "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
+    json!({"assigned": assigned, "in_layout": in_layout, "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
 }
 
 fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError> {
@@ -247,10 +365,42 @@ fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError>
         }
     };
     clear(&mut cfg["input_actions"]);
+    let gone = format!("profile:{id}");
+    // Every profile, trashed ones included: a trashed profile restored later must not switch
+    // to a new profile that reuses this id.
+    let trashed = cfg["profiles"]["trash"].as_array_mut().unwrap();
+    for p in trashed.iter_mut().filter(|p| p["id"] != id) {
+        for map in ["assignments", "physical"] {
+            if let Some(map) = p.get_mut(map) {
+                clear(map);
+            }
+        }
+        if let Some(pages) = p.get_mut("home_pages") {
+            clear_layout(pages, &|action| action == gone);
+        }
+        for entry in p
+            .get_mut("folder_trash")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            clear_layout(&mut entry["folder"]["pages"], &|action| action == gone);
+        }
+    }
     let items = cfg["profiles"]["items"].as_array_mut().unwrap();
     for p in items.iter_mut() {
         clear(&mut p["assignments"]);
         clear(&mut p["physical"]);
+        // A layout slot that switched to the deleted profile becomes empty.
+        clear_layout(&mut p["home_pages"], &|action| action == gone);
+        for entry in p
+            .get_mut("folder_trash")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            clear_layout(&mut entry["folder"]["pages"], &|action| action == gone);
+        }
     }
     let removed = items.remove(index);
     if cfg["profiles"]["active"] == id {
@@ -311,6 +461,22 @@ pub fn execute(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| text(&cfg["profiles"]["active"]));
+            // Clients from before the token may omit it; they get no concurrent-edit protection.
+            // In the new layout format a save must name its profile and base: a page loaded
+            // before the migration would otherwise put keys 1–10 back or drop the new layout.
+            let current = super::format::is_current(cfg);
+            if current
+                && (body["base_token"].as_str().is_none() || text(&body["profile_id"]).is_empty())
+            {
+                return Err(DomainError::rule(
+                    Kind::Conflict,
+                    "refresh_required",
+                    "reload the dashboard before saving: the layout format changed",
+                ));
+            }
+            if let Some(token) = body["base_token"].as_str() {
+                check_base(cfg, pid, token)?;
+            }
             let index = active_index(cfg, pid)?;
             assignments(cfg, index, body, extra, rules)?
         }
@@ -383,10 +549,39 @@ pub fn execute(
                     format!("at most {MAX_ACTIVE} active profiles; delete one first"),
                 ));
             }
-            let profile = cfg["profiles"]["trash"]
+            let mut profile = cfg["profiles"]["trash"]
                 .as_array_mut()
                 .unwrap()
                 .remove(index);
+            // A profile it switched to may have been deleted while it was in the trash:
+            // those keys turn off and those layout slots empty, as on a delete.
+            let missing = |action: &str| {
+                action
+                    .strip_prefix("profile:")
+                    .is_some_and(|other| other != id && !(rules.profile_exists)(cfg, other))
+            };
+            for map in ["assignments", "physical"] {
+                for value in profile
+                    .get_mut(map)
+                    .and_then(Value::as_object_mut)
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, v)| v)
+                {
+                    if value.as_str().is_some_and(missing) {
+                        *value = json!("none");
+                    }
+                }
+            }
+            clear_layout(&mut profile["home_pages"], &missing);
+            for entry in profile
+                .get_mut("folder_trash")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                clear_layout(&mut entry["folder"]["pages"], &missing);
+            }
             cfg["profiles"]["items"]
                 .as_array_mut()
                 .unwrap()

@@ -17,6 +17,11 @@ pub use adapters::http::router::ApiRequest;
 use adapters::http::router::{endpoint, Endpoint};
 pub(crate) use domain::navigation::{reachable_exits, shared_navigation};
 
+/// The layout format of a config (1 before the migration of keys 1–10 into the layout).
+pub(crate) fn layout_format(cfg: &serde_json::Value) -> u64 {
+    domain::migration::format(cfg)
+}
+
 /// The dashboard web server, under the path the runtime has always used.
 pub mod web {
     #[cfg(test)]
@@ -67,11 +72,14 @@ static RULES: domain::Rules = domain::Rules {
     valid_icon,
     active_profile: crate::controls::profile,
     profile_exists: crate::controls::profile_exists,
+    valid_page: |id| crate::app::Page::try_from(id).is_ok(),
 };
 
 #[derive(Default)]
 pub struct Screen {
     page: Option<u8>,
+    /// 전송이 끝난 화면을 만들 때의 위치. 첫 전송 전과 연결이 끊긴 뒤에는 `None`이다.
+    view: Option<Value>,
     page_name: Option<&'static str>,
     keys: Vec<Value>,
     revision: u64,
@@ -82,6 +90,7 @@ pub struct Screen {
 impl Screen {
     pub fn clear(&mut self) {
         self.page = None;
+        self.view = None;
         self.page_name = None;
         self.keys.clear();
         self.icons.clear();
@@ -90,12 +99,15 @@ impl Screen {
     pub fn publish(
         &mut self,
         page: Page,
+        view: Option<&crate::app::View>,
         en: bool,
-        original: &deck::Tiles,
+        drawn: &deck::Tiles,
+        wide: &deck::Wide,
         icons: BTreeMap<u8, Vec<u8>>,
     ) {
         self.revision += 1;
         self.page = Some(page.id());
+        self.view = view.map(crate::app::View::to_json);
         // 머신 상세는 지금 응답처럼 이름을 비워 둔다.
         self.page_name = match (page, en) {
             (Page::Home, false) => Some("홈"),
@@ -110,7 +122,9 @@ impl Screen {
             (Page::Stocks, true) => Some("Stocks"),
             (Page::MachineDetail, _) => None,
         };
-        self.keys = crate::presentation::keys::screen_keys(original);
+        // The names come from the tiles the pictures were drawn from, covers included, so a
+        // key's text never names something other than its picture.
+        self.keys = crate::presentation::keys::drawn_keys(drawn, wide);
         for (i, key) in self.keys.iter_mut().enumerate() {
             let icon = icons.get(&(i as u8));
             if icon != self.icons.get(&(i as u8)) || self.key_revs[i] == 0 {
@@ -128,7 +142,28 @@ impl Screen {
         } else {
             0
         };
-        json!({"page": self.page, "page_name": self.page_name, "rev": rev, "keys": self.keys})
+        json!({"page": self.page, "page_name": self.page_name, "rev": rev, "keys": self.keys, "view": self.view})
+    }
+
+    /// 지금 화면의 키 그림. `rev`를 주면 그 키의 현재 판과 같을 때만 돌려준다.
+    /// 어긋나면 다른 화면의 그림을 보내지 않고 409로 최신 화면을 다시 받게 한다.
+    fn icon(&self, index: u8, rev: Option<u64>) -> Reply {
+        let current = self.key_revs.get(index as usize).copied().unwrap_or(0);
+        if let Some(rev) = rev {
+            if self.page.is_none() || rev != current {
+                return Reply::json(
+                    409,
+                    json!({"error": "stale_icon", "message": format!("icon {index} is now rev {current}"), "rev": current}),
+                );
+            }
+        }
+        match self.icons.get(&index) {
+            Some(icon) => Reply::bytes(200, icon.clone(), "image/png"),
+            None => Reply::json(
+                404,
+                json!({"error": "not_found", "message": format!("no icon {index}")}),
+            ),
+        }
     }
 }
 
@@ -136,15 +171,28 @@ pub struct Dashboard {
     file: ConfigFile,
     // Counts config changes for the dashboard (saves and external edits). Runtime state, not a rule.
     revision: u64,
+    // Save bases answered to the browser are `{digest}.{session}.{generation}`. The digest
+    // (domain) covers the profile's content; the generation, kept only in memory, tells a
+    // profile recreated under a freed id from the one the browser read. After a restart the
+    // session differs and only the content is compared.
+    session: String,
+    generations: BTreeMap<String, u64>,
+    next_generation: u64,
     pub screen: Screen,
     pub live: web::Live,
 }
 
 impl Dashboard {
     pub fn new(path: PathBuf, cfg: &mut Value) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         let mut dashboard = Self {
             file: ConfigFile::new(path),
             revision: 0,
+            session: format!("{:x}", (nanos as u64) ^ u64::from(std::process::id())),
+            generations: BTreeMap::new(),
+            next_generation: 0,
             screen: Screen::default(),
             live: web::Live::default(),
         };
@@ -174,7 +222,13 @@ impl Dashboard {
         Ok(())
     }
 
-    pub fn publish(&self, app: &App, product: &str, connected: bool) {
+    /// 기기 위치의 버전을 맞춘다. 화면을 만들거나 상태를 게시하기 전에 부른다.
+    pub fn sync_view(&self, app: &mut App, connected: bool) {
+        app.sync_view(connected, self.revision);
+    }
+
+    pub fn publish(&self, app: &mut App, product: &str, connected: bool) {
+        self.sync_view(app, connected);
         self.live.update(
             live_state(app, product, connected),
             crate::features::usage::providers::codex::enabled(&app.cfg),
@@ -184,11 +238,14 @@ impl Dashboard {
 
     pub fn api(
         &mut self,
-        req: ApiRequest,
+        mut req: ApiRequest,
         app: &mut App,
         product: &str,
         connected: bool,
     ) -> (Reply, bool) {
+        if let Err(reply) = self.open_base(&mut req, app) {
+            return (reply, false);
+        }
         match endpoint(&req) {
             Endpoint::Settings => (
                 Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
@@ -213,22 +270,42 @@ impl Dashboard {
                     }
                 }
             }
-            Endpoint::Deck => (Reply::json(200, self.state(app, product, connected)), false),
+            Endpoint::Deck => {
+                self.sync_view(app, connected);
+                (Reply::json(200, self.state(app, product, connected)), false)
+            }
             Endpoint::Screen => (Reply::json(200, self.screen.state()), false),
             Endpoint::ScreenIcon(index) => {
                 let reply = match index {
-                    Some(i) => match self.screen.icons.get(&i) {
-                        Some(icon) => Reply::bytes(200, icon.clone(), "image/png"),
-                        None => Reply::json(
-                            404,
-                            json!({"error": "not_found", "message": format!("no icon {i}")}),
-                        ),
-                    },
+                    Some(i) => self.screen.icon(i, req.rev),
                     None => Reply::not_found(),
                 };
                 (reply, false)
             }
             Endpoint::NotFound => (Reply::not_found(), false),
+            Endpoint::MigrationPlan => {
+                let extra = crate::controls::model(product, &app.cfg);
+                (
+                    Reply::json(200, domain::migration::plan(&app.cfg, extra, &RULES)),
+                    false,
+                )
+            }
+            Endpoint::Migrate => {
+                let extra = crate::controls::model(product, &app.cfg);
+                match service::migrate(&mut self.file, &app.cfg, &req.body, extra, &RULES) {
+                    Err(failure) => (failure_reply(failure, false), false),
+                    Ok((cfg, backup)) => {
+                        self.revision += 1;
+                        let previous = std::mem::replace(&mut app.cfg, cfg);
+                        app.reconcile_view(&previous);
+                        self.live.assignments_changed();
+                        self.sync_view(app, connected);
+                        let mut state = self.state(app, product, connected);
+                        state["backup"] = json!(backup);
+                        (Reply::json(200, state), false)
+                    }
+                }
+            }
             Endpoint::Profile(command) => {
                 // A single profile read answers a missing id with a bare code, unlike the commands.
                 let bare_not_found = matches!(command, domain::profile::Command::Get(_));
@@ -252,6 +329,11 @@ impl Dashboard {
                                 self.live.assignments_changed();
                             }
                         }
+                        self.sync_view(app, connected);
+                        if let Some(id) = created.as_ref().and_then(|p| p["id"].as_str()) {
+                            self.next_generation += 1;
+                            self.generations.insert(id.to_owned(), self.next_generation);
+                        }
                         let mut state = self.state(app, product, connected);
                         if let Some(created) = created {
                             state["profile"] = created;
@@ -266,6 +348,56 @@ impl Dashboard {
         }
     }
 
+    fn generation(&self, id: &str) -> u64 {
+        self.generations.get(id).copied().unwrap_or(0)
+    }
+
+    /// Turn the browser's save base back into the content digest the rules check, refusing
+    /// a base read from an earlier profile under the same id.
+    fn open_base(&self, req: &mut ApiRequest, app: &App) -> Result<(), Reply> {
+        if req.method != tiny_http::Method::Put || req.path != "/api/deck/assignments" {
+            return Ok(());
+        }
+        let Some(token) = req.body["base_token"].as_str() else {
+            return Ok(());
+        };
+        // `{digest}.{session}.{generation}.f{format}`; pages from before the format part
+        // read a format-1 config.
+        let parts: Vec<&str> = token.split('.').collect();
+        let (digest, session, generation, format) = match parts.as_slice() {
+            [d, s, g] => (*d, *s, *g, 1),
+            [d, s, g, f] => (
+                *d,
+                *s,
+                *g,
+                f.strip_prefix('f')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0),
+            ),
+            _ => return Ok(()),
+        };
+        // A draft started before the layout migration cannot be re-applied on the new
+        // format: it must be reloaded, not merged.
+        if format != domain::migration::format(&app.cfg) {
+            return Err(Reply::json(
+                409,
+                json!({"error": "format_changed", "message": "the layout format changed since this page loaded; reload it"}),
+            ));
+        }
+        let id = req.body["profile_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| app.cfg["profiles"]["active"].as_str().unwrap_or_default());
+        if session == self.session && generation != self.generation(id).to_string() {
+            return Err(Reply::json(
+                409,
+                json!({"error": "profile_replaced", "message": format!("profile {id} was deleted and created again")}),
+            ));
+        }
+        req.body["base_token"] = json!(digest);
+        Ok(())
+    }
+
     fn state(&self, app: &App, product: &str, connected: bool) -> Value {
         let live = live_state(app, product, connected);
         let extra = live["model"] == "D200X";
@@ -274,6 +406,17 @@ impl Dashboard {
             json!({"model": live["model"], "source": live["model_source"], "extra_inputs": extra});
         state["live"] = live;
         state["revision"] = json!(self.revision);
+        if let Some(tokens) = state["profiles"]["base_tokens"].as_object_mut() {
+            for (id, token) in tokens.iter_mut() {
+                let digest = token.as_str().unwrap_or_default();
+                *token = json!(format!(
+                    "{digest}.{}.{}.f{}",
+                    self.session,
+                    self.generation(id),
+                    domain::migration::format(&app.cfg)
+                ));
+            }
+        }
         state
     }
 }
@@ -284,5 +427,6 @@ fn live_state(app: &App, product: &str, connected: bool) -> Value {
         "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
         "scene": null, "saver_active": false,
+        "view": if connected { app.view().map(crate::app::View::to_json) } else { None },
     })
 }

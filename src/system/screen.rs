@@ -1,7 +1,7 @@
 //! Native screen capture and image preparation.
 
 use crate::{
-    app::{App, Page},
+    app::{App, Page, View},
     deck::{self, Device, Icons, Renderer, Tiles, Wide},
     presentation,
 };
@@ -25,8 +25,9 @@ const RECOVERY: Duration = Duration::from_millis(350);
 #[derive(Clone, PartialEq)]
 pub struct Frame {
     pub page: Page,
+    /// 이 프레임을 만들 때의 위치. 전송이 끝난 뒤의 탐색 상태가 아니다.
+    pub view: Option<View>,
     pub en: bool,
-    pub original: Arc<Tiles>,
     tiles: Arc<Tiles>,
     // Stable throughout a minute, shared by the device's animation frames.
     clock_preview: Option<Arc<Wide>>,
@@ -35,11 +36,7 @@ pub struct Frame {
 
 impl Frame {
     fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
-        let presentation::Composed {
-            original,
-            tiles,
-            wide,
-        } = presentation::compose(app, now);
+        let presentation::Composed { tiles, wide } = presentation::compose(app, now);
         let clock_preview = app.clock_visible().then(|| {
             // A settled clock at the start of the minute.
             let minute =
@@ -51,21 +48,31 @@ impl Frame {
         });
         Self {
             page: app.nav().page,
+            view: app.view().cloned(),
             en: app.en(),
-            original: Arc::new(original),
             tiles: Arc::new(tiles),
             clock_preview,
             wide,
         }
     }
 
+    /// The tiles sent to the device: key assignments drawn over the base screen.
+    pub fn tiles(&self) -> &Tiles {
+        &self.tiles
+    }
+
+    /// The wide key's picture as sent to the device.
+    pub fn wide(&self) -> &Wide {
+        &self.wide
+    }
+
     fn only_clock_changed(&self, previous: &Self) -> bool {
         self.clock_preview.is_some()
             && self.clock_preview == previous.clock_preview
             && self.page == previous.page
+            && self.view == previous.view
             && self.en == previous.en
             && self.tiles == previous.tiles
-            && self.original == previous.original
             && self.wide != previous.wide
     }
 }
@@ -238,7 +245,8 @@ impl Output {
         let Some(frame) = &mut self.wanted else {
             return;
         };
-        if frame.page != app.nav().page || !app.clock_visible() {
+        if frame.page != app.nav().page || frame.view.as_ref() != app.view() || !app.clock_visible()
+        {
             return;
         }
         let mut wide = presentation::clock::face(app, wall);
@@ -469,6 +477,74 @@ mod tests {
         );
         out.poll(at + WIDE_GAP).unwrap();
         screen(&commands, 6);
+    }
+
+    #[test]
+    fn folders_that_look_alike_still_publish_the_location_they_were_drawn_for() {
+        let (mut out, commands, results) = ready();
+        let blank = json!(vec![""; 10]);
+        let mut inner = blank.clone();
+        inner[0] = json!("stocks");
+        let mut home = blank.clone();
+        home[0] = json!({"name":"Dev","pages":[inner.clone()]});
+        home[1] = json!({"name":"Media","pages":[inner]});
+        let mut app = App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
+            {"id":"A","home_pages":[home]}
+        ]}}));
+        let open = |app: &mut App, key: u8| {
+            app.reset_home();
+            for action in [1, 0] {
+                app.handle(
+                    Event {
+                        index: key,
+                        encoder: false,
+                        action,
+                    },
+                    false,
+                );
+            }
+            app.sync_view(true, 0);
+        };
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let mut at = Instant::now();
+        open(&mut app, 0);
+        let dev = app.view().cloned().unwrap();
+        assert_eq!(dev.folder_path, [(0, 0)]);
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        let first = screen(&commands, 0);
+        // The deck moves on to the look-alike folder while the first write is in flight.
+        open(&mut app, 1);
+        let media = app.view().cloned().unwrap();
+        out.update(&app, wall);
+        let wanted = out.wanted.clone().unwrap();
+        let Done::Screen(sent) = &first else {
+            unreachable!()
+        };
+        assert!(
+            sent.frame.tiles == wanted.tiles,
+            "the two folders draw alike"
+        );
+        assert!(!wanted.only_clock_changed(&sent.frame));
+        results.send(Ok(first)).unwrap();
+        let done = out.poll(at).unwrap().unwrap();
+        assert_eq!(
+            done.frame.view.as_ref(),
+            Some(&dev),
+            "late frame keeps its own location"
+        );
+        at += FRAME_GAP;
+        out.poll(at).unwrap();
+        // A full screen, not a clock-only write, so the new location is published.
+        let next = screen(&commands, 0);
+        results.send(Ok(next)).unwrap();
+        let done = out.poll(at).unwrap().unwrap();
+        assert_eq!(done.frame.view.as_ref(), Some(&media));
+        // A clock tick on the old location does not touch a frame for the new one.
+        let before = out.wanted.clone().unwrap();
+        open(&mut app, 0);
+        out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+        assert!(Arc::ptr_eq(&before, out.wanted.as_ref().unwrap()));
     }
 
     #[test]

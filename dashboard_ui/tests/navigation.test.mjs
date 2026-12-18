@@ -89,3 +89,12 @@ test("inside a folder, a D200 (or unknown model) is told to hold the wide key; D
     await vite.close();
   }
 });
+
+test("a page with a go-home action (page:0, layout format 2) is an exit, like Home", () => {
+  const page = blank();
+  page[3] = "page:0";
+  const pages = [[{ name: "Work", pages: [page] }, ...blank().slice(1)]];
+  assert.equal(blockedFolder(pages, disabled, {}, false), null);
+  page[3] = "page:4";
+  assert.deepEqual(blockedFolder(pages, disabled, {}, false), { name: "Work", page: 1 });
+});

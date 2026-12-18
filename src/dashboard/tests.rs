@@ -38,7 +38,7 @@ fn http_assignments_drive_input_and_current_icons() {
     let mut app = App::new(json!({"input_actions": {"btn:0": "page:3"}, "ui_lang": "en"}));
     let dashboard = Dashboard::new(dir.path().join("config.json"), &mut app.cfg);
     let live = dashboard.live.clone();
-    dashboard.publish(&app, "D200X", true);
+    dashboard.publish(&mut app, "D200X", true);
     let rig = Arc::new(Mutex::new(Rig {
         app,
         dashboard,
@@ -98,17 +98,19 @@ fn http_assignments_drive_input_and_current_icons() {
     let draw = Renderer::new().unwrap();
     let render = || {
         let mut rig = rig.lock().unwrap();
-        let (mut original, mut original_wide) =
-            presentation::layout::page(&rig.app, chrono::DateTime::UNIX_EPOCH);
-        crate::locale::render(&mut original, &mut original_wide, true);
         let (sent, wide) = presentation::render(&rig.app, 0);
         let icons = draw.icons(&sent, &wide).unwrap();
         let page = rig.app.nav().page;
-        rig.dashboard.screen.publish(page, true, &original, icons);
+        let view = rig.app.view().cloned();
+        rig.dashboard
+            .screen
+            .publish(page, view.as_ref(), true, &sent, &wide, icons);
     };
     let icon = |i: u8| {
         use std::io::Read;
-        let response = get(&format!("{base}/api/deck/screen/icon/{i}.png?rev=2"));
+        let screen = request(&base, "GET", "/api/deck/screen", Value::Null, 200);
+        let rev = &screen["keys"][i as usize]["rev"];
+        let response = get(&format!("{base}/api/deck/screen/icon/{i}.png?rev={rev}"));
         assert_eq!(response.header("Content-Type"), Some("image/png"));
         let mut bytes = Vec::new();
         response.into_reader().read_to_end(&mut bytes).unwrap();
@@ -155,18 +157,55 @@ fn http_assignments_drive_input_and_current_icons() {
         json!({"btn:0":"page:4"})
     );
     assert_eq!(saved["global_assignments"]["knob:0:left"], "volume_down");
+    // A request for the previous screen's picture does not get the new one.
+    let stale = ureq::get(&format!("{base}/api/deck/screen/icon/0.png?rev=1")).call();
+    assert!(stale.is_ok(), "unchanged rev still serves");
     render();
+    let stale = ureq::get(&format!("{base}/api/deck/screen/icon/0.png?rev=1")).call();
+    assert!(matches!(stale, Err(ureq::Error::Status(409, _))));
     assert_ne!(icon(0), before);
     let screen = request(&base, "GET", "/api/deck/screen", Value::Null, 200);
     assert_eq!(screen["page_name"], "Home");
     assert_eq!(screen["page"], 0);
     assert_eq!(screen["rev"], 2);
     assert_eq!(screen["keys"].as_array().unwrap().len(), 14);
-    assert_eq!(screen["keys"][0]["title"], "Summary");
+    // The names are those of the drawn keys: key 1 is covered by its assignment.
+    assert_eq!(screen["keys"][0]["title"], "Go to page 4");
+    let wide_before = screen["keys"][10].clone();
     assert_eq!(screen["keys"][0]["image"], false);
     assert_eq!(screen["keys"][0]["icon"], true);
     assert_eq!(screen["keys"][0]["rev"], 2);
     assert_eq!(screen["keys"][13]["rev"], 1);
+    // A shared key (11) covered by an action: its text follows its picture, not the ◀ below.
+    request(
+        &base,
+        "PUT",
+        "/api/deck/assignments",
+        json!({"assignments":{"btn:0":"page:4","btn:10":"volume_up","btn:13":"home"}}),
+        200,
+    );
+    render();
+    let screen = request(&base, "GET", "/api/deck/screen", Value::Null, 200);
+    let covered = &screen["keys"][10];
+    assert_ne!(
+        covered["title"], wide_before["title"],
+        "{covered} vs {wide_before}"
+    );
+    let (sent, wide) = presentation::render(&rig.lock().unwrap().app, 0);
+    let drawn = crate::presentation::keys::drawn_keys(&sent, &wide);
+    for i in 0..14 {
+        for part in ["header", "title", "sub"] {
+            assert_eq!(screen["keys"][i][part], drawn[i][part], "key {i} {part}");
+        }
+    }
+    // The wide key's picture is the wide frame: its name is the text drawn there.
+    let first = wide
+        .0
+        .iter()
+        .map(|l| l.0.trim())
+        .find(|t| !t.is_empty())
+        .unwrap();
+    assert_eq!(screen["keys"][13]["title"], first);
     {
         let app = &mut rig.lock().unwrap().app;
         assert!(matches!(
@@ -194,12 +233,36 @@ fn http_assignments_drive_input_and_current_icons() {
     let disk = crate::config::load_config(&dir.path().join("config.json")).unwrap();
     assert_eq!(
         disk["profiles"]["items"][0]["assignments"],
-        json!({"btn:0":"page:4"})
+        json!({"btn:0":"page:4","btn:10":"volume_up","btn:13":"home"})
     );
     assert_eq!(
         disk["profiles"]["items"][0]["physical"]["knob:0:left"],
         "volume_down"
     );
+}
+
+#[test]
+fn only_a_new_config_starts_in_the_new_layout_format() {
+    let mut fresh = json!({"ui_lang": "ko", "device_brightness": 50});
+    domain::profile::normalize(&mut fresh, &RULES);
+    assert_eq!(fresh["layout_format"], 2);
+    assert!(fresh["profiles"]["items"][0]["assignments"]
+        .as_object()
+        .is_none_or(|m| m.keys().all(|k| !matches!(k.as_str(), "btn:0" | "btn:9"))));
+    // Normalizing again changes nothing: no second write at the next start.
+    let again = fresh.clone();
+    domain::profile::normalize(&mut fresh, &RULES);
+    assert_eq!(fresh, again);
+    for legacy in [
+        json!({"input_actions": {"btn:0": "home"}}),
+        json!({"home_layout": ["summary"]}),
+        json!({"inputs": {}}),
+        json!({"profiles": {"active": "A", "items": [{"id": "A", "home_pages": [vec![""; 10]]}]}}),
+    ] {
+        let mut cfg = legacy.clone();
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert!(cfg.get("layout_format").is_none(), "{legacy}");
+    }
 }
 
 #[test]
@@ -233,6 +296,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
         path: "/api/deck/assignments".into(),
         body: json!({"profile_id":"A","global_assignments":{"phys:0":"volume_down","knob:1:press":"page_next"}}),
         confirm_trash_full: false,
+        rev: None,
     };
     dashboard.api(req, &mut app, "D200X", true);
     assert_eq!(
@@ -368,6 +432,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
             path: endpoint.into(),
             body,
             confirm_trash_full: false,
+            rev: None,
         };
         let reply = dashboard.api(req, &mut app, "D200X", true).0;
         assert_eq!(
@@ -521,6 +586,7 @@ fn attached_folder_round_trip() {
                 path: route.into(),
                 body,
                 confirm_trash_full: false,
+                rev: None,
             },
             app,
             &product,
@@ -684,7 +750,8 @@ mod navigation_tests {
         let mut folder = json!({"name":"Dev","pages":[vec![""; 10], vec![""; 10]]});
         folder["pages"][0][9] = json!("up");
         folder["pages"][0][8] = json!("page_next");
-        let mut profile = json!({"home_pages":[[folder]],"assignments":{"btn:10":app,"btn:11":app,"btn:12":app}});
+        let mut profile =
+            json!({"home_pages":[[folder]],"assignments":{"btn:10":app,"btn:11":app,"btn:12":app}});
         for extra in [false, true] {
             assert!(domain::navigation::validate_navigation(&profile, extra).is_ok());
         }
@@ -711,6 +778,8 @@ mod navigation_tests {
         child[2][3] = json!("page_prev");
         let mut cfg = json!({});
         domain::profile::normalize(&mut cfg, &RULES);
+        // A format-1 config: key 2 may still hold a profile key there.
+        cfg.as_object_mut().unwrap().remove("layout_format");
         let mut draft = json!({"home_pages":pages,"assignments":{
             "btn:10":"none","btn:11":"volume_up","btn:12":"none","btn:13":"none","btn:1":"home"
         }});
@@ -773,7 +842,14 @@ fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
     ];
     let mut screen = Screen::default();
     for page in Page::ALL {
-        screen.publish(page, true, &deck::Tiles::new(), BTreeMap::new());
+        screen.publish(
+            page,
+            None,
+            true,
+            &deck::Tiles::new(),
+            &deck::Wide::default(),
+            BTreeMap::new(),
+        );
         let state = screen.state();
         assert_eq!(state["page"], json!(page.id()), "{page:?}");
         let name = names.iter().find(|(p, _)| *p == page).map(|(_, n)| *n);
@@ -782,4 +858,77 @@ fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
         app.preview(page, 0);
         assert_eq!(live_state(&app, "", false)["page"], json!(page.id()));
     }
+}
+
+#[test]
+fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let blank = json!(vec![""; 10]);
+    let mut home = blank.clone();
+    home[4] = json!({"name":"Dev","pages":[blank.clone(), blank]});
+    let mut cfg =
+        json!({"ui_lang":"en","profiles":{"active":"A","items":[{"id":"A","home_pages":[home]}]}});
+    let mut dashboard = Dashboard::new(dir.path().join("config.json"), &mut cfg);
+    let mut app = App::new(cfg);
+    let deck = |dashboard: &mut Dashboard, app: &mut App, connected| {
+        let req = ApiRequest {
+            method: Method::Get,
+            path: "/api/deck".into(),
+            body: Value::Null,
+            confirm_trash_full: false,
+            rev: None,
+        };
+        let reply = dashboard.api(req, app, "D200", connected).0;
+        serde_json::from_slice::<Value>(&reply.body).unwrap()
+    };
+    // Disconnected: no location on either side.
+    assert_eq!(
+        deck(&mut dashboard, &mut app, false)["live"]["view"],
+        Value::Null
+    );
+    assert_eq!(dashboard.screen.state()["view"], Value::Null);
+
+    // The plan's example: the second page of the folder in home slot 5.
+    // Open the folder, then the next page (key 13).
+    for index in [4, 12] {
+        for action in [1, 0] {
+            app.handle(
+                Event {
+                    index,
+                    encoder: false,
+                    action,
+                },
+                false,
+            );
+        }
+    }
+    dashboard.publish(&mut app, "D200", true);
+    let live = deck(&mut dashboard, &mut app, true)["live"]["view"].clone();
+    assert_eq!(live["profile_id"], "A");
+    assert_eq!(live["page"], 0);
+    assert_eq!(live["folder_path"], json!([[0, 4]]));
+    assert_eq!(live["layout_page"], 1);
+    // Right after the move the completed screen is still unknown.
+    assert_eq!(dashboard.screen.state()["view"], Value::Null);
+    let view = app.view().cloned();
+    dashboard.screen.publish(
+        Page::Home,
+        view.as_ref(),
+        true,
+        &deck::Tiles::new(),
+        &deck::Wide::default(),
+        BTreeMap::new(),
+    );
+    assert_eq!(dashboard.screen.state()["view"], live);
+
+    // The deck goes up; the live view moves first and no longer matches the screen.
+    app.reset_home();
+    dashboard.publish(&mut app, "D200", true);
+    let moved = deck(&mut dashboard, &mut app, true)["live"]["view"].clone();
+    assert_ne!(moved["view_id"], live["view_id"]);
+    assert_eq!(moved["folder_path"], json!([]));
+    assert_eq!(dashboard.screen.state()["view"], live);
+
+    dashboard.screen.clear();
+    assert_eq!(dashboard.screen.state()["view"], Value::Null);
 }

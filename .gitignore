@@ -1,6 +1,8 @@
 /target/
 __pycache__/
 config.json
+# Backups made before a layout migration (next to the config they copy)
+*.backups/
 .DS_Store
 dashboard_ui/node_modules/
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addSetup, blankPage, featureSetups, newFolder, planSetup, presets } from "../src/domain/quickSetup.js";
-import { createElement as h } from "react";
+import { EMPTY_FOLDER, addSetup, blankPage, createdSlot, featureSetups, newFolder, planSetup, presets, uniqueName } from "../src/domain/quickSetup.js";
+import { createElement as h, useState } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
@@ -169,7 +169,7 @@ test("the chips come in two groups and a feature key is placed, or its home page
   render(home);
   const groups = ui.root.findAll(n => n.props.className === "quick-group");
   assert.deepEqual(groups.map(g => g.findAllByType("button").map(b => b.children.join(""))),
-    [["Summary", "Stocks", "Machines"], ["개발", "미디어"]]);
+    [["Summary", "Stocks", "Machines"], ["개발", "미디어", "Empty folder"]]);
   const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
   const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
   act(() => button("Stocks").props.onClick());
@@ -184,4 +184,76 @@ test("the chips come in two groups and a feature key is placed, or its home page
   assert.equal(button("+ Stocks"), undefined);
   act(() => button("Open that page").props.onClick());
   assert.equal(ui.root.findAll(n => n.props["aria-current"] === "page")[0].children.join(""), "2");
+});
+
+test("an empty folder gets a name no folder uses, needs no app, and the new item is selected", async t => {
+  const nested = newFolder("New folder");
+  const home = [[{ name: "Tools", pages: [[nested, ...Array(9).fill("")]] }, ...Array(9).fill("")]];
+  assert.equal(uniqueName(home, "New folder"), "New folder 2", "nested names count");
+  assert.equal(uniqueName([blankPage()], "New folder"), "New folder");
+  const added = addSetup(home, {}, EMPTY_FOLDER, null, "New folder");
+  assert.deepEqual(added[0][1], { name: "New folder 2", pages: [blankPage()] });
+  assert.equal(createdSlot(EMPTY_FOLDER), 0);
+  assert.equal(createdSlot("개발", app), 1);
+  assert.equal(createdSlot("미디어", app), 5);
+  assert.equal(createdSlot("stocks"), 0);
+
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  t.after(() => vite.close());
+  const { default: Editor } = await vite.ssrLoadModule("/src/features/profiles/home-editor/FolderEditor.jsx");
+  const { default: Picker } = await vite.ssrLoadModule("/src/features/profiles/app-picker/AppPicker.jsx");
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  let ui;
+  const start = [blankPage(), blankPage()];
+  start[0].fill("limits");
+  start[0][3] = "";
+  let pages = start;
+  // The draft and the place change in one render, as on the profile screen.
+  function Host() {
+    const [current, setCurrent] = useState(start);
+    pages = current;
+    return h(Editor, { pages: current, assignments: {}, onChange: setCurrent });
+  }
+  const render = () => act(() => {
+    if (!ui) ui = create(h(QueryClientProvider, { client }, h(Host)));
+  });
+  t.after(() => act(() => ui.unmount()));
+  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+  const title = () => ui.root.findAll(n => n.props.className === "inspector-title")[0].children.join("");
+  const crumbs = () => ui.root.findAllByType("span").filter(s => s.children[0] === " / ").map(s => s.children[1]);
+  render();
+
+  // A feature key: placed, and selected on its page.
+  act(() => button("Stocks").props.onClick());
+  act(() => button("+ Stocks").props.onClick());
+  render();
+  assert.equal(pages[0][3], "stocks");
+  assert.equal(title(), "Slot 4");
+  // Opening it again selects it where it is.
+  act(() => button("Stocks").props.onClick());
+  act(() => button("Open that page").props.onClick());
+  assert.equal(title(), "Slot 4");
+
+  // An empty folder: no app needed; it opens with its first slot selected.
+  act(() => button("Empty folder").props.onClick());
+  assert.ok(statuses().includes("Add an empty folder ‘New folder’ to Home page 2, slot 1."));
+  assert.equal(ui.root.findAllByType(Picker).length, 0, "no app picker");
+  assert.equal(button("+ Empty folder").props.disabled, false);
+  act(() => button("+ Empty folder").props.onClick());
+  render();
+  assert.deepEqual(pages[1][0], { name: "New folder", pages: [blankPage()] });
+  assert.deepEqual(crumbs(), ["New folder"]);
+  assert.equal(title(), "Slot 1");
+
+  // 미디어: the four media keys and the app, then its first empty slot is selected.
+  act(() => button("미디어").props.onClick());
+  act(() => ui.root.findAllByType(Picker)[0].props.onPick(app));
+  act(() => button("+ 미디어").props.onClick());
+  render();
+  assert.deepEqual(crumbs(), ["미디어"]);
+  assert.equal(title(), "Slot 6");
+  // A second empty folder gets its own name.
+  act(() => button("Empty folder").props.onClick());
+  assert.ok(statuses().includes("Add an empty folder ‘New folder 2’ to Home page 2, slot 3."));
 });

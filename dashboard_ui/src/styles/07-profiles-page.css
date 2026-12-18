@@ -617,3 +617,101 @@
   display: flex;
   gap: 6px;
 }
+
+/* Where the editor is: following the deck or held at a place. */
+.edit-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.draft-missing,
+.draft-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.conflict-head {
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+
+.conflict-mine label {
+  cursor: pointer;
+}
+
+.conflict-both {
+  color: var(--warn, #e0af68);
+  font-weight: 500;
+}
+
+/* Focus inside the inspector holds the edit place; the wrapper takes no layout. */
+.inspector-focus {
+  display: contents;
+}
+
+/* 키 1–10을 홈 배치로 옮기기: 안내 띠와 미리 보기 */
+.migration-banner {
+  flex-wrap: wrap;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+}
+
+.migration-banner .icon {
+  color: var(--accent);
+}
+
+.migration-banner > span {
+  flex: 1 1 240px;
+}
+
+.dialog:has(.migration-profile) {
+  width: min(560px, 100%);
+}
+
+.migration-profile h4 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+
+.migration-entry p {
+  margin: 0 0 4px;
+}
+
+.migration-entry.is-held {
+  color: var(--danger);
+  list-style: none;
+  margin-left: -18px;
+}
+
+/* A value the move removes (a trashed profile's dead reference): shown, not alarming. */
+.migration-entry.is-dropped {
+  color: var(--warn);
+}
+
+.migration-choice {
+  display: grid;
+  gap: 2px;
+}
+
+.migration-choice .radio-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.migration-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-2);
+}
