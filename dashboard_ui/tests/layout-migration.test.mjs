@@ -246,6 +246,16 @@ test("format 2: keys an older version wrote back are offered to move again, with
   assert.match(label(checked), /^Keep Summary in this slot and move volume_down \(as the deck is now\)$/);
   assert.equal(radios.filter((r) => /as the deck is now/.test(label(r))).length, 1);
   assert.match(text(dialog), /The deck shows Summary now/);
+  // The target list is named by its visible text and, open in the dialog, Escape closes only it.
+  const target = () => s.dialog().findAll(isSelect)[0];
+  assert.equal(target().props["aria-labelledby"] !== undefined, true);
+  assert.equal(s.dialog().findAll((n) => n.type === "label" && n.findAll(isSelect).length).length, 0);
+  await act(async () => { target().props.onClick(); });
+  let stopped = false;
+  await act(async () => { target().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } }); });
+  assert.equal(stopped, true, "the dialog never sees this Escape");
+  assert.equal(target().props["aria-expanded"], false);
+  assert.ok(s.dialog());
   s.answers.push({ body: { ...state(2), backup: "/x/config.json.backups/c.json" } });
   await s.click(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0]);
   const post = s.requests.find((r) => r.method === "POST");

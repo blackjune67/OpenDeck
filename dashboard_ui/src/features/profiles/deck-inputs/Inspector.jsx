@@ -43,6 +43,7 @@ const HOLD_DEFAULTS = { "btn:11": "press.brightnessDefault", "btn:13": "press.wi
 
 export default function Inspector({ selected, view, deck, cover, onChange, onHold, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange, profileId }) {
   const t = useT();
+  const swapId = React.useId();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
   const slots = kind === "knob" ? [`knob:${idx}:rotate`, `knob:${idx}:press`] : [selected];
@@ -104,10 +105,10 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
       )}
       {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
         <div className="swap">
-          <span id={`${selected}-swap`}>{t("profiles.swapWith")}</span>
+          <span id={swapId}>{t("profiles.swapWith")}</span>
           <span className="picker">
             {/* Only keys it can trade with; choosing one swaps once, the empty row does nothing. */}
-            <Select labelledBy={`${selected}-swap`} value="" options={[
+            <Select labelledBy={swapId} value="" options={[
               { value: "", label: "—" },
               ...IDENTITY.filter((j) => canDrop(Number(idx), j)).map((j) => ({ value: j, label: slotName(`btn:${j}`, t) })),
             ]} onChange={(v) => v !== "" && onSwap(Number(idx), Number(v))} />

@@ -24,6 +24,7 @@ const spot = (to, t) => t(to.new_page ? "migration.newPageSlot" : "migration.slo
 
 function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
   const t = useT();
+  const toId = React.useId();
   const n = entry.slot + 1;
   const assigned = valueName(entry.assigned, deck, t);
   const held = actionName(entry.item?.long_press, deck, t);
@@ -63,9 +64,9 @@ function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
       </div>
       {c.keep && c.keep !== "show" && (
         <div className="migration-to">
-          <span id={`${entry.key}-to`}>{t("migration.moveTo", { value: c.keep === "item" ? assigned : item })}</span>
+          <span id={toId}>{t("migration.moveTo", { value: c.keep === "item" ? assigned : item })}</span>
           <span className="migration-target">
-            <Select labelledBy={`${entry.key}-to`} value={c.to ? `${c.to.page}:${c.to.slot}` : ""}
+            <Select labelledBy={toId} value={c.to ? `${c.to.page}:${c.to.slot}` : ""}
                     options={options.map((o) => ({ value: `${o.page}:${o.slot}`, label: spot(o, t) }))}
                     onChange={(v) => setChoices(moveTo(choices, entry.key, options.find((o) => `${o.page}:${o.slot}` === v)))} />
           </span>

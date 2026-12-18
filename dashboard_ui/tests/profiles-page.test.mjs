@@ -1026,3 +1026,20 @@ test("the swap list trades a shared key once for a real choice; its empty row an
   const put = s.requests.find((r) => r.method === "PUT");
   assert.deepEqual(put.body.assignments, { "btn:11": "volume_up" });
 });
+
+test("a knob's custom turn pair is shown as the current choice and kept until another turn is picked", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate(deckState([profile("A", { physical: { "phys:0": "volume_up", "knob:1:left": "volume_up", "knob:1:right": "volume_up" } }), profile("B")]));
+  await s.click(s.cls("knob-dial")[1]);
+  const turn = () => s.select("knob:1:rotate") ?? s.ui.root.findAll((n) => isSelect(n) && /knob 2|Knob 2/i.test(n.props["aria-label"] ?? ""))[0];
+  const list = choices(turn(), s.ui.root);
+  const custom = list.find((c) => c.value === "custom");
+  assert.ok(custom, list.map((c) => c.value).join());
+  assert.equal(turn().props.value, "custom");
+  await choose(turn(), "custom", s.ui.root);
+  await choose(turn(), "none", s.ui.root);
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const put = s.requests.find((r) => r.method === "PUT");
+  assert.deepEqual(put.body.global_assignments, { "knob:1:left": "none", "knob:1:right": "none" });
+});
