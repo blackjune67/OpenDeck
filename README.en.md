@@ -77,7 +77,6 @@ Open **OpenDeck** from Applications. Choose **Request access** to see the macOS 
 | Screen | Controls |
 | --- | --- |
 | Home | Keys 1–10 open apps, folders and feature screens. In **Profiles & inputs**, create up to five profiles and choose from six clock faces for key 14. |
-| Folder | Hold the clock on key 14 for at least 0.8 seconds and release to go up one level. |
 | Summary | Select a service for limits and reset times. Press 14 to return to Summary. Press it again to switch between the clock and a panel showing the recommended service, next reset and last update. |
 | Machines | Select this Mac or an SSH host to check CPU, memory and disk usage. |
 | Stocks | Choose and reorder market views in **Settings → Market**. Press key 14 to cycle through them. |

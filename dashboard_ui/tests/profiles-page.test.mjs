@@ -242,7 +242,7 @@ test("wide clock choices follow the profile draft and never replace a key action
   assert.equal(radio(3).props.checked, true);
 });
 
-test("clicking the GIF face opens the file dialog; refusals, slow playback and file problems stay in view", async (t) => {
+test("the GIF face uploads when there is none, chooses a kept one, then replaces it; problems stay in view", async (t) => {
   const s = await setup(t);
   const deck = { ...deckState(), clock_styles: ["classic", "dial", "gif"], wide_gif: null };
   await s.serverUpdate(deck);
@@ -268,6 +268,13 @@ test("clicking the GIF face opens the file dialog; refusals, slow playback and f
   assert.match(text(tip), /458×196 \(or 916×392\)/);
   assert.match(text(tip), /Up to 10 MB/);
   assert.equal(s.cls("gif-upload").length, 0, "nothing else to say yet");
+  // Clicking the card reaches the file input: the dialog opens unless the click only chooses.
+  const click = async () => {
+    let prevented = false;
+    await act(async () => { inputs()[0].props.onClick({ preventDefault() { prevented = true; } }); });
+    return !prevented;
+  };
+  assert.equal(await click(), true, "no GIF yet: the dialog opens to upload one");
   const choose = async (files) => {
     await act(async () => { await inputs()[0].props.onChange({ target: { files, value: "" } }); });
   };
@@ -291,6 +298,19 @@ test("clicking the GIF face opens the file dialog; refusals, slow playback and f
   assert.equal(inputs()[1].props.checked, true, "an upload picks the GIF");
   assert.equal(gif().findByType("img").props.src, preview);
   assert.match(inputs()[0].props["aria-label"], /Replace GIF/, "the same click now replaces it");
+  assert.match(text(s.one("gif-tip")), /replace it with another GIF/);
+  assert.equal(await click(), true, "the chosen GIF: the dialog opens to replace it");
+
+  // Another face, then the kept GIF: a click only chooses it, without the dialog.
+  await s.change(faces()[1].findByType("input"), "dial");
+  assert.equal(inputs()[1].props.checked, false);
+  assert.match(inputs()[0].props["aria-label"], /Choose GIF/);
+  assert.match(text(s.one("gif-tip")), /click again to replace it/);
+  const before = s.requests.length;
+  assert.equal(await click(), false, "a kept GIF is chosen, not replaced");
+  assert.equal(inputs()[1].props.checked, true);
+  assert.equal(s.requests.length, before, "nothing is uploaded");
+  assert.match(inputs()[0].props["aria-label"], /Replace GIF/);
   assert.match(text(s.one("gif-upload")), /6 frames · 0\.4 s/);
   assert.match(text(s.one("gif-upload")), /about 12 per second/);
   assert.doesNotMatch(text(s.one("gif-upload")), /80 KB|458×196/);
@@ -307,6 +327,20 @@ test("clicking the GIF face opens the file dialog; refusals, slow playback and f
   await s.serverUpdate({ ...client(s), wide_gif: { profile: "A", file: "wide.gif", state: "missing" } });
   await s.click(s.shared()[3]);
   assert.match(text(s.one("gif-upload")), /deck shows the classic clock/);
+});
+
+test("a kept GIF that no longer reads opens the dialog to upload again", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate({ ...deckState(), clock_styles: ["classic", "gif"], wide_gif: null });
+  s.answers.push({ status: 422, body: { error: "broken_gif" } });
+  await s.click(s.shared()[3]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const file = s.cls("gif-face")[0].findAll((n) => n.type === "input")[0];
+  assert.match(file.props["aria-label"], /Upload GIF/);
+  let prevented = false;
+  await act(async () => { file.props.onClick({ preventDefault() { prevented = true; } }); });
+  assert.equal(prevented, false);
+  assert.match(text(s.one("gif-upload")), /can't be read/);
 });
 
 const client = (s) => s.client.getQueryData(["deck"]);

@@ -48,19 +48,28 @@ export function useGifUpload(profileId, enabled, onChoose) {
 }
 
 // The GIF card among the clock faces: the profile's first frame as the deck shows it.
-// Clicking it (or Enter/Space on it) opens the file dialog, to upload or to replace; an
-// uploaded GIF becomes the face. The size and limits appear as a tooltip on hover or focus.
-export function GifFace({ upload, checked }) {
+// A click (or Enter/Space) chooses a kept GIF that is not chosen yet; on the chosen GIF it
+// opens the file dialog to replace it; with no usable GIF it opens the dialog to upload one.
+// An uploaded GIF becomes the face. The size and limits appear as a tooltip on hover or focus.
+export function GifFace({ upload, checked, onChoose }) {
   const t = useT();
   const tip = React.useId();
   const file = React.useRef(null);
   const { saved, busy, pick } = upload;
+  const choosing = !!saved && !checked;
+  // The card's click reaches the file input first: choose instead of opening the dialog.
+  const open = (e) => {
+    if (!choosing) return;
+    e.preventDefault();
+    onChoose(GIF);
+  };
+  const action = choosing ? "gif.choose" : saved ? "gif.replace" : "gif.upload";
   return (
     <label className={`clock-choice gif-face${saved ? "" : " is-empty"}${checked ? " is-checked" : ""}`}>
       {/* First labelable child: a click anywhere on the card opens the dialog. */}
       <input ref={file} type="file" className="visually-hidden" accept="image/gif" disabled={busy}
-             aria-label={`${t("clock.gif")} · ${t(saved ? "gif.replace" : "gif.upload")}`}
-             aria-describedby={tip} onChange={pick} />
+             aria-label={`${t("clock.gif")} · ${t(action)}`}
+             aria-describedby={tip} onClick={open} onChange={pick} />
       {saved
         ? <img src={saved.preview} width="458" height="196" alt="" />
         : <span className="gif-placeholder" aria-hidden="true">GIF</span>}
@@ -71,6 +80,7 @@ export function GifFace({ upload, checked }) {
         {busy ? t("gif.uploading") : t("clock.gif")}
       </span>
       <span role="tooltip" id={tip} className="gif-tip">
+        {saved && <strong>{t(choosing ? "gif.tipChoose" : "gif.tipReplace")}</strong>}
         <span>{t("gif.recommended")}</span>
         <span>{t("gif.limits")}</span>
         <span>{t("gif.keptNow")}</span>

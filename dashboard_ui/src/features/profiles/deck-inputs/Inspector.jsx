@@ -29,7 +29,7 @@ function ClockPicker({ styles, value, onChange, profileId, gifState }) {
             </span>
           </label>
         ))}
-        {gif && <GifFace upload={upload} checked={current === GIF} />}
+        {gif && <GifFace upload={upload} checked={current === GIF} onChoose={onChange} />}
       </div>
       {gif && <GifNotes upload={upload} profileId={profileId} chosen={current === GIF} deviceState={gifState} />}
       <p>{t("clock.hint")}</p>
