@@ -32,7 +32,7 @@ OpenDeck/
 | Change browser behavior or layout | `dashboard_ui/src/AGENTS.md` | Pages, editor rules, styles |
 | Build or test dashboard sources | `dashboard_ui/AGENTS.md` | Dev proxy, import rules, embed contract |
 | Change public CLI behavior | `src/cli.rs`, `tests/cli.rs` | Test the binary and its output |
-| Change shipped config examples | `config.example.json`, `README.md`, `README.ko.md` | Match runtime defaults and user-facing instructions |
+| Change shipped config examples | `config.example.json`, `README.md`, `README.en.md` | Match runtime defaults and user-facing instructions |
 
 ## CODE MAP
 Reference centrality unmeasured; entry points and imports mapped from source syntax.

@@ -59,7 +59,7 @@ macOS 및 D200·D200X 조합에서 설치, 주요 입력, 설정 저장, 이전 
 
 1. 변경 내역을 검토해 번호를 정하고 `Cargo.toml`을 수정한다. `cargo check`로 잠금 파일을 갱신하고
    `git diff -- Cargo.toml Cargo.lock`에서 관련 없는 의존성 변경이 없는지 확인한다.
-2. 대시보드를 수정했다면 [README의 개발 안내](README.ko.md)에 따라 테스트하고 `dashboard_dist/`를 다시 빌드한다.
+2. 대시보드를 수정했다면 [CONTRIBUTING.md의 개발 안내](../../CONTRIBUTING.md)에 따라 테스트하고 `dashboard_dist/`를 다시 빌드한다.
 3. 저장소 루트에서 다음 명령을 실행한다. 현재 커뮤니티 배포는 메인테이너의 DMG와 Homebrew 배포 절차를 따른다.
 
 ```sh
