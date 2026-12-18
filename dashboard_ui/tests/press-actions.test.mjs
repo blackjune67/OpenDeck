@@ -56,3 +56,35 @@ test("overriding the clock hold requires another way out, including a hold in th
   page[0] = withHold("home", "volume_up");
   assert.equal(blockedFolder(pages, assigned, {}, false, holds), null);
 });
+
+test("a folder with a long press keeps it, its look and its pages through move, duplicate, trash and restore", async () => {
+  const { trashFolder, restoreFolder } = await import("../src/domain/folderTrash.js");
+  const inner = { name: "Inner", pages: [["summary"]] };
+  const dev = withHold({ name: "Dev", color: "#112233", icon: "abc", pages: [[inner, "machines"], ["up"]] }, "home");
+  const pages = [[dev, "", ""]];
+  const same = (key) => {
+    assert.equal(key.long_press, "home");
+    assert.equal(key.color, "#112233");
+    assert.equal(key.icon, "abc");
+    assert.equal(key.pages.length, 2);
+    assert.equal(key.pages[0][1], "machines");
+  };
+  const moved = transferTo(pages, { path: [], page: 0, slot: 0 }, { path: [], page: 0, slot: 2 });
+  same(moved.pages[0][2]);
+  assert.equal(moved.pages[0][0], "");
+  const copied = transferTo(pages, { path: [], page: 0, slot: 0 }, { path: [], page: 0, slot: 1 }, true);
+  same(copied.pages[0][0]);
+  same(copied.pages[0][1]);
+  assert.notEqual(copied.pages[0][1].name, "Dev", "a copy follows the naming rule");
+  let n = 0;
+  const trashed = trashFolder(pages, [], [], 0, 0, () => `id${n++}`);
+  assert.equal(trashed.pages[0][0], "");
+  same(trashed.trash[0].folder);
+  // Restore while another Dev took the name: the user's new name applies, the rest stays.
+  const taken = structuredClone(trashed.pages);
+  taken[0][1] = { name: "Dev", pages: [[""]] };
+  const restored = restoreFolder(taken, trashed.trash, {}, trashed.trash[0], ["Dev 2"]);
+  same(restored.pages[0][0]);
+  assert.equal(restored.pages[0][0].name, "Dev 2");
+  assert.equal(restoreFolder(taken, trashed.trash, {}, trashed.trash[0], ["Dev"]).error, "home.duplicate");
+});

@@ -441,6 +441,74 @@ test("double-clicking a folder key opens it like its Open button; a click only s
   assert.equal(s.dirty(), true, "the pending edit is kept");
 });
 
+test("a folder's panel opens it first, then its settings, a fixed short press and one long press; saves and discards like any edit", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate({ ...deckState(), layout_format: 2 });
+  await s.click(s.homeKeys()[6]);
+  const panel = () => s.one("home-inspector");
+  const order = () => panel().findAll((n) => typeof n.type === "string" && ["folder-open", "folder-section", "folder-manage", "danger-zone"]
+    .some((c) => n.props.className?.split(" ").includes(c))).map((n) => n.props.className.split(" ").find((c) => c.startsWith("folder-") || c === "danger-zone"));
+  assert.deepEqual(order(), ["folder-open", "folder-section", "folder-section", "folder-manage", "danger-zone"]);
+  assert.equal(s.cls("folder-open").length, 1, "one open button");
+  assert.deepEqual(s.cls("folder-section-title").map(text), ["Folder settings", "Button actions"]);
+  // The short press is read-only text with a described lock; only the long press is a picker.
+  const fixed = s.one("folder-fixed");
+  assert.match(text(fixed), /Short press.*Open folder/);
+  assert.equal(fixed.findAll((n) => ["select", "button", "input"].includes(n.type)).length, 0);
+  assert.equal(fixed.findAll((n) => n.props["aria-label"] === "Fixed action").length, 1);
+  assert.equal(s.cls("press-hold").length, 1, "one long-press picker");
+  assert.ok(s.one("folder-actions").findAll((n) => n.props.className?.includes("press-hold")).length > 0);
+  assert.equal(s.one("folder-manage").props.open, false);
+
+  // Rename, recolor and a long press, then save: all three go out and the folder keeps its keys.
+  const nameInput = panel().findAll((n) => n.type === "input" && n.props.placeholder === "Work")[0];
+  await s.change(nameInput, "Dev");
+  await act(async () => { panel().findByType("form").props.onSubmit({ preventDefault() {} }); });
+  assert.match(text(s.one("folder-open")), /Open Dev/);
+  const color = panel().findAll((n) => n.type === "input" && n.props.type === "color")[0];
+  await s.change(color, "#123456");
+  await s.change(s.one("press-hold").findByType("select"), "home");
+  assert.equal(s.dirty(), true);
+  const savedFolder = { ...folder, name: "Dev", color: "#123456", long_press: "home" };
+  s.answers.push({ body: { ...deckState([profile("A", { home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", savedFolder)] }), profile("B")]), layout_format: 2 } });
+  await s.save();
+  const sent = s.requests.find((r) => r.method === "PUT").body.home_pages[0][6];
+  assert.equal(sent.name, "Dev");
+  assert.equal(sent.color, "#123456");
+  assert.equal(sent.long_press, "home");
+  assert.equal(sent.pages[0][0], "summary");
+
+  // A folder that already has a long press keeps it while it is decorated.
+  await s.click(s.homeKeys()[6]);
+  await s.change(panel().findAll((n) => n.type === "input" && n.props.type === "color")[0], "#abcdef");
+  await act(async () => {
+    await panel().findAll((n) => n.type === "input" && n.props.type === "file")[0]
+      .props.onChange({ target: { files: [{ type: "image/png" }], value: "x" } });
+    await new Promise((r) => setTimeout(r, 5));
+  });
+  const decorated = () => s.client.getQueryData(["deck"]);
+  assert.equal(s.dirty(), true);
+  assert.equal(s.one("press-hold").findByType("select").props.value, "home");
+  // A live deck update with the section open leaves it open and the draft as it was.
+  await act(async () => { s.one("folder-manage").props.onToggle({ currentTarget: { open: true } }); });
+  await s.screen(0);
+  assert.equal(s.one("folder-manage").props.open, true);
+  assert.equal(s.dirty(), true);
+  assert.equal(decorated().profiles.items[0].home_pages[0][6].name, "Dev", "the saved folder is untouched");
+  await s.click(s.discardButton());
+
+  // Discard puts everything back.
+  await s.click(s.homeKeys()[6]);
+  await s.change(s.one("press-hold").findByType("select"), "up");
+  await s.click(s.discardButton());
+  await s.click(s.homeKeys()[6]);
+  assert.equal(s.one("press-hold").findByType("select").props.value, "home", "back to the saved long press");
+  // Other keys keep their own panel.
+  await s.click(s.homeKeys()[0]);
+  assert.equal(s.cls("folder-section").length + s.cls("folder-manage").length + s.cls("folder-open").length, 0);
+  assert.ok(s.cls("transfer-destination").length === 1);
+});
+
 test("unchanged parts are omitted: a hardware-only edit sends only the changed global", async (t) => {
   const s = await setup(t);
   await s.click(s.cls("phys")[1]);

@@ -1,5 +1,6 @@
 import { tapOf, withHold } from "../../../domain/pressActions.js";
 import TransferControls from "./TransferControls.jsx";
+import FolderInspector from "./FolderInspector.jsx";
 import FolderTrash from "./FolderTrash.jsx";
 import { deletionScope, trashFolder } from "../../../domain/folderTrash.js";
 import { newId } from "../../../shared/id/newId.js";
@@ -101,6 +102,13 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState("");
   const [over, setOver] = React.useState(null); // drop highlight
+  // "Move or duplicate" on a folder: open only for the place it was opened at, so another
+  // slot, page, folder or profile starts closed. A transfer that succeeds bumps `moved`,
+  // which closes it and forgets the destination even when a swap left a new folder here.
+  const [manageAt, setManageAt] = React.useState(null);
+  const [moved, setMoved] = React.useState(0);
+  const placeKey = JSON.stringify([path, page, slot]);
+  React.useEffect(() => setManageAt(null), [placeKey]);
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
   const current = locate(pages);
   const navigate = (nextPath, nextPage, nextSlot = 0) => {
@@ -135,6 +143,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
     const result = transferTo(pages, from, to, duplicate, assignments);
     if (!result) return;
     if (result.error) return setError(t(result.error));
+    setMoved(n => n + 1);
     onChange(result.pages);
     select(focus);
   };
@@ -175,6 +184,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
   const writeKey = value => update(list => { list[page][slot] = value; });
   const replace = value => writeKey(withHold(value, hold));
   const editHold = holdPicker?.(slot, hold, value => writeKey(withHold(key, value)));
+  const manageKey = JSON.stringify([path, page, slot, moved]);
   const submit = e => {
     e.preventDefault();
     const label = name.trim();
@@ -294,11 +304,24 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
               {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
               <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
             </div>}
-            {holdPicker && folder(key) && <span className="field-label">{t("press.tap")}</span>}
             {folder(key)
-              ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
-                  <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
-                </button>
+              ? <FolderInspector item={key} ids={ids} onBegin={onBegin} onOpen={() => open(slot)}
+                  name={name} onName={text => { onBegin?.(); setName(text); setError(""); }} onRename={submit}
+                  onColor={color => replace({ ...key, color })}
+                  onImage={async file => {
+                    try {
+                      const icon = await fallbackIcon(file);
+                      if (latest.current === key) replace({ ...key, icon });
+                    } catch { setError(t("apps.failed")); }
+                  }}
+                  onResetIcon={() => replace({ ...key, icon: undefined })}
+                  appIcon={<AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
+                    onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />}
+                  hold={editHold}
+                  transfer={<TransferControls key={manageKey} {...{ pages, assignments, path, page, slot, transfer, onBegin }} />}
+                  manage={manageAt === manageKey} onManage={isOpen => setManageAt(isOpen ? manageKey : null)}
+                  scope={deletionScope(key)}
+                  onTrash={() => { setManageAt(null); onTrash(trashFolder(pages, trash, path, page, slot, newId)); select(slot); }} />
               : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
                        hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
                   {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
@@ -311,56 +334,13 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                   </span>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
-            {editHold}
+            {!folder(key) && editHold}
 
-            {folder(key) && <form className="home-field" onSubmit={submit}>
-              <label className="field-label" htmlFor={ids + "name"}>{t("home.folderName")}</label>
-              <div className="field-row">
-                <input id={ids + "name"} className="control" placeholder={key.name}
-                       value={name} onChange={e => { onBegin?.(); setName(e.target.value); setError(""); }} />
-                <button type="submit" className="btn" disabled={!name.trim()}>{t("profiles.rename")}</button>
-              </div>
-            </form>}
-
-            {folder(key) && <Field label={t("home.look")}>
-              <div className="field-row">
-                <label className="color-swatch" title={t("home.color")}>
-                  <input type="color" onClick={() => onBegin?.()} aria-label={t("home.color")} value={key.color || "#7aa2f7"}
-                         onChange={e => replace({ ...key, color: e.target.value })} />
-                  <span>{t("home.color")}</span>
-                </label>
-                <label className="btn btn-sm file-btn">
-                  <Icon name="image" />{t("home.icon")}
-                  <input type="file" onClick={() => onBegin?.()} className="visually-hidden" accept="image/png,image/jpeg,image/webp"
-                    onChange={async e => {
-                      const file = e.target.files[0];
-                      if (!file) return;
-                      try {
-                        const icon = await fallbackIcon(file);
-                        if (latest.current === key) replace({ ...key, icon });
-                      } catch { setError(t("apps.failed")); }
-                    }} />
-                </label>
-                {key.icon && <button type="button" className="btn btn-sm btn-quiet" onClick={() => replace({ ...key, icon: undefined })}>{t("home.resetIcon")}</button>}
-              </div>
-              <div className="field-row">
-                <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
-                  onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />
-              </div>
-            </Field>}
-
-            {keys[slot] && <Field label={t("home.moveTitle")}>
-              <TransferControls key={JSON.stringify([path, page, slot])}
+            {keys[slot] && !folder(key) && <Field label={t("home.moveTitle")}>
+              <TransferControls key={placeKey}
                 {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
             </Field>}
 
-            {folder(key) && <div className="home-field danger-zone">
-              <p className="field-hint">{t("bin.scope", deletionScope(key))}</p>
-              <button type="button" className="btn btn-sm btn-quiet btn-danger" onClick={() => {
-                onTrash(trashFolder(pages, trash, path, page, slot, newId));
-                select(slot);
-              }}><Icon name="trash" />{t("bin.delete")}</button>
-            </div>}
           </>}
         </aside>}
       </div>
