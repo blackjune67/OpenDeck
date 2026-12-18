@@ -14,6 +14,12 @@ test("app keys show retained icons, missing status, re-pick and fallback-only up
     const render = item => renderToStaticMarkup(h(QueryClientProvider, { client },
       h(Editor, { pages: [[item, ...Array(9).fill("")]], assignments: {} })));
     assert.match(render(""), /Pick installed app/);
+    // The installed-app button comes before the tap it fills, also with press actions.
+    const first = (html) => html.indexOf("Short press") > 0 && html.indexOf("Pick installed app") < html.indexOf("Short press");
+    const withPress = renderToStaticMarkup(h(QueryClientProvider, { client },
+      h(Editor, { pages: [["", ...Array(9).fill("")]], assignments: {}, holdPicker: () => h("p", null, "Hold section") })));
+    assert.ok(first(withPress), "app button, then tap");
+    assert.ok(withPress.indexOf("Short press") < withPress.indexOf("Hold section"), "tap, then hold");
     assert.doesNotMatch(render(key), /type="file"|App not found/);
     client.setQueryData(["missingApps", [key.path]], [key.path]);
     const missing = render(key);

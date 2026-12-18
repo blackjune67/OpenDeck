@@ -56,15 +56,16 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
         <h2 className="inspector-title">{title}</h2>
         <span className="inspector-scope">{t(shared ? "profiles.scopeProfile" : Number(idx) >= 10 ? "profiles.scopeShared" : "profiles.scopeHome")}</span>
       </div>
+      {/* The installed-app button comes first; a picked app becomes the tap below. */}
+      {kind === "btn" && Number(idx) < WIDE_KEY && <div className="press-app">
+        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
+        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+      </div>}
       {/* A key's tap is a section like its hold below: same rule, width and spacing. */}
       {!shared && (
         <div className="home-field press-tap">
           <span className="field-label">{t("press.tap")}</span>
           <ActionPicker slot={selected} value={valueOf(selected)} deck={deck} onChange={(v) => onChange(selected, v)} />
-          {kind === "btn" && Number(idx) < WIDE_KEY && <div>
-            {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
-            <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
-          </div>}
           {kind === "btn" && Number(idx) !== WIDE_KEY && !actionName(valueOf(selected), deck, t) && (
             <div className="page-default">
               <p>

@@ -289,6 +289,11 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
             {slotActions?.(slot)}
             {editHold}
           </div> : <>
+            {/* The installed-app button comes first; a picked app becomes the tap below. */}
+            {(!key || key.type === "app") && <div className="press-app">
+              {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
+              <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
+            </div>}
             {holdPicker && folder(key) && <span className="field-label">{t("press.tap")}</span>}
             {folder(key)
               ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
@@ -304,10 +309,6 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                       {homeOptions.map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
                     </select>
                   </span>}
-                  {(!key || key.type === "app") && <div className="field-row">
-                    {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
-                    <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
-                  </div>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
             {editHold}

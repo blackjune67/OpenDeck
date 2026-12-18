@@ -520,7 +520,9 @@
 
 .home-inspector .inspector-head + .home-field,
 .home-inspector .inspector-head + .folder-open,
-.inspector .inspector-head + .home-field {
+.inspector .inspector-head + .home-field,
+/* The installed-app button opens the tap section: no rule between them. */
+.press-app + .home-field {
   padding-top: 0;
   border-top: 0;
 }
