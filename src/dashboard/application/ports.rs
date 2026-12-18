@@ -15,6 +15,14 @@ pub trait ConfigBackup {
     fn backup(&mut self) -> Result<String, String>;
 }
 
+/// Each profile's media folder (its wide-key GIF), named by profile id.
+pub trait ProfileMedia {
+    /// Make `to`'s folder a copy of `from`'s (empty when `from` has none).
+    fn copy(&mut self, from: &str, to: &str) -> Result<(), String>;
+    /// Remove a profile's folder. A missing folder is not an error.
+    fn remove(&mut self, id: &str) -> Result<(), String>;
+}
+
 /// The apps installed on this machine. Separate from the format check of an app key
 /// (`Rules::valid_app`): an app that is not installed can still be a valid saved key.
 pub trait AppCatalog {

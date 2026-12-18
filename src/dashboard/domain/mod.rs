@@ -21,6 +21,8 @@ pub type ActionSpec = (&'static str, &'static str, bool, bool);
 /// What the rules need to know about the rest of OpenDeck.
 pub struct Rules {
     pub clock_styles: &'static [&'static str],
+    /// The clock style that plays a GIF instead, and the file name a profile then records.
+    pub gif: Option<(&'static str, &'static str)>,
     /// Every action, in display order.
     pub actions: &'static [ActionSpec],
     /// The spec of an action value such as `page:3`.

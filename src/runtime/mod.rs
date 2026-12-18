@@ -4,6 +4,7 @@ mod config_sync;
 mod connection;
 mod event_loop;
 mod executor;
+mod media;
 mod scheduler;
 
 #[cfg(test)]
@@ -36,11 +37,14 @@ pub struct Runtime {
     /// 진행 중인 정리 작업과 정리 미리보기. 같은 대상은 한 번만 돈다.
     running_cleanup: HashSet<String>,
     dry_running: HashSet<String>,
+    /// 와이드 키 GIF 불러오기
+    media: media::Media,
 }
 
 impl Runtime {
     fn new(home: PathBuf, dashboard: dashboard::Dashboard) -> Self {
         let (send, recv) = channel();
+        let media = media::Media::new(dashboard.live.media.clone());
         Self {
             home,
             dashboard,
@@ -51,6 +55,7 @@ impl Runtime {
             pending: HashSet::new(),
             running_cleanup: HashSet::new(),
             dry_running: HashSet::new(),
+            media,
         }
     }
 }

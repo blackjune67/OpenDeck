@@ -98,9 +98,17 @@ pub struct Live {
     bus: Arc<Mutex<Bus>>,
     pub market: Arc<crate::integrations::market::Market>,
     pub usage: Arc<crate::features::usage::UsageService>,
+    pub media: Arc<crate::dashboard::adapters::media::MediaFiles>,
 }
 
 impl Live {
+    pub fn with_media(media: crate::dashboard::adapters::media::MediaFiles) -> Self {
+        Self {
+            media: Arc::new(media),
+            ..Self::default()
+        }
+    }
+
     pub fn update(&self, live: Value, codex_enabled: bool, agy_host: Option<&str>) {
         let mut bus = self.bus.lock().unwrap();
         bus.codex_enabled = codex_enabled;
@@ -337,6 +345,7 @@ fn serve(
         WebRoute::Events => return events(req, live.subscribe()),
         WebRoute::Status => Reply::json(200, json!({"ok": true, "app": "opendeck"})),
         WebRoute::ClockPreview => clock_preview(path),
+        WebRoute::Media => super::media::handle(&method, path, req.as_reader(), &live.media),
         WebRoute::Apps => Reply::json(
             200,
             json!(apps

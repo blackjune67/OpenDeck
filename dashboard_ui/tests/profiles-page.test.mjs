@@ -50,7 +50,9 @@ async function setup(t) {
       const { path } = JSON.parse(init.body);
       return { ok: true, status: 200, json: async () => ({ type: "app", path, name: "IDEA", icon: "" }) };
     }
-    requests.push({ url, method: init.method || "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    // A GIF upload sends the file itself, not JSON.
+    const sent = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    requests.push({ url, method: init.method || "GET", body: sent });
     const { status = 200, body = [] } = answers.shift() || {};
     return { ok: status < 300, status, json: async () => body };
   };
@@ -239,6 +241,57 @@ test("wide clock choices follow the profile draft and never replace a key action
   await s.click(s.shared()[3]);
   assert.equal(radio(3).props.checked, true);
 });
+
+test("a GIF face appears once uploaded, explains refusals and slow playback, and saves like a face", async (t) => {
+  const s = await setup(t);
+  const deck = { ...deckState(), clock_styles: ["classic", "dial", "gif"], wide_gif: null };
+  await s.serverUpdate(deck);
+  s.answers.push({ status: 404, body: { error: "missing" } });
+  await s.click(s.shared()[3]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(s.requests.at(-1), { url: "api/media/wide-gif/A", method: "GET", body: undefined });
+  const faces = () => s.cls("clock-choice");
+  assert.equal(faces().length, 3);
+  const gifRadio = () => faces()[2].findByType("input");
+  assert.equal(gifRadio().props.disabled, true, "nothing to play yet");
+  assert.equal(s.cls("gif-placeholder").length, 1);
+  assert.match(text(s.one("gif-upload")), /458×196 \(or 916×392\)/);
+  const file = () => s.one("gif-upload").findAll((n) => n.type === "input" && n.props.type === "file")[0];
+  const choose = async (name) => {
+    await act(async () => { await file().props.onChange({ target: { files: [{ name }], value: name } }); });
+  };
+
+  s.answers.push({ status: 422, body: { error: "frames_too_large", average_bytes: 90 * 1024 } });
+  await choose("big.gif");
+  assert.deepEqual(s.requests.at(-1), { url: "api/media/wide-gif/A", method: "POST", body: { name: "big.gif" } });
+  assert.match(text(s.one("gif-upload")), /average 90 KB, limit 80 KB/);
+  assert.equal(gifRadio().props.disabled, true);
+  assert.equal(s.dirty(), false, "a refused file changes nothing");
+
+  const preview = "data:image/png;base64,AAAA";
+  s.answers.push({ body: { file: "wide.gif", frames: 6, loop_ms: 420, speed: "slow", fps: 12, preview } });
+  await choose("bear.gif");
+  assert.equal(gifRadio().props.checked, true, "an upload picks the GIF");
+  assert.equal(faces()[2].findByType("img").props.src, preview);
+  assert.match(text(s.one("gif-upload")), /6 frames · 0\.4 s/);
+  assert.match(text(s.one("gif-upload")), /about 12 per second/);
+  assert.doesNotMatch(text(s.one("gif-upload")), /80 KB/);
+  // The wide key previews the first frame as the deck shows it.
+  assert.equal(s.shared()[3].findByType("img").props.src, preview);
+  assert.equal(s.dirty(), true);
+
+  s.answers.push({ body: { ...deck, profiles: { ...deck.profiles, items: [profile("A", { clock_style: "gif", wide_gif: "wide.gif" })] } } });
+  await s.save();
+  assert.deepEqual(s.requests.find((r) => r.method === "PUT").body,
+    { profile_id: "A", clock_style: "gif", global_assignments: {} });
+
+  // The deck could not play it: say so where the GIF is chosen.
+  await s.serverUpdate({ ...client(s), wide_gif: { profile: "A", file: "wide.gif", state: "missing" } });
+  await s.click(s.shared()[3]);
+  assert.match(text(s.one("gif-upload")), /deck shows the classic clock/);
+});
+
+const client = (s) => s.client.getQueryData(["deck"]);
 
 test("one draft: a first-home action, a home slot and a shared key go out in one PUT with only what changed", async (t) => {
   const s = await setup(t);

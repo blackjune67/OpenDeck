@@ -15,6 +15,7 @@ use adapters::http::reply::failure_reply;
 pub use adapters::http::reply::Reply;
 pub use adapters::http::router::ApiRequest;
 use adapters::http::router::{endpoint, Endpoint};
+pub use adapters::media::MediaFiles;
 pub(crate) use domain::navigation::{reachable_exits, shared_navigation};
 
 /// The layout format of a config (1 before the migration of keys 1–10 into the layout).
@@ -98,7 +99,11 @@ fn valid_icon(icon: &str) -> bool {
 }
 
 static RULES: domain::Rules = domain::Rules {
-    clock_styles: crate::presentation::clock::STYLES,
+    clock_styles: crate::presentation::clock::CHOICES,
+    gif: Some((
+        crate::features::wide_gif::STYLE,
+        crate::features::wide_gif::FILE,
+    )),
     actions: crate::controls::ACTIONS,
     action_spec: crate::controls::action_spec,
     is_media,
@@ -219,7 +224,8 @@ pub struct Dashboard {
 }
 
 impl Dashboard {
-    pub fn new(path: PathBuf, cfg: &mut Value) -> Self {
+    /// `media` is the folder for profile GIFs (see `integrations::wide_gif::store::root`).
+    pub fn new(path: PathBuf, media: PathBuf, cfg: &mut Value) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
@@ -230,7 +236,9 @@ impl Dashboard {
             generations: BTreeMap::new(),
             next_generation: 0,
             screen: Screen::default(),
-            live: web::Live::default(),
+            live: web::Live::with_media(MediaFiles::new(
+                crate::integrations::wide_gif::store::Store::new(media),
+            )),
         };
         let original = cfg.clone();
         domain::profile::normalize(cfg, &RULES);
@@ -346,6 +354,7 @@ impl Dashboard {
                 let extra = crate::controls::has_extra_inputs(&app.cfg);
                 let reply = match service::run_profile_command(
                     &mut self.file,
+                    &mut adapters::media::Folders(&self.live.media),
                     &app.cfg,
                     command,
                     extra,
@@ -439,6 +448,7 @@ impl Dashboard {
             json!({"model": live["model"], "source": live["model_source"], "extra_inputs": extra});
         state["live"] = live;
         state["revision"] = json!(self.revision);
+        state["wide_gif"] = wide_gif_state(app);
         if let Some(tokens) = state["profiles"]["base_tokens"].as_object_mut() {
             for (id, token) in tokens.iter_mut() {
                 let digest = token.as_str().unwrap_or_default();
@@ -452,6 +462,20 @@ impl Dashboard {
         }
         state
     }
+}
+
+/// Whether the active profile's GIF plays. A missing or broken file shows the classic clock.
+fn wide_gif_state(app: &App) -> Value {
+    let Some((profile, file)) = app.wide_gif_wanted() else {
+        return Value::Null;
+    };
+    let state = app
+        .data
+        .wide_gif
+        .as_ref()
+        .filter(|loaded| loaded.profile == profile && loaded.file == file)
+        .map_or("loading", crate::features::wide_gif::Loaded::state);
+    json!({"profile": profile, "file": file, "state": state})
 }
 
 fn live_state(app: &App, connected: bool) -> Value {

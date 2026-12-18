@@ -2,6 +2,7 @@
 
 pub mod market;
 pub mod usage;
+pub mod wide_gif;
 
 /// 사용량·머신·증시의 기본 조회 주기. 요약에도 같은 간격을 표시한다.
 pub const REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);

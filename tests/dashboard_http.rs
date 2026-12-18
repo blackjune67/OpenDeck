@@ -65,6 +65,8 @@ impl Deck {
         }
         let child = cmd
             .env("CLAUDE_CONFIG_DIR", dir.path().join("Claude profile"))
+            // Profile GIFs go to the test folder, never the real Application Support.
+            .env("OPENDECK_MEDIA_DIR", media_dir(&config))
             .arg("--config")
             .arg(&config)
             .stdout(Stdio::piped())
@@ -102,6 +104,11 @@ impl Drop for Deck {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Beside the test's config, inside its temporary folder.
+fn media_dir(config: &std::path::Path) -> std::path::PathBuf {
+    config.with_file_name("media")
 }
 
 fn available_port() -> u16 {
@@ -165,10 +172,12 @@ fn clock_faces_are_validated_per_profile_and_previewed_without_hardware() {
     let faces = &state["clock_styles"];
     assert_eq!(
         faces,
-        &json!(["classic", "dial", "flip", "matrix", "calendar", "progress"])
+        &json!(["classic", "dial", "flip", "matrix", "calendar", "progress", "gif"])
     );
     let mut images = std::collections::HashSet::new();
-    for style in faces.as_array().unwrap() {
+    // A GIF has no gallery picture: each profile uploads its own.
+    request(port, "GET", "/api/clocks/ko/gif.png", None, 404);
+    for style in faces.as_array().unwrap().iter().filter(|s| *s != "gif") {
         let path = format!("/api/clocks/ko/{}.png", style.as_str().unwrap());
         let response = request(port, "GET", &path, None, 200);
         assert_eq!(response.header("Content-Type"), Some("image/png"));
@@ -216,6 +225,130 @@ fn clock_faces_are_validated_per_profile_and_previewed_without_hardware() {
     assert_eq!(profiles["active"], "A");
     assert_eq!(profiles["items"][0]["clock_style"], "dial");
     assert_eq!(profiles["items"][1]["clock_style"], "flip");
+}
+
+/// A GIF of solid frames, each shown for `ms`.
+fn solid_gif(width: u32, height: u32, frames: u8, ms: u32) -> Vec<u8> {
+    use image::{codecs::gif::GifEncoder, Delay, Frame, Rgba, RgbaImage};
+    let mut bytes = Vec::new();
+    GifEncoder::new(&mut bytes)
+        .encode_frames((0..frames).map(|i| {
+            let image =
+                RgbaImage::from_pixel(width, height, Rgba([i.wrapping_mul(40), 90, 200, 255]));
+            Frame::from_parts(image, 0, 0, Delay::from_numer_denom_ms(ms, 1))
+        }))
+        .unwrap();
+    bytes
+}
+
+fn upload(port: u16, id: &str, body: &[u8], status: u16) -> Value {
+    let path = format!("/api/media/wide-gif/{id}");
+    let response = request(port, "POST", &path, Some(body), status);
+    assert_eq!(response.header("Content-Type"), Some("application/json"));
+    response.into_json().unwrap()
+}
+
+#[test]
+fn wide_gif_is_checked_before_saving_and_follows_profile_copies_and_purges() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let media = media_dir(&deck.config);
+    let file = |id: &str| media.join(id).join("wide.gif");
+
+    // Refused files are not saved, and the answer says why.
+    assert_eq!(upload(port, "A", b"hello", 415)["error"], "not_gif");
+    let good = solid_gif(480, 480, 3, 70);
+    assert_eq!(upload(port, "A", &good[..30], 422)["error"], "broken_gif");
+    let mut big = good.clone();
+    big.resize(10 * 1024 * 1024 + 1, 0);
+    let refused = upload(port, "A", &big, 413);
+    assert_eq!(refused["error"], "file_too_large");
+    assert_eq!(refused["limits"]["file_bytes"], 10 * 1024 * 1024);
+    let wide = upload(port, "A", &solid_gif(1025, 8, 1, 100), 422);
+    assert_eq!(
+        (&wide["error"], &wide["width"]),
+        (&json!("gif_too_wide"), &json!(1025))
+    );
+    assert_eq!(
+        upload(port, "A", &solid_gif(8, 8, 121, 100), 422)["error"],
+        "too_many_frames"
+    );
+    assert_eq!(
+        upload(port, "A", &solid_gif(8, 8, 21, 1000), 422)["error"],
+        "gif_too_long"
+    );
+    assert!(!media.exists());
+    let missing = request(port, "GET", "/api/media/wide-gif/A", None, 404);
+    assert_eq!(missing.into_json::<Value>().unwrap()["error"], "missing");
+    for bad in ["..", "A%2F..", "A/..", ""] {
+        request(
+            port,
+            "POST",
+            &format!("/api/media/wide-gif/{bad}"),
+            Some(&good),
+            404,
+        );
+    }
+
+    let saved = upload(port, "A", &good, 200);
+    assert_eq!(saved["frames"], 3);
+    assert_eq!(
+        (&saved["width"], &saved["height"]),
+        (&json!(480), &json!(480))
+    );
+    assert_eq!(saved["loop_ms"], 210);
+    assert_eq!(saved["speed"], "smooth");
+    assert_eq!(saved["limits"]["recommended"], json!([458, 196]));
+    assert!(saved["preview"]
+        .as_str()
+        .unwrap()
+        .starts_with("data:image/png;base64,"));
+    assert_eq!(std::fs::read(file("A")).unwrap(), good);
+    assert_eq!(get(port, "/api/media/wide-gif/A")["frames"], 3);
+
+    // Choosing the GIF records its file; the deck loads it in the background.
+    let path = "/api/deck/assignments";
+    api(port, "PUT", path, json!({"clock_style":"gif"}), 200);
+    let profile = &deck.disk()["profiles"]["items"][0];
+    assert_eq!(
+        (&profile["clock_style"], &profile["wide_gif"]),
+        (&json!("gif"), &json!("wide.gif"))
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while get(port, "/api/deck")["wide_gif"]["state"] != "ok" {
+        assert!(Instant::now() < deadline, "the GIF never loaded");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        get(port, "/api/deck")["wide_gif"],
+        json!({"profile":"A","file":"wide.gif","state":"ok"})
+    );
+
+    // A copy plays the same GIF from its own folder; the trash keeps it; a purge removes it.
+    let copy = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
+    assert_eq!(copy["profile"]["id"], "B");
+    assert_eq!(copy["profile"]["wide_gif"], "wide.gif");
+    assert_eq!(std::fs::read(file("B")).unwrap(), good);
+    api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
+    assert!(
+        file("B").exists(),
+        "a trashed profile can be restored with its GIF"
+    );
+    api(port, "DELETE", "/api/trash/B", Value::Null, 200);
+    assert!(!media.join("B").exists());
+    // A new profile under the freed id does not pick up a stale folder.
+    std::fs::create_dir_all(media.join("B")).unwrap();
+    std::fs::write(file("B"), &good).unwrap();
+    api(port, "POST", "/api/profiles", json!({}), 201);
+    assert!(!media.join("B").exists());
+
+    // Another face drops the file name; the file stays for a later switch back.
+    api(port, "PUT", path, json!({"clock_style":"dial"}), 200);
+    let profile = &deck.disk()["profiles"]["items"][0];
+    assert!(profile.get("wide_gif").is_none());
+    assert!(file("A").exists());
+    assert_eq!(get(port, "/api/deck")["wide_gif"], Value::Null);
 }
 
 #[test]
@@ -591,7 +724,8 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     let mut deck = Deck::start(port, true);
     deck.ready();
     let state = get(port, "/api/deck");
-    assert_eq!(state.as_object().unwrap().len(), 10);
+    assert_eq!(state.as_object().unwrap().len(), 11);
+    assert_eq!(state["wide_gif"], Value::Null, "no profile shows a GIF");
     assert_eq!(state["layout_format"], 1);
     assert_eq!(state["layout_leftovers"], 0);
     assert_eq!(state["clock_styles"][0], "classic");
@@ -1106,6 +1240,7 @@ fn profile_folders_survive_restart_and_reject_invalid_edits_atomically() {
     deck.child.kill().unwrap();
     deck.child.wait().unwrap();
     deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
+        .env("OPENDECK_MEDIA_DIR", media_dir(&deck.config))
         .arg("--config")
         .arg(&deck.config)
         .stdout(Stdio::piped())
@@ -1225,6 +1360,7 @@ fn folder_trash_is_atomic_persistent_and_explicitly_emptied() {
     deck.child.kill().unwrap();
     deck.child.wait().unwrap();
     deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
+        .env("OPENDECK_MEDIA_DIR", media_dir(&deck.config))
         .arg("--config")
         .arg(&deck.config)
         .stdout(Stdio::piped())
@@ -1949,6 +2085,7 @@ fn layout_migration_keeps_legacy_files_until_applied_then_backs_up_and_applies_o
     deck.child.kill().unwrap();
     deck.child.wait().unwrap();
     deck.child = Command::new(env!("CARGO_BIN_EXE_opendeck"))
+        .env("OPENDECK_MEDIA_DIR", media_dir(&deck.config))
         .arg("--config")
         .arg(&deck.config)
         .stdout(Stdio::piped())

@@ -14,6 +14,8 @@ import Inspector from "./deck-inputs/Inspector.jsx";
 import { Knob } from "./deck-inputs/Knob.jsx";
 import FolderEditor from "./home-editor/FolderEditor.jsx";
 import { coverText } from "./coverText.js";
+import { GIF } from "./deck-inputs/WideGif.jsx";
+import { useWideGif } from "../../shared/deck/wideGif.js";
 
 const SHARED = [10, 11, 12, WIDE_KEY];
 
@@ -73,6 +75,8 @@ export default function DeviceEditor({
   const editing = display.mode === "home" || display.mode === "location";
   const screen = display.screen;
   const timing = useDisplayTiming(editing && place.follow ? screen : null);
+  const wideStyle = view.clockStyle ?? profile.clock_style;
+  const { data: gif } = useWideGif(profile.id, wideStyle === GIF);
 
   const swap = (a, b) => {
     const next = swapShared(base(), a, b);
@@ -92,6 +96,7 @@ export default function DeviceEditor({
       <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
                  cover={wideCover()}
                  clockStyle={view.clockStyle ?? profile.clock_style}
+                 profileId={profile.id}
                  onClockChange={(clockStyle) => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen} onInteraction={onInteraction}
                  onSwap={swap} canDrop={(a, b) => sharedSwap(view.assignments, a, b)} />
@@ -109,11 +114,13 @@ export default function DeviceEditor({
     const unchanged = JSON.stringify(value) === JSON.stringify(profile.assignments[slot]);
     const liveIcon = unchanged && !assigned && k?.icon ? `api/deck/screen/icon/${i}.png?rev=${k.rev}` : null;
     const style = view.clockStyle ?? profile.clock_style ?? deck.clock_styles?.[0];
+    // A GIF previews its first frame as the deck shows it; drawn faces use the gallery.
+    const facePicture = style === GIF ? (gif && !gif.error ? gif.preview : null) : `api/clocks/${t.lang}/${style}.png`;
     const preview = i === WIDE_KEY && !value && deck.clock_styles?.includes(style)
       && (!liveIcon || broken[liveIcon] || (view.clockStyle && view.clockStyle !== (profile.clock_style ?? "classic")));
     const label = preview ? t("clock.preview") : assigned || screenLabel(screen, slot) || t("profiles.pageDefault");
     const src = value?.icon ? "data:image/png;base64," + value.icon
-      : preview ? `api/clocks/${t.lang}/${style}.png` : liveIcon;
+      : preview ? facePicture : liveIcon;
     const icon = src && !broken[src];
     const canMove = SHARED.some((j) => sharedSwap(view.assignments, i, j));
     const ok = drag && sharedSwap(view.assignments, drag.from, i);

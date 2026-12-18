@@ -13,6 +13,7 @@ Owns external machine and market data, and the Claude Code status-line connectio
 | Status-line input, cache age and pass-through | `claude_statusline/mod.rs` |
 | Status-line setup, restoration, and renamed binary handling | `claude_statusline/connection.rs` |
 | Intent execution and worker deduplication | `../runtime/executor.rs` |
+| Wide-key GIF conversion, the profile media folder | `wide_gif/mod.rs`, `wide_gif/store.rs`; limits in `../features/wide_gif/` |
 
 ## CONVENTIONS
 - Follow [docs/public/architecture.md](../../docs/public/architecture.md) for new integration modules. Keep the shared industry cache in `market/cache.rs`. The web worker and deck collectors share one `Market` instance through `Live`. Never hold a lock during a network call.

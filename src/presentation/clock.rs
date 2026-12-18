@@ -1,21 +1,43 @@
 //! Clock faces share the same 458×196 canvas on the device and in the profile editor.
 use crate::app::App;
 use crate::deck::{Align::Center, Wide, DIM};
+use crate::features::wide_gif::Animation;
 use crate::{controls, util};
 use chrono::{Datelike, NaiveDateTime, Timelike};
+use std::sync::Arc;
 
 /// Device sampling budget. All movement uses the actual time of the sample.
 pub const DEVICE_FPS: i64 = 15;
 pub const STYLES: &[&str] = &["classic", "dial", "flip", "matrix", "calendar", "progress"];
+/// Every choice for the wide key: the drawn faces, then a GIF (`features::wide_gif::STYLE`).
+pub const CHOICES: &[&str] = &[
+    "classic", "dial", "flip", "matrix", "calendar", "progress", "gif",
+];
 
+/// A GIF always shows its first frame here: the device output advances the frames in order.
 pub fn face(app: &App, now: chrono::DateTime<chrono::Utc>) -> Wide {
     let style = util::text(&controls::profile(&app.cfg)["clock_style"]);
+    if let Some(animation) = gif(app) {
+        return gif_frame(animation, 0);
+    }
     let mut local = now.with_timezone(&chrono::Local).naive_local();
     // A key with an explicit action can still show a static clock. Never freeze mid-flip.
     if !app.clock_visible() {
         local = local.with_nanosecond(999_999_999).unwrap();
     }
     draw(style, local)
+}
+
+/// The GIF the active profile shows instead of a clock, once loaded. A missing or broken
+/// file falls back to the classic clock (`draw` treats `"gif"` as classic).
+pub fn gif(app: &App) -> Option<&Arc<Animation>> {
+    app.wide_gif()
+}
+
+/// One GIF frame as the wide key's picture.
+pub fn gif_frame(animation: &Animation, index: usize) -> Wide {
+    let index = index % animation.len();
+    Wide::picture(animation.id, index, animation.frame(index).clone())
 }
 
 pub fn draw(style: &str, t: NaiveDateTime) -> Wide {

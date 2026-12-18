@@ -262,6 +262,15 @@ pub fn assignments(
             ));
         }
         candidate["clock_style"] = style.clone();
+        // A GIF face also names its file in the profile's media folder; others need none.
+        match rules.gif {
+            Some((gif, file)) if text(style) == gif => candidate["wide_gif"] = json!(file),
+            _ => {
+                if let Some(profile) = candidate.as_object_mut() {
+                    profile.remove("wide_gif");
+                }
+            }
+        }
     }
     if let Some(pages) = body.get("home_pages") {
         validate_pages(pages, 0, &mut Default::default(), rules, current)?;
