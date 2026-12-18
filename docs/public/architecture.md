@@ -10,7 +10,7 @@
 4. 짧은 단위 테스트는 구현 곁의 `#[cfg(test)] mod tests { … }`에 둘 수 있다. 테스트가 커지거나 여러 하위 모듈을 함께 검증하면 `name/tests.rs`에 두고 `name/mod.rs`에서 `#[cfg(test)] mod tests;`로 연결한다. CLI·HTTP 등 외부 계약은 루트 `tests/`에서 검증한다.
 5. 이동 시 경로에 의존하는 `include_str!`, `include_bytes!`, 테스트와 문서 링크를 확인한다. 관련 없는 모듈까지 일괄 이동하지 않는다.
 
-[Claude 상태줄 모듈](src/integrations/claude_statusline/mod.rs)은 폴더 구성의 예다. 상위 모듈은 상태줄 입력과 캐시를 다루고 [connection.rs](src/integrations/claude_statusline/connection.rs)는 연결·복원 작업을 맡는다.
+[Claude 상태줄 모듈](../../src/integrations/claude_statusline/mod.rs)은 폴더 구성의 예다. 상위 모듈은 상태줄 입력과 캐시를 다루고 [connection.rs](../../src/integrations/claude_statusline/connection.rs)는 연결·복원 작업을 맡는다.
 
 기존 `src/deck.rs`와 `src/system/screen.rs`는 같은 이름의 폴더와 함께 쓰인다. 이 구조는 그대로 빌드되며, 해당 모듈을 구조적으로 개편할 때 위 규칙으로 전환한다. 작은 수정에 파일 이동을 끼워 넣지 않는다.
 
@@ -26,13 +26,13 @@
 | `src/presentation/` | 앱 상태와 기능 모델로 타일·와이드 화면 구성 | 렌더링 중 조회하거나 설정을 변경하지 않는다. 입력과 안내 문구는 같은 규칙을 쓴다. |
 | `src/system/`, `src/deck/` | OS 연동, HID 입출력, 프레임 전송 | 전송이 완료된 프레임만 대시보드에 게시한다. |
 
-새 기능의 순수 모델과 규칙은 여러 계층이 가져다 쓸 수 있다. 역방향 참조나 순환 의존이 생기면 공통 모델을 분리하거나 필요한 값·함수를 주입한다. 이미 자체 공급자와 렌더러를 갖춘 [usage](src/features/usage/AGENTS.md)는 기존 경계를 유지한다. 공급자 I/O를 순수 계산 코드에 섞지 않는다.
+새 기능의 순수 모델과 규칙은 여러 계층이 가져다 쓸 수 있다. 역방향 참조나 순환 의존이 생기면 공통 모델을 분리하거나 필요한 값·함수를 주입한다. 이미 자체 공급자와 렌더러를 갖춘 [usage](../../src/features/usage/AGENTS.md)는 기존 경계를 유지한다. 공급자 I/O를 순수 계산 코드에 섞지 않는다.
 
 ### 설정과 대시보드
 
 - Rust가 저장된 설정과 기기 상태를 소유한다. 웹은 편집 초안을 유지하고 변경 경로만 전송한다. 서버가 검증과 저장을 마친 뒤 앱 상태에 적용한다. 기존 파일을 읽는 호환 처리와 새 입력 검증을 구분한다.
 - `src/dashboard/domain/`은 도메인 내부만 참조한다. `application/`은 도메인과 응용 계층만 참조하고 저장·조회는 포트로 위임한다. 두 계층에서 허용하는 외부 의존은 `std`와 `serde_json`뿐이다. 직접 I/O, 시스템 시각, HTTP 타입을 사용하지 않는다.
-- 다른 계층의 규칙이 필요하면 [dashboard/mod.rs](src/dashboard/mod.rs)에서 [Rules](src/dashboard/domain/mod.rs) 또는 스키마에 연결한다. HTTP와 파일 처리는 `adapters/`에 둔다. 외부 API 지연이 기기 입력을 막지 않게 한다.
+- 다른 계층의 규칙이 필요하면 [dashboard/mod.rs](../../src/dashboard/mod.rs)에서 [Rules](../../src/dashboard/domain/mod.rs) 또는 스키마에 연결한다. HTTP와 파일 처리는 `adapters/`에 둔다. 외부 API 지연이 기기 입력을 막지 않게 한다.
 - React 의존 방향은 `app → features → shared → domain`이다. 중간 계층을 건너뛸 수 있다. 서로 다른 기능 사이의 직접 import를 피하고, 공유 UI는 `shared/`, 순수 계산은 `domain/`에 둔다. 도메인에서는 React, 브라우저 API, 네트워크, 저장소를 사용하지 않는다.
 - 기존 화면의 초안 소유자와 쿼리 키를 재사용한다. 설정 기본값이나 공급자 목록을 UI에 다시 정의하지 않는다. 기기와 대시보드의 번역 경로를 각각 확인한다.
 
@@ -57,4 +57,4 @@
 | React 의존 방향 | `(cd dashboard_ui && node --test tests/architecture.test.mjs)` |
 | 대시보드 소스 | `(cd dashboard_ui && npm test && npm run build)` 후 생성된 `dashboard_dist/`를 함께 검토한다. |
 
-자동 검사는 [Rust 대시보드 경계](tests/architecture.rs)와 [React import 규칙](dashboard_ui/tests/architecture.rules.mjs)을 검사한다. 모듈명, 파일별 책임, 조회와 렌더링 분리는 변경 내역을 직접 검토한다. 개인 설정이나 실제 외부 서비스에 의존하지 않는 테스트를 작성한다.
+자동 검사는 [Rust 대시보드 경계](../../tests/architecture.rs)와 [React import 규칙](../../dashboard_ui/tests/architecture.rules.mjs)을 검사한다. 모듈명, 파일별 책임, 조회와 렌더링 분리는 변경 내역을 직접 검토한다. 개인 설정이나 실제 외부 서비스에 의존하지 않는 테스트를 작성한다.
