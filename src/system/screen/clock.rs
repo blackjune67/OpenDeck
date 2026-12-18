@@ -34,7 +34,7 @@ pub(super) fn preview(app: &App, now: chrono::DateTime<chrono::Utc>) -> Option<A
 }
 
 impl super::Frame {
-    pub(super) fn settle_clock(&mut self) {
+    pub(super) fn use_minute_preview(&mut self) {
         if let Some(preview) = &self.clock_preview {
             self.wide = (**preview).clone();
         }

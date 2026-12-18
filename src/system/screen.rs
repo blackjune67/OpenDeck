@@ -192,13 +192,15 @@ impl Output {
     pub fn update(&mut self, app: &App, now: chrono::DateTime<chrono::Utc>) {
         self.clock.held = app.wide_pressed();
         let mut frame = Frame::new(app, now);
-        if !self.partial_enabled
-            || self
+        if !self.partial_enabled {
+            frame.use_minute_preview();
+        } else if frame.clock_preview.is_some()
+            && self
                 .sent
                 .as_ref()
                 .is_some_and(|sent| !frame.same_target(sent))
         {
-            frame.settle_clock();
+            frame.wide.finish_folds();
         }
         if self.wanted.as_deref() != Some(&frame) {
             if self
@@ -331,7 +333,7 @@ impl Output {
                         // the conservative full-frame path until reconnect.
                         self.partial_enabled = false;
                         if let Some(frame) = &mut self.wanted {
-                            Arc::make_mut(frame).settle_clock();
+                            Arc::make_mut(frame).use_minute_preview();
                         }
                     }
                     let transient = matches!(error.downcast_ref::<hidapi::HidError>(),

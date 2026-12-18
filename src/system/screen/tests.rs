@@ -106,14 +106,21 @@ fn folder_clock_waits_for_completion_and_wide_release_without_publishing_ticks()
         key(&mut app, 0, 0);
         assert!(!app.nav().folder_path.is_empty() && app.clock_visible());
         let mut at = Instant::now();
-        out.update(&app, wall);
+        let arrival = wall + chrono::Duration::seconds(8);
+        out.update(&app, arrival);
         out.poll(at).unwrap();
         let folder = screen(&commands, 0);
         at += Duration::from_secs(1);
         out.animate_clock(&app, later, at);
         results.send(fast(folder)).unwrap();
         let initial = out.poll(at).unwrap().unwrap().frame;
-        assert!(initial.clock_preview.as_deref() == Some(initial.wide()));
+        let expected = if style == "flip" {
+            arrival + chrono::Duration::milliseconds(900)
+        } else {
+            arrival
+        };
+        assert!(initial.wide == Frame::new(&app, expected).wide, "{style}");
+        assert!(initial.clock_preview.as_deref() != Some(initial.wide()));
         at += Duration::from_millis(349);
         out.animate_clock(&app, later, at);
         out.update(&app, later);

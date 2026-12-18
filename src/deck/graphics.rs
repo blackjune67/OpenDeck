@@ -10,6 +10,11 @@ pub(super) enum Shape {
 }
 
 impl Wide {
+    /// Show the current digits without an intermediate fold during navigation.
+    pub(crate) fn finish_folds(&mut self) {
+        self.2.clear();
+    }
+
     /// Project the old top leaf, then the new bottom leaf, around a horizontal hinge.
     pub fn fold_last_line(&mut self, old: String, x: u32, width: u32, height: u32, progress: f32) {
         let mut previous = self.0.last().expect("flip card text").clone();
