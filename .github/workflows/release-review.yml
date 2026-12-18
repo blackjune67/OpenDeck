@@ -2,13 +2,18 @@ name: Release review
 
 # A PR into main must have a CodeRabbit review before it can be merged.
 # Make "CodeRabbit reviewed" a required check in main's branch protection.
-# It only reads the PR through the API: no PR code is checked out or run.
+#
+# Only pull_request_target runs this check. It always uses the workflow from the base
+# branch, so a PR cannot edit this file to make its own check pass. It only reads the PR
+# through the API: no PR code is checked out or run.
+#
+# A review arriving later does not start a run here (a pull_request_review run would use
+# the PR's own copy of this file). Once CodeRabbit has reviewed, re-run the failed job:
+#   gh run rerun <run id> --failed
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
-  pull_request_review:
-    types: [submitted]
+    types: [opened, reopened, synchronize, ready_for_review, edited, labeled]
 
 permissions:
   pull-requests: read
@@ -16,7 +21,6 @@ permissions:
 jobs:
   coderabbit:
     name: CodeRabbit reviewed
-    if: github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,7 +34,7 @@ jobs:
           count=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" \
             --jq '[.[] | select(.user.login == "coderabbitai[bot]")] | length' | awk '{s+=$1} END {print s+0}')
           if [ "$count" -eq 0 ]; then
-            echo "::error::No CodeRabbit review yet. Comment \"@coderabbitai review\" on this PR, then this check re-runs when the review arrives."
+            echo "::error::No CodeRabbit review yet. Comment \"@coderabbitai review\" on this PR, then re-run this job once the review arrives."
             exit 1
           fi
           echo "CodeRabbit reviews: $count"

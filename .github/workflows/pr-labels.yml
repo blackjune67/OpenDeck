@@ -11,6 +11,11 @@ permissions:
   pull-requests: write
   issues: write
 
+# One run at a time per PR, so an older run cannot undo a newer one.
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   label:
     name: Label PR
@@ -22,13 +27,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.ref }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
+          # Read the base branch now: the event's value may be stale if the base changed since.
+          BASE=$(gh pr view "$PR" --repo "$REPO" --json baseRefName --jq .baseRefName)
           if [ "$BASE" = "main" ]; then
             gh pr edit "$PR" --repo "$REPO" --add-label release --remove-label internal
           elif [ "$BASE" = "develop" ] && [ "$AUTHOR" = "$OWNER" ]; then
-            gh pr edit "$PR" --repo "$REPO" --add-label internal
+            gh pr edit "$PR" --repo "$REPO" --add-label internal --remove-label release
           fi
