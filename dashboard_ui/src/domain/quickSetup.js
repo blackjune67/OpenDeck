@@ -1,4 +1,4 @@
-import { isFolder } from "./folderTransfer.js";
+import { containsName, isFolder } from "./folderTransfer.js";
 
 // Quick setup offers two groups. Feature keys go straight into an empty home slot, as one key;
 // folders gather several keys. Folders made by older presets (such as 모니터링) are left alone.
@@ -14,14 +14,14 @@ export const EMPTY_FOLDER = "empty";
 export const needsApp = (name) => !!presets[name];
 export const folderSetups = [...Object.keys(presets), EMPTY_FOLDER];
 
-// `base`, or `base 2`, `base 3`… the first that no folder of `pages` (nested included) uses.
+// `base`, or `base 1`, `base 2`… the first that no folder of `pages` (nested included) uses.
 export function uniqueName(pages, base) {
   const used = new Set();
   (function walk(rows) {
     for (const key of rows.flat()) if (isFolder(key)) { used.add(key.name); walk(key.pages); }
   })(pages);
   if (!used.has(base)) return base;
-  for (let n = 2; ; n++) if (!used.has(`${base} ${n}`)) return `${base} ${n}`;
+  for (let n = 1; ; n++) if (!used.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
 // The slot to select once a setup is added: the feature key itself (on its home page), or
@@ -73,14 +73,15 @@ export function planSetup(pages, assignments, name) {
   return { page: pages.length, slot: 0 };
 }
 
-// `folderName`: the name of an empty folder (EMPTY_FOLDER), made unique here.
+// `folderName`: the name of an empty folder (EMPTY_FOLDER). It must be one no folder uses.
 export function addSetup(pages, assignments, name, app, folderName) {
   const { existing, page, slot } = planSetup(pages, assignments, name);
   if (existing || (needsApp(name) && (app?.type !== "app" || !app.path))) return pages;
   if (name === EMPTY_FOLDER) {
+    if (!folderName || containsName(pages, folderName)) return pages;
     const next = pages.slice();
     next[page] = pages[page]?.slice() ?? blankPage();
-    next[page][slot] = newFolder(uniqueName(pages, folderName));
+    next[page][slot] = newFolder(folderName);
     return next;
   }
   if (isFeatureSetup(name)) {
