@@ -1,5 +1,4 @@
-// The action list offers one "Switch profile" (to the next profile in order); a key saved with an
-// old "switch to profile X" keeps showing that value. Knob turns never offer it.
+// Even a stale action catalog must not offer a direct profile target.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement as h } from "react";
@@ -43,13 +42,14 @@ test("presses offer a single Switch profile and no per-profile entries", () => {
   }
 });
 
-test("a key saved as switch-to-one-profile keeps showing that value, marked as the old style", () => {
-  const list = options("phys:1", "profile:B");
-  assert.deepEqual(list.filter(([id]) => id.startsWith("profile")), [
-    ["profile_next", "Switch profile"],
-    ["profile:B", "Switch to profile Home (old style)"],
-  ]);
-  assert.deepEqual(options("knob:2:press", "profile:Z").find(([id]) => id === "profile:Z"), ["profile:Z", "Switch to profile Z (old style)"], "a deleted profile shows its id");
+test("old targets are unassigned and never listed, even with a stale catalog", () => {
+  for (const slot of ["btn:10", "phys:1", "knob:2:press"]) {
+    for (const value of ["profile:B", "profile:Z"]) {
+      const list = options(slot, value);
+      assert.deepEqual(list.filter(([id]) => id.startsWith("profile")), [["profile_next", "Switch profile"]]);
+      for (const lang of ["ko", "en"]) assert.equal(actionName(value, deck, makeT(lang)), null);
+    }
+  }
 });
 
 test("knob turns never offer switching profiles", () => {

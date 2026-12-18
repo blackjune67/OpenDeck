@@ -71,17 +71,13 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
     {
         cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
     }
-    let mut globals: Map<_, _> = ["inputs", "input_actions"]
+    // Missing physical slots stay unassigned, including when switching to a D200X later.
+    let globals: Map<_, _> = ["inputs", "input_actions"]
         .into_iter()
         .flat_map(|section| cfg[section].as_object().into_iter().flatten())
         .filter(|(key, _)| global(key))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    for (i, id) in ["A", "B", "C"].into_iter().enumerate() {
-        globals
-            .entry(format!("knob:{i}:press"))
-            .or_insert_with(|| json!(format!("profile:{id}")));
-    }
     // Retain legacy display entries even when profiles already exist. Active
     // profiles resolve screen buttons exclusively from their own assignments.
     if !cfg["input_actions"].is_object() {
@@ -115,9 +111,12 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
         cfg["layout_format"] = json!(super::format::FORMAT);
     }
     update_starter(cfg, rules);
+    if super::format::format(cfg) <= super::format::FORMAT {
+        remove_profile_shortcuts(cfg);
+    }
 }
 
-/// Keep the stable id used by knob shortcuts. Only adopt the new defaults once,
+/// Keep the stable profile id. Only adopt the new defaults once,
 /// and never rearrange a saved custom layout or a legacy profile with overlays.
 fn update_starter(cfg: &mut Value, rules: &Rules) {
     if super::format::format(cfg) != super::format::FORMAT
@@ -305,73 +304,62 @@ fn next_id(cfg: &Value) -> String {
         .unwrap()
 }
 
-/// Where a layout holds `target`, as "Folder 2·3" (page and key from 1; the home is "").
-fn layout_refs(pages: &Value, target: &Value, folder: &str, out: &mut Vec<String>) {
-    for (p, row) in list(pages).iter().enumerate() {
-        for (i, key) in list(row).iter().enumerate() {
-            if key == target {
-                out.push(format!("{folder}{}·{}", p + 1, i + 1));
-            } else if key["pages"].is_array() {
-                layout_refs(
-                    &key["pages"],
-                    target,
-                    &format!("{} ", text(&key["name"])),
-                    out,
-                );
+/// Retire only direct profile targets, including copies that could return on restore.
+/// Removing an override exposes the page default. An inline shortcut leaves an empty slot.
+fn remove_profile_shortcuts(cfg: &mut Value) {
+    fn retired(value: &Value) -> bool {
+        text(value).starts_with("profile:")
+    }
+    fn clear_map(map: Option<&mut Value>) {
+        if let Some(map) = map.and_then(Value::as_object_mut) {
+            map.retain(|key, action| !(key.starts_with("btn:") || global(key)) || !retired(action));
+        }
+    }
+    fn clear_row(row: &mut Value) {
+        for item in row.as_array_mut().into_iter().flatten() {
+            if retired(item) {
+                *item = json!("");
+            } else if let Some(pages) = item.get_mut("pages").and_then(Value::as_array_mut) {
+                pages.iter_mut().for_each(clear_row);
+            }
+        }
+    }
+    for section in ["inputs", "input_actions"] {
+        clear_map(cfg.get_mut(section));
+    }
+    if let Some(home) = cfg.get_mut("home_layout") {
+        clear_row(home);
+    }
+    for bucket in ["items", "trash"] {
+        for profile in cfg["profiles"][bucket].as_array_mut().into_iter().flatten() {
+            for section in ["assignments", "physical"] {
+                clear_map(profile.get_mut(section));
+            }
+            if let Some(pages) = profile.get_mut("home_pages").and_then(Value::as_array_mut) {
+                pages.iter_mut().for_each(clear_row);
+            }
+            for entry in profile
+                .get_mut("folder_trash")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(pages) = entry
+                    .pointer_mut("/folder/pages")
+                    .and_then(Value::as_array_mut)
+                {
+                    pages.iter_mut().for_each(clear_row);
+                }
             }
         }
     }
 }
 
-/// Empty every layout slot, folders included, whose action `drop` matches.
-fn clear_layout(pages: &mut Value, drop: &dyn Fn(&str) -> bool) {
-    for row in pages.as_array_mut().into_iter().flatten() {
-        for key in row.as_array_mut().into_iter().flatten() {
-            if key.as_str().is_some_and(drop) {
-                *key = json!("");
-            } else if key["pages"].is_array() {
-                clear_layout(&mut key["pages"], drop);
-            }
-        }
-    }
-}
-
-/// What deleting profile `id` affects. Physical button and knob slots are listed only when the
-/// connected model has them (`extra`, the same test as the dashboard's `extra_inputs`): a D200
-/// has no such controls, so naming them there would only confuse.
-fn delete_plan(cfg: &Value, id: &str, extra: bool) -> Value {
-    let target = json!(format!("profile:{id}"));
-    let matching_slots = |map: &Value, prefix: &str| -> Vec<String> {
-        map.as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(_, value)| **value == target)
-            .map(|(key, _)| format!("{prefix}{key}"))
-            .collect()
-    };
-    let mut assigned = Vec::new();
-    let mut in_layout = Vec::new();
-    for p in list(&cfg["profiles"]["items"]) {
-        let prefix = if p["id"] == cfg["profiles"]["active"] {
-            String::new()
-        } else {
-            format!("{}/", text(&p["id"]))
-        };
-        if extra {
-            assigned.extend(matching_slots(&p["physical"], &prefix));
-        }
-        assigned.extend(matching_slots(&p["assignments"], &prefix));
-        let mut found = Vec::new();
-        layout_refs(&p["home_pages"], &target, "", &mut found);
-        for entry in list(&p["folder_trash"]) {
-            let folder = format!("{}({}) ", text(&entry["folder"]["name"]), "trash");
-            layout_refs(&entry["folder"]["pages"], &target, &folder, &mut found);
-        }
-        in_layout.extend(found.into_iter().map(|at| format!("{prefix}{at}")));
-    }
+fn delete_plan(cfg: &Value) -> Value {
     let trash = list(&cfg["profiles"]["trash"]);
     let full = trash.len() >= MAX_TRASH;
-    json!({"assigned": assigned, "in_layout": in_layout, "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
+    // Keep the response shape for existing dashboards.
+    json!({"assigned": [], "in_layout": [], "trash_full": full, "oldest": full.then(|| &trash[0]["id"])})
 }
 
 fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError> {
@@ -394,52 +382,7 @@ fn delete(cfg: &mut Value, id: &str, confirmed: bool) -> Result<(), DomainError>
         }
         trash.drain(..=trash.len() - MAX_TRASH);
     }
-    let target = json!(format!("profile:{id}"));
-    let clear = |map: &mut Value| {
-        if let Some(map) = map.as_object_mut() {
-            for action in map.values_mut().filter(|v| **v == target) {
-                *action = json!("none");
-            }
-        }
-    };
-    clear(&mut cfg["input_actions"]);
-    let gone = format!("profile:{id}");
-    // Every profile, trashed ones included: a trashed profile restored later must not switch
-    // to a new profile that reuses this id.
-    let trashed = cfg["profiles"]["trash"].as_array_mut().unwrap();
-    for p in trashed.iter_mut().filter(|p| p["id"] != id) {
-        for map in ["assignments", "physical"] {
-            if let Some(map) = p.get_mut(map) {
-                clear(map);
-            }
-        }
-        if let Some(pages) = p.get_mut("home_pages") {
-            clear_layout(pages, &|action| action == gone);
-        }
-        for entry in p
-            .get_mut("folder_trash")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            clear_layout(&mut entry["folder"]["pages"], &|action| action == gone);
-        }
-    }
     let items = cfg["profiles"]["items"].as_array_mut().unwrap();
-    for p in items.iter_mut() {
-        clear(&mut p["assignments"]);
-        clear(&mut p["physical"]);
-        // A layout slot that switched to the deleted profile becomes empty.
-        clear_layout(&mut p["home_pages"], &|action| action == gone);
-        for entry in p
-            .get_mut("folder_trash")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            clear_layout(&mut entry["folder"]["pages"], &|action| action == gone);
-        }
-    }
     let removed = items.remove(index);
     if cfg["profiles"]["active"] == id {
         cfg["profiles"]["active"] = cfg["profiles"]["items"][0]["id"].clone();
@@ -571,7 +514,7 @@ pub fn execute(
         }
         Command::DeletePlan(id) => {
             active_index(cfg, id)?;
-            return Ok(Outcome::Read(delete_plan(cfg, id, extra)));
+            return Ok(Outcome::Read(delete_plan(cfg)));
         }
         Command::Delete { id, confirmed } => delete(cfg, id, confirmed)?,
         Command::Get(id) => {
@@ -587,39 +530,10 @@ pub fn execute(
                     format!("at most {MAX_ACTIVE} active profiles; delete one first"),
                 ));
             }
-            let mut profile = cfg["profiles"]["trash"]
+            let profile = cfg["profiles"]["trash"]
                 .as_array_mut()
                 .unwrap()
                 .remove(index);
-            // A profile it switched to may have been deleted while it was in the trash:
-            // those keys turn off and those layout slots empty, as on a delete.
-            let missing = |action: &str| {
-                action
-                    .strip_prefix("profile:")
-                    .is_some_and(|other| other != id && !(rules.profile_exists)(cfg, other))
-            };
-            for map in ["assignments", "physical"] {
-                for value in profile
-                    .get_mut(map)
-                    .and_then(Value::as_object_mut)
-                    .into_iter()
-                    .flatten()
-                    .map(|(_, v)| v)
-                {
-                    if value.as_str().is_some_and(missing) {
-                        *value = json!("none");
-                    }
-                }
-            }
-            clear_layout(&mut profile["home_pages"], &missing);
-            for entry in profile
-                .get_mut("folder_trash")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                clear_layout(&mut entry["folder"]["pages"], &missing);
-            }
             cfg["profiles"]["items"]
                 .as_array_mut()
                 .unwrap()

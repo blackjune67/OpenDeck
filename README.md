@@ -124,7 +124,7 @@ In **Profiles & inputs**, create up to five profiles. Use **Quick setup** to add
 
 - **Home and folders** — Browsing a folder in the dashboard lets you inspect its keys. The editor follows the next move on the deck unless you have unsaved changes. Save or discard them to resume following.
 - **Feature screens** — Summary, Limits, Machines, Device detail and Stocks control all 14 display keys. Choose **Edit Home** to change shortcuts while the deck stays on its current screen.
-- **D200X** — Assign actions to the two physical buttons and three knobs. They keep their profile actions across screens. The D200 has display keys only.
+- **D200X** — The two physical buttons and three knobs start unassigned. Choose actions for presses and turns as needed. They keep their profile actions across screens. The D200 has display keys only.
 - **Clock** — Select key 14 on Home, leave it on **Page default** and choose one of six designs under **Clock face**. The clock animates on the deck, including in folders. The dashboard preview updates once a minute.
 
 ### Permissions

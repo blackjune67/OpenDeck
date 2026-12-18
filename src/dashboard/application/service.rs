@@ -218,7 +218,6 @@ mod tests {
         valid_app: |_| false,
         valid_icon: |_| false,
         active_profile: active,
-        profile_exists: |_, _| false,
         valid_page: |_| true,
     };
 

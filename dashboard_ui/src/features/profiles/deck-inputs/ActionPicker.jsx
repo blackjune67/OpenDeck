@@ -8,17 +8,12 @@ import { slotName } from "../../../shared/deck/slotLabels.js";
 export function ActionPicker({ slot, value, deck, onChange, disabled, layout = false, label }) {
   const t = useT();
   const rotation = slot.endsWith(":left") || slot.endsWith(":right");
-  const [base, arg] = split(value?.type === "app" ? "app" : value);
-  const specs = deck.actions.filter((a) => !rotation || a.directional);
+  const retired = typeof value === "string" && value.startsWith("profile:");
+  const [base, arg] = split(retired ? NONE : value?.type === "app" ? "app" : value);
+  const specs = deck.actions.filter((a) => a.id !== "profile" && (!rotation || a.directional));
   const options = value?.type === "app" ? [{ id: "app", label: value.name }] : [];
   for (const a of specs) {
-    if (a.id === "profile") {
-      // 프로필 하나로 바로 가는 예전 지정(profile:ID)은 새로 고를 수 없다. 이미 지정된 칸에서만 그 값을 보여 준다.
-      if (base === "profile") {
-        const name = deck.profiles.items.find((p) => p.id === arg)?.name ?? arg;
-        options.push({ id: value, label: t("action.profileLegacy", { name }) });
-      }
-    } else if (a.id === NONE && layout) {
+    if (a.id === NONE && layout) {
       options.push({ id: "", label: t("home.emptyOption") });
     } else if (a.id === NONE && slot.startsWith("btn:")) {
       // 키의 none 은 "아래 홈 칸 대신 아무것도 하지 않음"이다. 비우기(페이지 기본 동작)와 헷갈리지 않게 이름을 따로 둔다.
@@ -27,21 +22,21 @@ export function ActionPicker({ slot, value, deck, onChange, disabled, layout = f
       options.push({ id: a.id, label: t("profiles.none") }); // 물리 버튼·노브: 지정 안 함
     } else options.push({ id: a.prefix ? a.id + ":" : a.id, label: t.action(a.id, a.label) });
   }
-  const current = base === "profile" ? value : specs.find((a) => a.id === base)?.prefix ? base + ":" : base;
-  const spec = deck.actions.find((a) => a.id === base);
+  const spec = specs.find((a) => a.id === base);
+  const current = spec?.prefix ? base + ":" : base;
   return (
     <span className="picker">
       <select
         aria-label={label ?? slot}
         disabled={disabled}
-        value={slot.startsWith("btn:") && !value ? "" : current}
-        onChange={(e) => onChange(e.target.value.endsWith(":") && e.target.value !== "profile:" ? e.target.value + (arg || "1") : e.target.value)}
+        value={(layout || slot.startsWith("btn:")) && (!value || retired) ? "" : current}
+        onChange={(e) => onChange(e.target.value.endsWith(":") ? e.target.value + (arg || "1") : e.target.value)}
       >
         {options.map((o) => (
           <option key={o.id} value={o.id}>{o.label}</option>
         ))}
       </select>
-      {spec?.prefix && base !== "profile" && (
+      {spec?.prefix && (
         <input
           type="number"
           min={1}

@@ -284,7 +284,7 @@ impl App {
     }
 
     /// 동작 하나를 실행한다. 키 할당과 홈 배치의 동작 칸이 같은 결과를 낸다.
-    fn run(&mut self, action: Action<'_>) -> Vec<Intent> {
+    fn run(&mut self, action: Action) -> Vec<Intent> {
         match action {
             Action::System(job) => vec![Intent::System(job)],
             Action::Deck(d) => vec![Intent::Brightness(
@@ -297,9 +297,6 @@ impl App {
             },
             nav @ (Action::Next(_) | Action::Up | Action::Home) => self.navigate(nav),
             Action::Refresh => self.refreshes(),
-            Action::Profile(id) if controls::profile_exists(&self.cfg, id) => {
-                vec![Intent::Profile(id.into())]
-            }
             Action::ProfileNext => controls::next_profile(&self.cfg)
                 .map(|id| vec![Intent::Profile(id.into())])
                 .unwrap_or_default(),

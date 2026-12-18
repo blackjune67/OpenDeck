@@ -428,7 +428,6 @@ export const MESSAGES = {
   "migration.future": "This config was made by a newer OpenDeck. You can look at it here but not save it.",
   "migration.held": "Key {n}: {value} — cannot be moved ({why}).",
   "migration.heldHint": "Some keys cannot be moved, so the move is blocked. Change or clear them in that profile, then open the preview again.",
-  "migration.reason.missing_profile": "switches to a missing profile",
   "migration.reason.unknown_action": "unknown action",
   "migration.reason.invalid_app": "invalid app",
   "migration.reason.unknown_value": "unknown value",
@@ -497,8 +496,6 @@ export const MESSAGES = {
   "partTitle.right": "Turn right",
   "partTitle.press": "Press",
 
-  "action.profileLegacy": "Switch to profile {name} (old style)",
-  "action.profileChip": "Profile {name}",
   "action.withArg": "{label} {arg}",
   "settings.tabs": "Settings tabs",
   "settings.advanced": "Advanced",

@@ -31,7 +31,7 @@ fn folder_app() -> App {
     pages[0][0]["pages"][0][0] = json!("stocks");
     App::new(json!({"ui_lang":"en","profiles":{"active":"A","items":[
         {"id":"A","home_pages":pages,"assignments":{"btn:10":"volume_down","btn:12":"volume_up"},
-         "physical":{"knob:0:press":"profile:B"}},
+         "physical":{"knob:0:press":"profile_next"}},
         {"id":"B","home_pages":[["media_next","","","","","","","","",""]]}
     ]}}))
 }
@@ -1381,9 +1381,9 @@ fn profile_next_with_one_profile_does_nothing() {
 }
 
 #[test]
-fn saved_switch_to_one_profile_keys_still_work() {
+fn retired_profile_shortcuts_are_inert_even_before_normalization() {
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:C");
-    assert!(matches!(knob_press(&mut app).as_slice(), [Intent::Profile(id)] if id == "C"));
+    assert!(knob_press(&mut app).is_empty());
     let mut app = knob_press_app(&["A", "B", "C"], "A", "profile:Z");
     assert!(
         knob_press(&mut app).is_empty(),
@@ -1542,7 +1542,7 @@ fn layout_format_2_runs_slot_actions_like_assignments_and_ignores_keys_1_to_10()
             matches!(out, [Intent::System(controls::Job::Media(_))])
         }),
         (
-            "profile:B",
+            "profile_next",
             |out, _| matches!(out, [Intent::Profile(id)] if id == "B"),
         ),
         ("page:1", |_, app| app.nav.page != Page::Home),

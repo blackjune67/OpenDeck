@@ -2,7 +2,7 @@
 //!
 //! Format 1 keeps two places for keys 1–10 of the first home page: the layout slot and a
 //! profile key `assignments["btn:i"]` that covers it on the device. Format 2 keeps only the
-//! layout, which then also holds actions (`volume_up`, `page:3`, `profile:B`). Nothing here
+//! layout, which then also holds actions (`volume_up`, `page:3`, `profile_next`). Nothing here
 //! writes: [`plan`] describes the move, [`apply`] builds the migrated config on a copy and
 //! [`verify`] checks every value landed where the plan said, once.
 
@@ -60,7 +60,7 @@ fn empty(v: &Value) -> bool {
     v.is_null() || v == ""
 }
 
-fn hold_reason(cfg: &Value, value: &Value, rules: &Rules) -> Option<&'static str> {
+fn hold_reason(value: &Value, rules: &Rules) -> Option<&'static str> {
     if value["type"] == "app" {
         return (!(rules.valid_app)(value)).then_some("invalid_app");
     }
@@ -69,11 +69,6 @@ fn hold_reason(cfg: &Value, value: &Value, rules: &Rules) -> Option<&'static str
     };
     if (rules.action_spec)(action).is_none() {
         return Some("unknown_action");
-    }
-    if let Some(id) = action.strip_prefix("profile:") {
-        if !(rules.profile_exists)(cfg, id) {
-            return Some("missing_profile");
-        }
     }
     if !super::layout::valid_page_action(action, rules) {
         return Some("invalid_page");
@@ -96,7 +91,7 @@ pub fn entries(cfg: &Value, rules: &Rules) -> Vec<Entry> {
                 };
                 let item = p["home_pages"][0][slot].clone();
                 let case = if let Some(reason) = (assigned != "none")
-                    .then(|| hold_reason(cfg, assigned, rules))
+                    .then(|| hold_reason(assigned, rules))
                     .flatten()
                 {
                     if bucket == "trash" || is_current(cfg) {
@@ -410,10 +405,10 @@ pub fn apply(
             .iter()
             .zip(list(&next["profiles"][bucket]))
         {
-            if super::layout::check_saved(cfg, old, extra, is_current(cfg), rules).is_err() {
+            if super::layout::check_saved(old, extra, is_current(cfg), rules).is_err() {
                 continue;
             }
-            super::layout::check_saved(&next, p, extra, true, rules).map_err(|err| {
+            super::layout::check_saved(p, extra, true, rules).map_err(|err| {
                 let why = match err {
                     DomainError::Rule { message, .. } => message,
                     other => format!("{other:?}"),
@@ -589,7 +584,7 @@ mod tests {
     static SPECS: [crate::dashboard::domain::ActionSpec; 4] = [
         ("volume_up", "", true, false),
         ("none", "", true, false),
-        ("profile:", "", true, false),
+        ("profile_next", "", false, false),
         ("page:", "", false, true),
     ];
 
@@ -597,12 +592,6 @@ mod tests {
         SPECS
             .iter()
             .find(|s| a == s.0 || (s.0.ends_with(':') && a.starts_with(s.0)))
-    }
-
-    fn exists(cfg: &Value, id: &str) -> bool {
-        list(&cfg["profiles"]["items"])
-            .iter()
-            .any(|p| p["id"] == id)
     }
 
     fn active(cfg: &Value) -> &Value {
@@ -619,7 +608,6 @@ mod tests {
         valid_app: |v| v["path"].is_string(),
         valid_icon: |_| false,
         active_profile: active,
-        profile_exists: exists,
         valid_page: |id| matches!(id, 0 | 1 | 2 | 4 | 6 | 17),
     };
 
@@ -647,7 +635,7 @@ mod tests {
                 "btn:1":"none",        // none over an item
                 "btn:3":app,           // same value
                 "btn:4":"none",        // none over empty
-                "btn:6":"profile:B",   // move
+                "btn:6":"profile_next",   // move
                 "btn:10":"volume_up"}, // keys 11–14 stay
              "physical":{"phys:0":"volume_up"}},
             {"id":"B","name":"B","home_pages":[row(&[])],"assignments":{}}
@@ -689,7 +677,7 @@ mod tests {
         assert_eq!(
             held,
             vec![
-                ("items:A:6".into(), Case::Hold("missing_profile")),
+                ("items:A:6".into(), Case::Hold("unknown_action")),
                 ("items:A:7".into(), Case::Hold("unknown_action")),
                 ("items:A:8".into(), Case::Hold("invalid_app")),
                 ("items:A:9".into(), Case::Hold("invalid_page")),
@@ -728,14 +716,14 @@ mod tests {
             cases(&cfg),
             vec![
                 ("items:A:6".into(), Case::Move),
-                ("trash:T:0".into(), Case::Drop("missing_profile")),
+                ("trash:T:0".into(), Case::Drop("unknown_action")),
                 ("trash:T:1".into(), Case::Drop("invalid_page")),
                 ("trash:T:2".into(), Case::Move),
             ]
         );
         let shown = plan(&cfg, false, &RULES);
         assert_eq!(shown["entries"][1]["case"], "drop");
-        assert_eq!(shown["entries"][1]["reason"], "missing_profile");
+        assert_eq!(shown["entries"][1]["reason"], "unknown_action");
         let next = apply(&cfg, &basis(&cfg, false), &Map::new(), false, &RULES).unwrap();
         let t = &next["profiles"]["trash"][0];
         // The slot under a dropped value shows what it held; the movable one moved.
@@ -769,13 +757,13 @@ mod tests {
         assert_eq!(crate::dashboard::domain::format::leftovers(&next), 0);
         // Written back over an item the deck shows now: keeping the item moves the value away.
         let mut over = cfg.clone();
-        over["profiles"]["items"][0]["assignments"]["btn:0"] = json!("profile:B");
+        over["profiles"]["items"][0]["assignments"]["btn:0"] = json!("profile_next");
         assert_eq!(cases(&over)[0], ("items:A:0".into(), Case::Both));
         let keep = resolve(&[("items:A:0", json!({"keep":"item","to":{"page":0,"slot":8}}))]);
         let next = apply(&over, &basis(&over, false), &keep, false, &RULES).unwrap();
         let a = &next["profiles"]["items"][0];
         assert_eq!(a["home_pages"][0][0], "summary");
-        assert_eq!(a["home_pages"][0][8], "profile:B");
+        assert_eq!(a["home_pages"][0][8], "profile_next");
         // A written-back value that cannot move is removed, shown, not held: nothing can fix it.
         let mut bad = cfg.clone();
         bad["profiles"]["items"][0]["assignments"]["btn:5"] = json!("page:3");
@@ -837,7 +825,7 @@ mod tests {
                 cfg["profiles"]["items"][0]["home_pages"][0][3],
                 "",
                 "stocks",
-                "profile:B",
+                "profile_next",
                 "summary",
                 "",
                 ""

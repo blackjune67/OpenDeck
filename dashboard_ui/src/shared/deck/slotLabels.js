@@ -15,7 +15,7 @@ export function actionName(value, deck, t) {
   if (value?.type === "app") return value.name;
   if (!value || value === NONE) return null;
   const [base, arg] = split(value);
-  if (base === "profile") return t("action.profileChip", { name: deck.profiles.items.find((p) => p.id === arg)?.name ?? arg });
+  if (base === "profile") return null;
   const spec = deck.actions.find((a) => a.id === base);
   if (!spec) return value;
   const label = t.action(spec.id, spec.label);

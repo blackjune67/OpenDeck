@@ -53,7 +53,10 @@ struct Smoke {
         precondition(profiles["active"] as? String == "A" && starter["id"] as? String == "A")
         precondition(starter["name"] as? String == "기본프로필")
         precondition(starter["home_pages"] as? [[String]] == [["summary", "machines", "stocks", "", "", "", "", "", "", ""]])
-        print("Starter profile and home slots verified")
+        for bindings in [starter["assignments"], starter["physical"], configAfter["input_actions"], state["global_assignments"]] {
+            precondition((bindings as? [String: Any])?.isEmpty == true)
+        }
+        print("Starter home and unassigned physical inputs verified")
         // A second app must not open the first one's dashboard or claim USB.
         let other = DeckService(home: home.appendingPathComponent("other"))
         try FileManager.default.createDirectory(at: other.directory, withIntermediateDirectories: true)

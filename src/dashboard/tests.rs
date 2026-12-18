@@ -64,7 +64,8 @@ fn http_assignments_drive_input_and_current_icons() {
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 25);
     let actions = state["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), 19);
+    assert_eq!(actions.len(), 18);
+    assert!(!actions.iter().any(|a| a["id"] == "profile"));
     assert!(actions
         .iter()
         .any(|a| a["id"] == "media_mute" && a["directional"] == false));
@@ -77,7 +78,7 @@ fn http_assignments_drive_input_and_current_icons() {
         state["actions"][1],
         json!({"id":"page","label":"Go to page","directional":false,"prefix":true})
     );
-    assert_eq!(state["global_assignments"]["knob:2:press"], "profile:C");
+    assert_eq!(state["global_assignments"], json!({}));
     let initial = request(&base, "GET", "/api/profiles/A", Value::Null, 200);
     assert_eq!(initial["assignments"]["btn:0"], "page:3");
 
@@ -132,7 +133,7 @@ fn http_assignments_drive_input_and_current_icons() {
     assert_eq!(
         invalid["errors"],
         json!({
-            "phys:0":"not a display button slot","btn:9":"unknown profile: Z","btn:10":"action must be a non-empty string",
+            "phys:0":"not a display button slot","btn:9":"unknown action: profile:Z","btn:10":"action must be a non-empty string",
             "btn:11":"unknown action: missing","btn:0":"not a physical button / knob slot",
             "knob:0:left":"page_next is not a directional action (knob rotation accepts only directional actions)",
             "knob:1:right":"profile_next is not a directional action (knob rotation accepts only directional actions)"
@@ -267,6 +268,33 @@ fn starter_defaults_apply_once_without_replacing_personal_layouts() {
         if name == "Work" {
             assert_eq!(cfg["profiles"]["items"][0]["name"], name);
         }
+    }
+}
+
+#[test]
+fn starter_has_only_home_shortcuts_and_builtin_navigation_on_both_models() {
+    let mut cfg = json!({});
+    for model in ["D200", "D200X", "D200X", "D200"] {
+        cfg["device_model"] = json!(model);
+        domain::profile::normalize(&mut cfg, &RULES);
+        let extra = model == "D200X";
+        let state = domain::profile::describe(&cfg, extra, &RULES);
+        let starter = &state["profiles"]["items"][0];
+        assert_eq!(
+            starter["home_pages"],
+            json!([["summary", "machines", "stocks", "", "", "", "", "", "", ""]])
+        );
+        assert_eq!(starter["assignments"], json!({}));
+        assert_eq!(starter["physical"], json!({}));
+        assert_eq!(cfg["input_actions"], json!({}));
+        assert_eq!(state["global_assignments"], json!({}));
+        for slot in domain::layout::slots(true) {
+            assert_eq!(crate::controls::assignment(&cfg, &slot), None, "{slot}");
+        }
+        assert_eq!(
+            &domain::navigation::shared_navigation(starter, extra)[..4],
+            &["page_prev", "home", "page_next", "up"]
+        );
     }
 }
 
@@ -749,27 +777,53 @@ mod navigation_tests {
     }
 
     #[test]
-    fn delete_plan_lists_knob_and_button_slots_only_when_the_model_has_them() {
-        let cfg = json!({"profiles":{"active":"A","trash":[],"items":[
-            {"id":"A","physical":{"knob:0:press":"profile:B","phys:1":"profile:B"},"assignments":{"btn:1":"profile:B"}},
-            {"id":"B","physical":{"knob:2:press":"profile:B"},"assignments":{}}
-        ]}});
-        let plan = |extra: bool| match execute(
-            &mut cfg.clone(),
-            Command::DeletePlan("B"),
-            extra,
-            &RULES,
-        ) {
-            Ok(domain::profile::Outcome::Read(value)) => value["assigned"].clone(),
-            _ => panic!("delete plan is a read"),
-        };
-        // D200: no physical buttons or knobs, so none are named
-        assert_eq!(plan(false), json!(["btn:1"]));
-        // D200X: the same slots plus the physical ones, other profiles prefixed with their id
-        assert_eq!(
-            plan(true),
-            json!(["knob:0:press", "phys:1", "btn:1", "B/knob:2:press"])
-        );
+    fn retired_shortcuts_are_removed_from_saved_profiles_and_trash_only_once() {
+        let mut page = json!(vec![""; 10]);
+        page[0] = json!("profile:B");
+        page[1] = json!("profile_next");
+        page[2] = json!({"type":"app","name":"profile:B","path":"/Applications/Work.app"});
+        let folder = json!({"name":"profile:B","pages":[[{"name":"nested","pages":[page]}]]});
+        let profile = json!({
+            "id":"A","name":"Work","assignments":{"btn:1":"profile:B","btn:10":"profile:gone","btn:13":"home"},
+            "physical":{"knob:0:press":"profile:A","knob:1:press":"profile_next","phys:1":"profile:B","knob:2:left":"volume_down"},
+            "home_pages":[[folder]],"folder_trash":[{"folder":folder}]
+        });
+        for format in [1, 2] {
+            let mut cfg = json!({
+                "layout_format":format,
+                "inputs":{"btn:0":"profile:B","knob:1:press":"profile:B","outside":"profile:B"},
+                "input_actions":{"knob:2:press":"profile:C","phys:0":"up"},
+                "home_layout":["profile:A","machines"],
+                "profiles":{"active":"A","items":[profile,{"id":"B"}],"trash":[profile]}
+            });
+            cfg["profiles"]["trash"][0]["id"] = json!("C");
+            domain::profile::normalize(&mut cfg, &RULES);
+            assert_eq!(cfg["inputs"], json!({"outside":"profile:B"}));
+            assert_eq!(cfg["input_actions"], json!({"phys:0":"up"}));
+            assert_eq!(cfg["home_layout"], json!(["", "machines"]));
+            assert_eq!(
+                cfg["profiles"]["items"][1]["physical"],
+                json!({"phys:0":"up"})
+            );
+            for bucket in ["items", "trash"] {
+                let p = &cfg["profiles"][bucket][0];
+                assert_eq!(p["assignments"], json!({"btn:13":"home"}));
+                assert_eq!(
+                    p["physical"],
+                    json!({"knob:1:press":"profile_next","knob:2:left":"volume_down"})
+                );
+                for f in [&p["home_pages"][0][0], &p["folder_trash"][0]["folder"]] {
+                    assert_eq!(f["name"], "profile:B");
+                    let row = &f["pages"][0][0]["pages"][0];
+                    assert_eq!(row[0], "");
+                    assert_eq!(row[1], "profile_next");
+                    assert_eq!(row[2], page[2]);
+                }
+            }
+            let once = cfg.clone();
+            domain::profile::normalize(&mut cfg, &RULES);
+            assert_eq!(cfg, once);
+        }
     }
 
     #[test]

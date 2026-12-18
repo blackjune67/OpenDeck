@@ -53,7 +53,7 @@ test("in format 2 a layout slot may hold an action, but not over a folder or an 
   assert.ok(isLayoutAction("page:4"));
   for (const id of ["", "summary", "up", "media_mute", "page_next"]) assert.equal(isLayoutAction(id), false, id);
   assert.ok(offersLayoutActions(""));
-  assert.ok(offersLayoutActions("profile:B"));
+  assert.ok(offersLayoutActions("profile_next"));
   assert.equal(offersLayoutActions("summary"), false);
   assert.equal(offersLayoutActions({ type: "app", path: "/A.app" }), false);
   assert.equal(offersLayoutActions({ name: "F", pages: [] }), false);
@@ -178,7 +178,7 @@ test("format 1: the move is offered, blocked while there are unsaved changes, pr
 test("format 1: a value that cannot move blocks the apply and says how to fix it", async (t) => {
   const s = await setup(t, state(null));
   s.answers.push({ body: { format: 1, target: 2, basis: "b1", entries: [
-    { key: "items:A:0", bucket: "items", profile: "A", name: "A", slot: 0, case: "hold", reason: "missing_profile", assigned: "profile:Z", item: "" },
+    { key: "items:A:0", bucket: "items", profile: "A", name: "A", slot: 0, case: "hold", reason: "unknown_action", assigned: "retired_action", item: "" },
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
@@ -206,7 +206,7 @@ test("a trashed profile's dead reference is shown as removed and does not block 
   const s = await setup(t, state(null));
   s.answers.push({ body: { format: 1, target: 2, basis: "b1", entries: [
     { key: "items:A:6", bucket: "items", profile: "A", name: "A", slot: 6, case: "move", assigned: "volume_up", item: "" },
-    { key: "trash:T:0", bucket: "trash", profile: "T", name: "Old", slot: 0, case: "drop", reason: "missing_profile", assigned: "profile:Z", item: "summary" },
+    { key: "trash:T:0", bucket: "trash", profile: "T", name: "Old", slot: 0, case: "drop", reason: "unknown_action", assigned: "retired_action", item: "summary" },
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
@@ -214,7 +214,7 @@ test("a trashed profile's dead reference is shown as removed and does not block 
   assert.equal(s.cls("is-held").length, 0);
   const dropped = s.cls("is-dropped");
   assert.equal(dropped.length, 1);
-  assert.match(text(dropped[0]), /removed .*profile that no longer exists|removed \(/);
+  assert.match(text(dropped[0]), /removed .*unknown action|removed \(/);
   assert.match(text(dropped[0]), /backup/);
   assert.match(text(dropped[0]), /keeps Summary/);
 });

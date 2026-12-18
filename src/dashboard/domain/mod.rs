@@ -37,8 +37,6 @@ pub struct Rules {
     pub valid_icon: fn(&str) -> bool,
     /// The active profile of a config.
     pub active_profile: fn(&Value) -> &Value,
-    /// Whether a config has an active (not trashed) profile with this id.
-    pub profile_exists: fn(&Value, &str) -> bool,
     /// Whether `page:N` names a screen of the deck.
     pub valid_page: fn(u8) -> bool,
 }
