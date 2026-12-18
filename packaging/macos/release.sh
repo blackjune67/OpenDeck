@@ -52,7 +52,7 @@ else
     if [[ -n ${DEVELOPER_ID_APPLICATION:-} ]] && grep -Fxq -- "$DEVELOPER_ID_APPLICATION" <<<"$identities"; then
         echo "OK Developer ID Application"
     else
-        echo "Missing or ambiguous Developer ID Application. See RELEASE.md." >&2
+        echo "Missing or ambiguous Developer ID Application. See the maintainer release notes." >&2
         missing=1
     fi
     if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" --output-format json >/dev/null; then

@@ -172,9 +172,9 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
 ./packaging/macos/verify.sh "target/dmg/OpenDeck-${version}-arm64.dmg"
 ```
 
-파일 이름에는 `Cargo.toml`의 버전이 들어가요. 다음 배포 번호를 정할 때는 [버전 및 배포 규칙](VERSIONING.md)을 참고하세요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
+파일 이름에는 `Cargo.toml`의 버전이 들어가요. 다음 배포 번호를 정할 때는 [버전 및 배포 규칙](docs/public/versioning.md)을 참고하세요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
 
-공증 없이 배포할 DMG와 Homebrew Cask를 함께 만들려면 `./packaging/macos/build.sh --community`를 실행하세요. 검증 및 GitHub 공개 방법과 추후 Apple 공증 절차는 [배포 안내](RELEASE.md)를 참고하세요.
+공증 없이 배포할 DMG와 Homebrew Cask를 함께 만들려면 `./packaging/macos/build.sh --community`를 실행하세요. GitHub 공개와 서명·공증 절차는 메인테이너가 따로 관리해요.
 
 ## 라이선스
 

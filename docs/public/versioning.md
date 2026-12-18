@@ -60,7 +60,7 @@ macOS 및 D200·D200X 조합에서 설치, 주요 입력, 설정 저장, 이전 
 1. 변경 내역을 검토해 번호를 정하고 `Cargo.toml`을 수정한다. `cargo check`로 잠금 파일을 갱신하고
    `git diff -- Cargo.toml Cargo.lock`에서 관련 없는 의존성 변경이 없는지 확인한다.
 2. 대시보드를 수정했다면 [README의 개발 안내](README.ko.md)에 따라 테스트하고 `dashboard_dist/`를 다시 빌드한다.
-3. 저장소 루트에서 다음 명령을 실행한다. 현재 커뮤니티 배포는 [DMG와 Homebrew 배포 절차](RELEASE.md)를 따른다.
+3. 저장소 루트에서 다음 명령을 실행한다. 현재 커뮤니티 배포는 메인테이너의 DMG와 Homebrew 배포 절차를 따른다.
 
 ```sh
 cargo test --locked --all-targets
@@ -75,7 +75,7 @@ cargo test --locked --all-targets
 
 ## 자동 업데이트 도입 시 추가 규칙
 
-**0.1.1에는 업데이트 기능이 없다.** 0.2.0 커뮤니티 빌드 119부터 DMG와 Homebrew 모두 Sparkle을 사용한다. [배포 절차](RELEASE.md)를 따른다.
+**0.1.1에는 업데이트 기능이 없다.** 0.2.0 커뮤니티 빌드 119부터 DMG와 Homebrew 모두 Sparkle을 사용한다. 메인테이너의 배포 절차를 따른다.
 기존 사용자는 업데이트 기능을 포함한 버전을 한 번 수동으로 설치해야 한다.
 
 - macOS 메뉴 막대 앱에 [Sparkle 2](https://sparkle-project.org/documentation/)와 **업데이트 확인…** 메뉴를 넣는다.
