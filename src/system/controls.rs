@@ -729,7 +729,13 @@ impl Mac {
                     native_key,
                     |k| media_remote(k).unwrap_or(false),
                     // Mute has no Now Playing command; AppleScript toggles it without accessibility.
-                    |k| if k == MUTE_KEY { toggle_mute() } else { script_key(k) },
+                    |k| {
+                        if k == MUTE_KEY {
+                            toggle_mute()
+                        } else {
+                            script_key(k)
+                        }
+                    },
                 );
                 return;
             }
@@ -901,19 +907,47 @@ mod tests {
         // Profile keys follow the deck language: Korean names and headers on a Korean deck.
         let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","name":"Work"}]}});
         for (id, ko, en) in [
-            ("volume_up", ("음량", "음량 올리기"), ("VOLUME", "Volume up")),
+            (
+                "volume_up",
+                ("음량", "음량 올리기"),
+                ("VOLUME", "Volume up"),
+            ),
             ("media_mute", ("소리 끄기", ""), ("Mute", "")),
             ("media_next", ("다음 곡", ""), ("Next track", "")),
-            ("brightness_down", ("밝기", "화면 밝기 내리기"), ("BRIGHT", "Screen brightness down")),
-            ("device_brightness_up", ("기기", "기기 밝기 올리기"), ("DECK", "Device brightness up")),
-            ("refresh", ("새로고침", "지금 새로고침"), ("REFRESH", "Refresh now")),
-            ("profile_next", ("프로필", "프로필 전환"), ("PROFILE", "Switch profile")),
+            (
+                "brightness_down",
+                ("밝기", "화면 밝기 내리기"),
+                ("BRIGHT", "Screen brightness down"),
+            ),
+            (
+                "device_brightness_up",
+                ("기기", "기기 밝기 올리기"),
+                ("DECK", "Device brightness up"),
+            ),
+            (
+                "refresh",
+                ("새로고침", "지금 새로고침"),
+                ("REFRESH", "Refresh now"),
+            ),
+            (
+                "profile_next",
+                ("프로필", "프로필 전환"),
+                ("PROFILE", "Switch profile"),
+            ),
             ("profile:A", ("프로필", "Work"), ("PROFILE", "Work")),
-            ("page:3", ("페이지", "3페이지로 이동"), ("PAGE", "Go to page 3")),
+            (
+                "page:3",
+                ("페이지", "3페이지로 이동"),
+                ("PAGE", "Go to page 3"),
+            ),
         ] {
             for (lang, (header, title)) in [(false, ko), (true, en)] {
                 let t = action_tile(&cfg, id, lang);
-                assert_eq!((t.header.as_str(), t.title.as_str()), (header, title), "{id} en={lang}");
+                assert_eq!(
+                    (t.header.as_str(), t.title.as_str()),
+                    (header, title),
+                    "{id} en={lang}"
+                );
             }
         }
         assert!(action("does_not_exist", false).is_none());

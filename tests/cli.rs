@@ -150,9 +150,22 @@ fn invalid_config_files_fail_with_one_line() {
 #[test]
 fn missing_config_uses_defaults() {
     let s = Sandbox::new();
+    // 설정이 없으면 덱 언어는 시스템 언어를 따른다. 테스트는 언어를 가정하지 않고,
+    // 빈 설정과 같은 화면이 나오는지 본다.
     let keys = &s.snapshot(&["--config", "absent.json", "--snapshot", "0"])["keys"];
+    let empty = s.file("empty.json", "{}");
+    let defaults = &s.snapshot(&["--config", path(&empty), "--snapshot", "0"])["keys"];
     assert_eq!(keys.as_array().unwrap().len(), 14);
-    assert_eq!(keys[0]["title"], "요약");
+    assert_eq!(
+        keys.as_array().unwrap()[..10],
+        defaults.as_array().unwrap()[..10],
+        "home keys match an empty config"
+    );
+    assert!(
+        ["요약", "Summary"].contains(&keys[0]["title"].as_str().unwrap()),
+        "{}",
+        keys[0]
+    );
 }
 
 #[test]
