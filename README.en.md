@@ -26,7 +26,7 @@ Launch apps and check AI usage, Mac performance and Korean stocks from your deck
 
 OpenDeck requires an **Apple Silicon Mac running macOS 26 or 27**. It supports the Ulanzi D200 and D200X.
 
-Until the first public release, [run from source](CONTRIBUTING.md#run-from-source). Homebrew and DMG installation will be available then. If you already use OpenDeck, [back up your settings](docs/public/migration.en.md) before launching a new version.
+Install with Homebrew or download the [latest DMG](https://github.com/blackjune67/OpenDeck/releases/latest). If you already use OpenDeck, [back up your settings](docs/public/migration.en.md) before launching a new version.
 
 ### Homebrew
 

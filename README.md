@@ -26,7 +26,7 @@
 
 **Apple Silicon Mac과 macOS 26 또는 27**이 필요해요. 기기는 Ulanzi D200과 D200X를 지원해요.
 
-첫 공개 릴리스 전에는 [소스에서 실행](CONTRIBUTING.md#run-from-source)하세요. 릴리스가 올라오면 Homebrew나 DMG로 설치할 수 있어요. 기존 설정이 있다면 새 버전을 실행하기 전에 [백업과 설정 이전](docs/public/migration.md)을 확인하세요.
+Homebrew나 [최신 릴리스의 DMG](https://github.com/blackjune67/OpenDeck/releases/latest) 중 하나를 선택해 설치하세요. 기존 설정이 있다면 새 버전을 실행하기 전에 [백업과 설정 이전](docs/public/migration.md)을 확인하세요.
 
 ### Homebrew
 
