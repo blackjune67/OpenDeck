@@ -8,7 +8,9 @@ dashboard_ui/node_modules/
 
 # Local planning notes and work logs
 /.omo/
-/docs/
+# docs/ holds local plans and notes; only docs/public/ is tracked.
+/docs/*
+!/docs/public/
 /.debug-journal.md
 
 # Personal and scratch configs (config.example.json stays tracked)

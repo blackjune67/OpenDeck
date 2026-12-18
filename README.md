@@ -174,9 +174,9 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
 ./packaging/macos/verify.sh "target/dmg/OpenDeck-${version}-arm64.dmg"
 ```
 
-The filename uses the version in `Cargo.toml`. See the [versioning and release policy (Korean)](VERSIONING.md). Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
+The filename uses the version in `Cargo.toml`. See the [versioning and release policy (Korean)](docs/public/versioning.md). Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
 
-Run `./packaging/macos/build.sh --community` to build the community DMG and Homebrew Cask together. The [release guide (Korean)](RELEASE.md) covers testing, publishing and optional future Apple notarization.
+Run `./packaging/macos/build.sh --community` to build the community DMG and Homebrew Cask together. Publishing, signing and notarization are handled by the maintainer.
 
 ## License
 

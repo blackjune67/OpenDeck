@@ -14,7 +14,7 @@ Owns external machine and market data, and the Claude Code status-line connectio
 | Intent execution and worker deduplication | `../runtime/executor.rs` |
 
 ## CONVENTIONS
-- Follow [ARCHITECTURE.md](../../ARCHITECTURE.md) for new integration modules. Keep the shared industry cache in `market/cache.rs`. The web worker and deck collectors share one `Market` instance through `Live`. Never hold a lock during a network call.
+- Follow [docs/public/architecture.md](../../docs/public/architecture.md) for new integration modules. Keep the shared industry cache in `market/cache.rs`. The web worker and deck collectors share one `Market` instance through `Live`. Never hold a lock during a network call.
 - Machine summary, detail collection, dry-run preview, and actual cleanup are different paths; test the one you changed.
 - Market view indices are stable across `VIEWS`, feeds, cached data, and `--snapshot 6 --view`. Only `Settings::views` changes with the user’s preferred order.
 - Machine inventory starts at `configured`; `collect` also accepts a device selector for narrower refreshes.
