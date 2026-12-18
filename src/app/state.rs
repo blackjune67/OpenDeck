@@ -3,6 +3,7 @@
 use super::Page;
 use crate::features::market;
 use crate::features::usage;
+use crate::features::wide_gif;
 use crate::integrations::machines;
 use crate::locale;
 use crate::system::controls::{self, LEVELS};
@@ -18,6 +19,8 @@ pub struct Data {
     pub(crate) usage_updated_at: Option<i64>,
     pub(crate) machines: Vec<machines::Machine>,
     pub(crate) market: [market::Snapshot; market::VIEWS.len()],
+    /// 와이드 키 GIF. 런타임이 배경에서 불러온다.
+    pub(crate) wide_gif: Option<wide_gif::Loaded>,
 }
 
 /// 함께 바뀌는 탐색 상태. 밖에서는 [`App::nav`]로 읽기만 한다.
@@ -79,6 +82,7 @@ impl App {
                 usage_updated_at: None,
                 machines: machines::configured(&cfg),
                 market: Default::default(),
+                wide_gif: None,
             },
             cfg,
             dev_armed: None,
@@ -150,6 +154,26 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// 활성 프로필이 와이드 키에 GIF를 고르면 (프로필 ID, 파일 이름)
+    pub fn wide_gif_wanted(&self) -> Option<(&str, &str)> {
+        let profile = controls::profile(&self.cfg);
+        if profile["clock_style"] != wide_gif::STYLE {
+            return None;
+        }
+        let file = profile["wide_gif"].as_str().unwrap_or(wide_gif::FILE);
+        Some((profile["id"].as_str()?, file))
+    }
+
+    /// 활성 프로필이 고른 GIF를 불러왔으면 그 장면들. 없거나 깨졌으면 일반 시계를 쓴다.
+    pub fn wide_gif(&self) -> Option<&std::sync::Arc<wide_gif::Animation>> {
+        let (profile, file) = self.wide_gif_wanted()?;
+        let loaded = self.data.wide_gif.as_ref()?;
+        if loaded.profile != profile || loaded.file != file {
+            return None;
+        }
+        loaded.result.as_ref().ok()
     }
 
     /// 선택한 기기에서 재확인을 기다리는 정리 작업

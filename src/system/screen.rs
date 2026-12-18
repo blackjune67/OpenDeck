@@ -2,6 +2,7 @@
 
 mod cache;
 mod clock;
+mod gif;
 mod pacing;
 mod scheduler;
 mod trace;
@@ -123,6 +124,9 @@ pub struct Output {
     applied: Option<u8>,
     next_frame: Instant,
     clock_due: Instant,
+    /// The GIF frame (animation id, index) whose delay `gif_due` counts, and when it ends.
+    gif_timer: Option<(u64, usize)>,
+    gif_due: Instant,
     failures: u8,
     probe_at: Option<Instant>,
     trace: Option<Trace>,
@@ -175,6 +179,8 @@ impl Output {
                 applied: None,
                 next_frame: now,
                 clock_due: now,
+                gif_timer: None,
+                gif_due: now,
                 failures: 0,
                 probe_at: None,
                 trace: None,
@@ -201,6 +207,9 @@ impl Output {
                 .is_some_and(|sent| !frame.same_target(sent))
         {
             frame.wide.finish_folds();
+        } else if let Some(playing) = self.playing_gif(&frame) {
+            // A redraw of the same place keeps the GIF where it is instead of restarting it.
+            frame.wide = playing;
         }
         if self.wanted.as_deref() != Some(&frame) {
             if self
@@ -257,8 +266,13 @@ impl Output {
 
     fn finish(&mut self, done: Done, timing: TransferTime, now: Instant) -> Option<Sent> {
         let mut completed = None;
+        let mut timing = timing;
         let kind = match done {
             Done::Animation(frame) => {
+                // A GIF frame takes longer the larger it is. Judge only the delay beyond that.
+                if let Some(picture) = frame.wide.picture_frame() {
+                    timing.elapsed = timing.elapsed.saturating_sub(gif::size_allowance(picture));
+                }
                 self.next_frame = now + WIDE_GAP;
                 self.sent = Some(frame);
                 self.failures = 0;

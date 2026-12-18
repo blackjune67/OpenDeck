@@ -11,6 +11,7 @@ Owns OS-facing application lookup, native controls, and deck frame output (score
 | Action IDs, capabilities, and display labels | `controls.rs`: `ACTIONS`, `action_spec`, `action_tile` |
 | Volume, brightness, and media job execution | `controls.rs`: `System`, `Job` |
 | Render submission, clock animation, completed frames | `screen.rs`: `Output`, `Frame`, `Sent` |
+| Wide-key GIF playback and its size-aware pacing | `screen/gif.rs` |
 | Low-level transfer and packet behavior | `../deck.rs`, `../deck/transfer.rs` |
 | Device-free page composition | `../presentation/layout.rs`, `../snapshot.rs` |
 

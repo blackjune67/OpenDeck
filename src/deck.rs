@@ -78,7 +78,30 @@ pub struct Wide(
     pub Vec<Line>,
     #[serde(skip)] Vec<graphics::Shape>,
     #[serde(skip)] Vec<graphics::Fold>,
+    #[serde(skip)] Option<Picture>,
 );
+
+/// A ready 458×196 PNG for the wide key, such as one frame of a GIF. It is sent as it is.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// The animation it belongs to and its frame. Equal ids mean equal bytes.
+    pub id: u64,
+    pub index: usize,
+    png: std::sync::Arc<Vec<u8>>,
+}
+
+impl Picture {
+    /// The PNG's size, which sets how long the device takes to receive it.
+    pub fn bytes(&self) -> usize {
+        self.png.len()
+    }
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        (self.id, self.index) == (other.id, other.index)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line(
     pub String,
@@ -105,6 +128,13 @@ impl Wide {
         align: Align,
     ) {
         self.0.push(Line(text.into(), x, y, size, color, align));
+    }
+    /// A wide key that shows `png` (458×196) instead of drawn text and shapes.
+    pub fn picture(id: u64, index: usize, png: std::sync::Arc<Vec<u8>>) -> Self {
+        Self(vec![], vec![], vec![], Some(Picture { id, index, png }))
+    }
+    pub fn picture_frame(&self) -> Option<&Picture> {
+        self.3.as_ref()
     }
     pub fn message(title: &str, lines: &[String]) -> Self {
         let mut wide = Self::default();
@@ -386,6 +416,9 @@ impl Renderer {
         png(img)
     }
     pub(crate) fn wide(&self, wide: &Wide) -> Result<Vec<u8>> {
+        if let Some(picture) = &wide.3 {
+            return Ok(picture.png.to_vec());
+        }
         png(self.wide_image(wide))
     }
 

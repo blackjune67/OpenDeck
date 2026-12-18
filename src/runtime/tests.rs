@@ -14,7 +14,11 @@ fn rig(cfg: Value) -> (tempfile::TempDir, Runtime, App) {
     let mut cfg = cfg;
     cfg["device"] = json!({"vid": 65535, "pid": 65535, "interface": 0});
     let mut app = App::new(cfg);
-    let dashboard = dashboard::Dashboard::new(dir.path().join("config.json"), &mut app.cfg);
+    let dashboard = dashboard::Dashboard::new(
+        dir.path().join("config.json"),
+        dir.path().join("media"),
+        &mut app.cfg,
+    );
     let rt = Runtime::new(dir.path().to_path_buf(), dashboard);
     (dir, rt, app)
 }
@@ -234,4 +238,59 @@ fn late_market_updates_match_only_enabled_views_with_the_same_parameters() {
     rt.refresh(&app, Feed::Market(3));
     assert_eq!(app.nav().view, 4);
     assert!(rt.pending.is_empty());
+}
+
+#[test]
+fn wide_gif_loads_in_the_background_and_reloads_after_an_upload() {
+    use image::{codecs::gif::GifEncoder, Delay, Frame, Rgba, RgbaImage};
+    let (dir, mut rt, mut app) = rig(json!({"profiles":{"active":"A","items":[
+        {"id":"A","clock_style":"gif","wide_gif":"wide.gif"}
+    ]}}));
+    let wait = |rt: &mut Runtime, app: &mut App, state: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            rt.media.sync(app);
+            if app.data.wide_gif.as_ref().map(|l| l.state()) == Some(state) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "never {state}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // No file yet: the deck shows the clock.
+    wait(&mut rt, &mut app, "missing");
+    assert!(app.wide_gif().is_none());
+
+    let mut gif = Vec::new();
+    GifEncoder::new(&mut gif)
+        .encode_frames((0..2u8).map(|i| {
+            let image = RgbaImage::from_pixel(16, 16, Rgba([i * 90, 40, 40, 255]));
+            Frame::from_parts(image, 0, 0, Delay::from_numer_denom_ms(100, 1))
+        }))
+        .unwrap();
+    let file = dir.path().join("media/A/wide.gif");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, &gif).unwrap();
+    // The same key is not reloaded on its own...
+    for _ in 0..5 {
+        rt.media.sync(&mut app);
+    }
+    assert_eq!(app.data.wide_gif.as_ref().unwrap().state(), "missing");
+    // ...but a copy or upload through the dashboard counts as a change.
+    rt.dashboard.live.media.replaced("A");
+    wait(&mut rt, &mut app, "ok");
+    assert_eq!(app.wide_gif().unwrap().len(), 2);
+    // Another profile's files changing does not reload (and restart) this one.
+    let playing = app.wide_gif().unwrap().clone();
+    rt.dashboard.live.media.replaced("B");
+    for _ in 0..5 {
+        rt.media.sync(&mut app);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(std::sync::Arc::ptr_eq(app.wide_gif().unwrap(), &playing));
+
+    // Another face frees the frames.
+    app.cfg["profiles"]["items"][0]["clock_style"] = json!("classic");
+    assert!(rt.media.sync(&mut app));
+    assert!(app.data.wide_gif.is_none());
 }

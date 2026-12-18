@@ -27,7 +27,8 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_WAIT: Duration = Duration::from_millis(40);
 
 pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
-    let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
+    let media = crate::integrations::wide_gif::store::root(&home);
+    let dashboard = dashboard::Dashboard::new(config, media, &mut app.cfg);
     let (requests, incoming) = mpsc::sync_channel(REQUEST_QUEUE);
     dashboard.publish(&mut app, false);
     let web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
@@ -89,6 +90,7 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             rt.update(&mut app, update);
             dirty = true;
         }
+        dirty |= rt.media.sync(&mut app);
 
         if rt.deck.is_some() && device_error.is_none() {
             let manual: Vec<_> = app
@@ -221,7 +223,7 @@ impl Runtime {
             output.trace_frame(debug(&app.cfg).then_some(start));
             *dirty = false;
             redraw.drawn(tick, now / 60);
-        } else if clock_due {
+        } else if clock_due || output.gif_frame_due(Instant::now()) {
             output.animate_clock(app, wall, Instant::now());
         }
         match output.poll(Instant::now()) {

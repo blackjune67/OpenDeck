@@ -1,7 +1,7 @@
 //! Settings and profile use cases. Each runs on a copy of the current config and returns the
 //! new config only after it was saved, so a failure leaves the caller's config untouched.
 
-use super::ports::{AppCatalog, ConfigBackup, ConfigStore};
+use super::ports::{AppCatalog, ConfigBackup, ConfigStore, ProfileMedia};
 use crate::dashboard::domain::error::DomainError;
 use crate::dashboard::domain::migration;
 use crate::dashboard::domain::profile::{execute, Command, Outcome};
@@ -45,14 +45,21 @@ pub enum Done {
     },
 }
 
-/// Run a profile command.
+/// Run a profile command. A new profile gets its own media folder before the config is saved:
+/// a copy of its source's, or an empty one (a folder left under a reused id is not its own).
+/// Once a profile leaves both the list and the trash, its folder is removed after the save.
 pub fn run_profile_command(
     store: &mut impl ConfigStore,
+    media: &mut impl ProfileMedia,
     current: &Value,
     command: Command,
     extra: bool,
     rules: &Rules,
 ) -> Result<Done, Failure> {
+    let source = match &command {
+        Command::Create { source, .. } => Some(source.to_string()),
+        _ => None,
+    };
     let mut cfg = current.clone();
     match execute(&mut cfg, command, extra, rules).map_err(Failure::Rule)? {
         Outcome::Read(value) => Ok(Done::Read(value)),
@@ -67,13 +74,42 @@ pub fn run_profile_command(
             save: true,
             created,
         } => {
+            let new_id = created.as_ref().and_then(|p| p["id"].as_str());
+            if let (Some(source), Some(id)) = (&source, new_id) {
+                let prepared = if source.is_empty() {
+                    media.remove(id)
+                } else {
+                    media.copy(source, id)
+                };
+                prepared.map_err(|err| {
+                    Failure::Store(format!(
+                        "could not prepare the profile's media folder: {err}"
+                    ))
+                })?;
+            }
             store.save(&cfg).map_err(Failure::Store)?;
+            // Best effort: a folder left behind is cleared when its id is created again.
+            let kept = profile_ids(&cfg);
+            for id in profile_ids(current) {
+                if !kept.contains(&id) {
+                    let _ = media.remove(id);
+                }
+            }
             Ok(Done::State {
                 saved: Some(cfg),
                 created,
             })
         }
     }
+}
+
+/// Every profile id, listed or trashed.
+fn profile_ids(cfg: &Value) -> Vec<&str> {
+    ["items", "trash"]
+        .into_iter()
+        .flat_map(|bucket| cfg["profiles"][bucket].as_array().into_iter().flatten())
+        .filter_map(|profile| profile["id"].as_str())
+        .collect()
 }
 
 /// POST /api/deck/migration: build the migrated config on a copy and check it, back up the
@@ -203,6 +239,27 @@ mod tests {
         assert!(current.get("layout_format").is_none());
     }
 
+    /// Records what was asked of the media folders.
+    #[derive(Default)]
+    struct Folders {
+        calls: Vec<String>,
+        fail: bool,
+    }
+
+    impl ProfileMedia for Folders {
+        fn copy(&mut self, from: &str, to: &str) -> Result<(), String> {
+            self.calls.push(format!("copy {from} {to}"));
+            if self.fail {
+                return Err("read-only".into());
+            }
+            Ok(())
+        }
+        fn remove(&mut self, id: &str) -> Result<(), String> {
+            self.calls.push(format!("remove {id}"));
+            Ok(())
+        }
+    }
+
     // The profile commands used here consult none of the injected facts.
     fn active(cfg: &Value) -> &Value {
         cfg
@@ -210,6 +267,7 @@ mod tests {
 
     const RULES: Rules = Rules {
         clock_styles: &["classic"],
+        gif: None,
         actions: &[],
         action_spec: |_| None,
         is_media: |_| false,
@@ -270,9 +328,15 @@ mod tests {
         let current = profiles();
         let rules = &RULES;
         let mut store = Memory::default();
-        let Done::State { saved, .. } =
-            run_profile_command(&mut store, &current, Command::Switch("A"), false, rules).unwrap()
-        else {
+        let Done::State { saved, .. } = run_profile_command(
+            &mut store,
+            &mut Folders::default(),
+            &current,
+            Command::Switch("A"),
+            false,
+            rules,
+        )
+        .unwrap() else {
             panic!("switch is a state change");
         };
         assert_eq!(saved, None, "switching to the active profile saves nothing");
@@ -280,6 +344,7 @@ mod tests {
 
         let Done::State { saved, created } = run_profile_command(
             &mut store,
+            &mut Folders::default(),
             &current,
             Command::Create {
                 source: "",
@@ -297,6 +362,7 @@ mod tests {
         store.fail = true;
         let err = run_profile_command(
             &mut store,
+            &mut Folders::default(),
             &current,
             Command::Rename {
                 id: "A",
@@ -308,6 +374,57 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, Failure::Store("disk full".into()));
         assert_eq!(current, profiles(), "the caller's config is never changed");
+    }
+
+    #[test]
+    fn media_folders_follow_new_copied_and_purged_profiles_but_not_the_trash() {
+        let rules = &RULES;
+        let mut store = Memory::default();
+        let mut media = Folders::default();
+        let mut run = |media: &mut Folders, cfg: &Value, command| {
+            let Done::State { saved, .. } =
+                run_profile_command(&mut store, media, cfg, command, false, rules).unwrap()
+            else {
+                panic!("a state change");
+            };
+            saved.unwrap()
+        };
+        let cfg = profiles();
+        let create = Command::Create {
+            source: "",
+            name: "",
+        };
+        let cfg = run(&mut media, &cfg, create);
+        assert_eq!(media.calls, ["remove B"], "a new profile starts empty");
+        let copy = Command::Create {
+            source: "A",
+            name: "",
+        };
+        let cfg = run(&mut media, &cfg, copy);
+        assert_eq!(media.calls[1..], ["copy A C"]);
+        let delete = Command::Delete {
+            id: "C",
+            confirmed: false,
+        };
+        let cfg = run(&mut media, &cfg, delete);
+        assert_eq!(media.calls.len(), 2, "a trashed profile keeps its files");
+        let cfg = run(&mut media, &cfg, Command::Purge("C"));
+        assert_eq!(media.calls[2..], ["remove C"]);
+
+        // A copy that fails saves nothing.
+        let mut failing = Folders {
+            fail: true,
+            ..Folders::default()
+        };
+        let mut store = Memory::default();
+        let copy = Command::Create {
+            source: "A",
+            name: "",
+        };
+        let err =
+            run_profile_command(&mut store, &mut failing, &cfg, copy, false, rules).unwrap_err();
+        assert!(matches!(err, Failure::Store(ref m) if m.contains("media folder")));
+        assert!(store.saved.is_empty());
     }
 
     struct Installed(&'static [&'static str]);
