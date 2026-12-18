@@ -274,6 +274,24 @@ test("one draft: a first-home action, a home slot and a shared key go out in one
   assert.equal(s.dirty(), false);
 });
 
+test("D200X buttons are round keys with their name and function under them, as knobs have", async (t) => {
+  const s = await setup(t);
+  const inputs = s.cls("phys-input");
+  assert.equal(inputs.length, 2);
+  // The round button holds no text; the name, then the function chip, sit under it.
+  const button = (i) => inputs[i].findAll((n) => n.type === "button")[0];
+  assert.equal(button(0).props.className.split(" ")[0], "phys");
+  assert.equal(button(0).children.length, 0);
+  const lines = (i) => inputs[i].children.slice(1).map((n) => [n.props.className, text(n)]);
+  await s.click(button(1));
+  await s.change(s.select("phys:1"), "home");
+  assert.deepEqual(lines(1), [["knob-name", "B2"], ["knob-caps", "home"]]); // the fixture names actions by id
+  assert.ok(button(1).props.className.includes("is-selected"));
+  // Not assigned: the chip line stays empty, as a knob's does.
+  assert.equal(lines(0)[0][1], "B1");
+  assert.equal(lines(0)[1][0], "knob-caps");
+});
+
 test("device actions exist only on the first home page; other pages and folders edit the layout", async (t) => {
   const s = await setup(t);
   // The Work folder: an empty slot offers apps and functions, not a device action.
