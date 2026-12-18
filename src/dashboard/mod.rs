@@ -104,7 +104,7 @@ impl Screen {
         drawn: &deck::Tiles,
         wide: &deck::Wide,
         icons: BTreeMap<u8, Vec<u8>>,
-    ) {
+    ) -> u64 {
         self.revision += 1;
         self.page = Some(page.id());
         self.view = view.map(crate::app::View::to_json);
@@ -134,6 +134,7 @@ impl Screen {
             key["rev"] = json!(self.key_revs[i]);
         }
         self.icons = icons;
+        self.revision
     }
 
     fn state(&self) -> Value {

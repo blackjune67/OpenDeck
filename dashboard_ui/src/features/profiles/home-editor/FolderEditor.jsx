@@ -85,7 +85,7 @@ function Field({ label, htmlFor, children, hint }) {
 // selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
 // writes a layout value into it). `actionLabel(item)` names a device action held by a layout
 // slot (format 2), and is null for anything else.
-export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
+export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -191,7 +191,7 @@ export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin
     <section className="folder-editor" aria-label={t("home.sectionTitle")}>
       <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate, onInteraction }} />
       <div className="home-layout">
-        <div className="home-main">
+        <div ref={timing} className="home-main">
           <div className="home-bar">
             <div className="home-crumbs">
               {path.length > 0 && <button type="button" className={"btn btn-sm transfer-up" + drop("up")}

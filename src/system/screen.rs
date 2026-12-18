@@ -1,6 +1,8 @@
 //! Native screen capture and image preparation.
 
 mod pacing;
+mod trace;
+use trace::Trace;
 
 use crate::{
     app::{App, Page, View},
@@ -91,7 +93,7 @@ impl Frame {
 }
 
 enum Command {
-    Screen(Arc<Frame>),
+    Screen(Arc<Frame>, Option<Trace>),
     Wide(Arc<Frame>),
     Clock,
     Brightness(u8),
@@ -101,6 +103,7 @@ pub struct Sent {
     pub frame: Arc<Frame>,
     pub icons: Icons,
     pub preview: Option<Vec<u8>>,
+    pub trace_id: Option<u64>,
 }
 
 type Completion = Result<(Done, TransferTime)>;
@@ -148,12 +151,17 @@ fn write(
                 .with_context(|| format!("wide clock bytes={}", bytes.len()))?;
             Ok((Done::Animation(frame), timing))
         }
-        Command::Screen(frame) => {
+        Command::Screen(frame, trace) => {
+            let received = Instant::now();
+            let cached = trace.is_some() && cache.0.iter().any(|(tiles, _)| *tiles == frame.tiles);
             let icons = cache.render(renderer, &frame)?;
             let bytes = deck::bundle_icons(&icons)?;
             let timing = device
                 .send(1, &bytes)
                 .with_context(|| format!("page={} bytes={}", frame.page.id(), bytes.len()))?;
+            if let Some(trace) = trace {
+                trace.sent(&frame, received, timing, bytes.len(), cached);
+            }
             let preview = frame
                 .clock_preview
                 .as_deref()
@@ -165,6 +173,7 @@ fn write(
                     frame,
                     icons,
                     preview,
+                    trace_id: trace.map(|t| t.id),
                 }),
                 timing,
             ))
@@ -191,6 +200,8 @@ pub struct Output {
     clock_due: Instant,
     failures: u8,
     probe_at: Option<Instant>,
+    trace: Option<Trace>,
+    frame_id: u64,
 }
 
 impl Output {
@@ -240,6 +251,8 @@ impl Output {
                 clock_due: now,
                 failures: 0,
                 probe_at: None,
+                trace: None,
+                frame_id: 0,
             },
             commands,
             results,
@@ -253,8 +266,44 @@ impl Output {
     pub fn update(&mut self, app: &App, now: chrono::DateTime<chrono::Utc>) {
         let frame = Frame::new(app, now);
         if self.wanted.as_deref() != Some(&frame) {
+            if self
+                .wanted
+                .as_ref()
+                .is_none_or(|prev| prev.view != frame.view)
+            {
+                self.trace = None;
+            }
             self.wanted = Some(Arc::new(frame));
         }
+    }
+
+    pub fn trace_frame(&mut self, origin: Option<Instant>) {
+        if origin.is_none() || self.sent == self.wanted || self.animation_pending() {
+            self.trace = None;
+            return;
+        }
+        if self.trace.is_some() {
+            return;
+        }
+        self.trace = origin.map(|origin| {
+            self.frame_id += 1;
+            let ready = Instant::now();
+            let wait = if self.probe_at.is_some() {
+                "recovery"
+            } else if self.busy {
+                "writer"
+            } else if self.next_frame > ready {
+                "frame-gap"
+            } else {
+                "ready"
+            };
+            Trace {
+                origin,
+                ready,
+                id: self.frame_id,
+                wait,
+            }
+        });
     }
 
     pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
@@ -318,11 +367,12 @@ impl Output {
                     }
                     self.pacing.started_animation(now);
                 }
-                self.dispatch(if animation && self.partial_enabled {
+                let command = if animation && self.partial_enabled {
                     Command::Wide(frame.clone())
                 } else {
-                    Command::Screen(frame.clone())
-                })?;
+                    Command::Screen(frame.clone(), self.trace.take())
+                };
+                self.dispatch(command)?;
             }
         }
         Ok(())
@@ -439,7 +489,7 @@ mod tests {
     }
 
     fn screen(commands: &Receiver<Command>, page: u8) -> Done {
-        let Command::Screen(frame) = commands.try_recv().unwrap() else {
+        let Command::Screen(frame, _) = commands.try_recv().unwrap() else {
             panic!("expected screen")
         };
         assert_eq!(frame.page.id(), page);
@@ -447,6 +497,7 @@ mod tests {
             frame,
             icons: Icons::new(),
             preview: None,
+            trace_id: None,
         })
     }
 
@@ -1015,10 +1066,11 @@ mod tests {
             out.poll(at).unwrap();
             let done = match commands.try_recv().unwrap() {
                 Command::Wide(frame) if partial => Done::Animation(frame),
-                Command::Screen(frame) if !partial => Done::Screen(Sent {
+                Command::Screen(frame, _) if !partial => Done::Screen(Sent {
                     frame,
                     icons: Icons::new(),
                     preview: None,
+                    trace_id: None,
                 }),
                 _ => panic!(),
             };
@@ -1112,3 +1164,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod round_trip;

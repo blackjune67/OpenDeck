@@ -1,4 +1,5 @@
 import React from "react";
+import { useDisplayTiming } from "./useDisplayTiming.js";
 import { useT } from "../i18n/i18n.jsx";
 import { IDENTITY, WIDE_KEY } from "../../domain/deckSlots.js";
 import { screenLabel, slotName } from "./slotLabels.js";
@@ -8,11 +9,12 @@ import { screenLabel, slotName } from "./slotLabels.js";
 // With onSelect the keys can be picked so an inspector can describe them.
 export default function ScreenPreview({ screen, selected, onSelect }) {
   const t = useT();
+  const timing = useDisplayTiming(screen);
   const keys = screen?.keys || [];
   const [broken, setBroken] = React.useState({});
   if (!keys.some((k) => k.icon || k.title)) return <p className="preview-empty">{t("status.noScreen")}</p>;
   return (
-    <div className="preview-keys">
+    <div ref={timing} className="preview-keys">
       {IDENTITY.map((i) => {
         const slot = `btn:${i}`;
         const k = keys.find((x) => x.slot === slot);
