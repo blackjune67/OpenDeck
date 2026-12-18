@@ -30,6 +30,8 @@
 
 /* quick setup */
 .quick-setup {
+  /* Rows wrap by the card's own width, not the window's. */
+  container: quick-setup / inline-size;
   display: grid;
   gap: 12px;
   padding: 16px 18px;
@@ -109,24 +111,121 @@
   font-size: 13px;
 }
 
+/* Under the chips: a thin rule, then the input or note with its buttons right after it. */
 .setup-plan {
   display: grid;
-  gap: 12px;
-  padding: 14px;
-  background: var(--card-2);
-  border: 1px solid var(--hair);
-  border-radius: var(--r);
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+/* A note or the app picker, then cancel and the main action, from the left. */
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setup-row > .quick-note {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.setup-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.setup-note .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+/* The new folder: label, field, buttons; the note under the field. */
+.setup-field {
+  display: grid;
+  grid-template-columns: auto minmax(200px, 340px) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  justify-content: start;
+}
+
+.setup-field > .setup-label {
+  margin-right: 8px;
+}
+
+.setup-field > .setup-note {
+  grid-column: 2 / -1;
+}
+
+.setup-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.setup-input > .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--text-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.setup-input > .control {
+  width: 100%;
+  min-height: 40px;
+  padding-left: 38px;
+}
+
+/* Too narrow for the field at 200px beside the buttons: the buttons go under the field. */
+@container quick-setup (max-width: 620px) {
+  .setup-field {
+    grid-template-columns: auto minmax(0, 340px);
+  }
+
+  .setup-field > .setup-actions {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 2px;
+  }
+
+  .setup-field > .setup-note {
+    grid-column: 2;
+  }
+}
+
+/* Narrower still: the label goes above the field. */
+@container quick-setup (max-width: 380px) {
+  .setup-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup-field > .setup-actions,
+  .setup-field > .setup-note {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  /* The note stays under the field, the buttons under the note (tab order is unchanged). */
+  .setup-field > .setup-actions {
+    order: 1;
+  }
 }
 
 .setup-preview {
   display: grid;
   gap: 8px;
-}
-
-.setup-name {
-  display: grid;
-  gap: 6px;
-  max-width: 320px;
 }
 
 .setup-plan > .error-text {
@@ -192,9 +291,13 @@
 
 .setup-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex: none;
+  align-items: center;
   gap: 8px;
+}
+
+.setup-actions .btn {
+  min-height: 38px;
 }
 
 /* main area + inspector */
