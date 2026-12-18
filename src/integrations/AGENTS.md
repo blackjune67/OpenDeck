@@ -9,7 +9,7 @@ Owns external machine and market data, and the Claude Code status-line connectio
 | Local/SSH machines, volumes, Mole collection and action | `machines.rs` |
 | Machines/Device Detail presentation | `machines.rs`: `render`, `detail` |
 | Market views, fetching, and Stocks tiles | `market.rs`: `VIEWS`, `Market::refresh`, `render` |
-| Status-line input, cache age and pass-through | `claude_statusline.rs` |
+| Status-line input, cache age and pass-through | `claude_statusline/mod.rs` |
 | Status-line setup, restoration, and renamed binary handling | `claude_statusline/connection.rs` |
 | Intent execution and worker deduplication | `../runtime/executor.rs` |
 
