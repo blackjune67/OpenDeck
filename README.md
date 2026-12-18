@@ -2,85 +2,99 @@
 
 **English** | [한국어](README.ko.md)
 
-> Inspired by [AgentDeck](https://github.com/blackjune67/agentdeck). OpenDeck began as its Rust port.
+OpenDeck turns your **Ulanzi D200 or D200X** into a Mac launcher and status display. Open a folder of work apps, check how much Claude Code or Codex usage you have left, or glance at your Mac’s CPU load without switching windows. You can set up the entire layout in a local web dashboard before plugging in a deck.
 
-OpenDeck turns an Ulanzi **D200** or **D200X** stream deck into a status board and launcher for your Mac. Its keys show AI coding usage, machine health, stocks and a clock. You arrange keys, profiles and settings in a local web dashboard.
-
-- **AI usage at a glance**: remaining 5-hour and weekly allowances for Claude Code, Codex and Agy, with weekly pace.
-- **Machines**: CPU, memory, disk and external volumes for this Mac and SSH hosts, plus Mole cleanup.
-- **Stocks**: a Korean market heatmap and portfolio from Naver data.
-- **Launcher**: Mac apps, built-in actions and nested folders on the home pages. You can keep up to five profiles.
-- **D200X controls**: assign actions to the two physical buttons and three knobs. The D200 has keys only, so the dashboard shows only keys for it.
-- **Wide clock key**: animated clock faces, chosen per profile.
-- **Web dashboard**: live deck preview, profile editor and settings at `http://127.0.0.1:8765`. It has auto, dark and light themes, in Korean and English.
-
-## Requirements
-
-- A Mac with Apple Silicon
-- An Ulanzi D200 or D200X connected over USB. The dashboard also works without a device.
-- [Rust](https://rustup.rs) (stable) to build. You need Node.js only to change the dashboard source.
+> A big thank-you to [@jakeparkcolde](https://github.com/jakeparkcolde) for creating [AgentDeck](https://github.com/jakeparkcolde/agentdeck). OpenDeck began as a Rust port of AgentDeck.
 
 ## Quick start
 
+You’ll need an Apple Silicon Mac, Git and [stable Rust](https://rustup.rs). The dashboard is bundled with OpenDeck. You only need Node.js if you change the dashboard source.
+
+### 1. Start the dashboard
+
+You can leave the deck unplugged. If it’s already connected, quit **Ulanzi Studio** first. These commands build the `develop` branch described in this guide.
+
 ```sh
-git clone https://github.com/blackjune67/OpenDeck.git
+git clone --branch develop https://github.com/blackjune67/OpenDeck.git
 cd OpenDeck
-cp config.example.json config.json
+cp -n config.example.json config.json
 cargo build --locked --release
 ./target/release/opendeck
 ```
 
-Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+Keep the terminal open and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). **Status** shows whether a deck is connected. You can continue even if it says **Disconnected**.
 
-- **Quit Ulanzi Studio first.** Only one app can drive the deck at a time. A file lock also keeps a second OpenDeck from writing to the same device.
-- OpenDeck reads `config.json` from the current directory. Use `--config PATH` to pick another file. Changes saved in the dashboard are written back to that file.
-- If you build with `--target aarch64-apple-darwin`, the binary is at `target/aarch64-apple-darwin/release/opendeck` instead. Run the binary from the same build you just made.
+OpenDeck saves your changes to `config.json` in the current directory. The example includes sample SSH hosts and stocks. Replace or remove them in **Settings** to match your setup. To stop OpenDeck, press `Ctrl+C`. To start it again, run `./target/release/opendeck` from the same directory.
+
+### 2. Save your first app key
+
+1. Open **Profiles & inputs** and select an empty Home slot from 1 to 10. Slot 2 is empty in the default layout.
+2. Choose **Pick installed app**, then select an app you use often.
+3. Click **Save / Apply**. Reload the dashboard and check that the app is still in that slot.
+
+The active profile syncs when you connect the deck. Press that key to launch the app.
+
+### 3. Check usage for one AI service
+
+Go to **Settings → Integrations → Usage**. Pick a service you already use. If its switch is off, turn it on and confirm with **Connect**. The change takes effect immediately.
+
+| Service | How to get the first reading |
+| --- | --- |
+| Claude Code | Run Claude Code in a terminal on this Mac. After connecting, send a prompt and wait for the next response. The web and desktop apps alone do not update this reading. |
+| Codex | Sign in to Codex on this Mac and use it once. OpenDeck enables Codex by default and can read recent session records if the live lookup fails. |
+| Agy | Sign in with `agy`. When connecting, leave the SSH host blank for this Mac or enter the host where you run Agy. |
+
+Check **5h remaining**, **Weekly remaining** and **Last updated** in the service row. If a value is **Unavailable**, check the message in that row. A missing reading does not mean you’ve used up your allowance.
+
+**Claude Code users** — OpenDeck backs up your status line command and keeps it running. Before uninstalling OpenDeck, turn off the Claude Code switch and confirm **Disconnect** to restore the original command.
+
+## Connect and use the deck
+
+Quit Ulanzi Studio, connect the D200 or D200X over USB and check **Status**. Only one app can control the deck at a time. A file lock prevents a second OpenDeck process from writing to the same device.
+
+### What to press
+
+| On the deck | What you can do |
+| --- | --- |
+| Home | Launch apps and open folders or features with keys 1–10. Keys 11–14 use the profile’s assignments or page defaults. |
+| Summary → Limits | Compare AI usage and weekly pace. Tap a service to see its 5-hour and weekly balances and reset times. |
+| Machines → Device detail | Check CPU, memory, disks and external volumes on this Mac or an SSH host. Select a machine for details and Mole cleanup. |
+| Stocks | View the Korean market heatmap and your portfolio using Naver data. Tap the wide key or the center key to cycle through six views. |
+
+- **Go up one level** by holding the wide key (14) for at least 0.8 seconds and releasing it while it shows the clock or stock indices.
+- **Change pages** with Previous and Next on Home or inside a folder. To switch directly between Summary, Machines and Stocks, enable **Settings → Device → Switch screens with Previous and Next** and save.
+- **Change brightness** by holding the center key. It cycles through 20, 50, 80 and 100.
+
+### Customize your layout
+
+In **Profiles & inputs**, create up to five profiles. Use **Quick setup** to add feature keys or folders, or assign individual apps and actions. Deleted profiles go to the trash.
+
+- **Home and folders** — Browsing a folder in the dashboard lets you inspect its keys. The editor follows the next move on the deck unless you have unsaved changes. Save or discard them to resume following.
+- **Feature screens** — Summary, Limits, Machines, Device detail and Stocks control all 14 display keys. Choose **Edit Home** to change shortcuts while the deck stays on its current screen.
+- **D200X** — Assign actions to the two physical buttons and three knobs. They keep their profile actions across screens. The D200 has display keys only.
+- **Clock** — Select key 14 on Home, leave it on **Page default** and choose one of six designs under **Clock face**. The clock animates on the deck, including in folders. The dashboard preview updates once a minute.
 
 ### Permissions
 
 Brightness and volume keys work best with **Accessibility** permission, which also shows the macOS overlay. If you start OpenDeck from a terminal, allow that terminal in **System Settings → Privacy & Security → Accessibility**, then restart OpenDeck. Without the permission, brightness and volume still change, but the overlay does not appear.
 
-## Using the deck
+## Settings and troubleshooting
 
-| Page | What it shows |
-| --- | --- |
-| Home | Your shortcuts, apps and folders (slots 1–10), plus profile keys 11–14 |
-| Summary | Claude Code, Codex and Agy usage side by side, with weekly pace |
-| Limits | 5-hour and weekly balances and reset times for one service |
-| Machines | Local and SSH machines, external volumes, Mole health |
-| Stocks | Market heatmap and portfolio |
-| Device detail | CPU, memory, disk and Mole cleanup for one machine |
+The dashboard supports English and Korean. Under **Appearance**, choose **Auto**, **Dark** or **Light**.
 
-- In **Profiles & inputs**, you can browse the active profile’s pages and folders. The dashboard follows the next screen change on the deck. Unsaved edits keep the editor in place until you save or discard them.
-- Summary, Limits, Machines, Device detail and Stocks each control all 14 display keys. In **Profiles & inputs**, choose **Edit Home** to change Home keys without leaving the current screen on the deck. D200X physical buttons and knobs keep their profile actions on every screen.
-- Any of slots 1–10, on any Home page or in a folder, can hold an action such as volume, brightness or a page. A config from an older OpenDeck keeps working as before; **Profiles & inputs** offers to move its key actions into the layout once, after a preview, and first copies the config file to a `.backups` folder next to it.
+OpenDeck serves the dashboard only on `127.0.0.1`. Set `dashboard_web.port` to change the port or `dashboard_web.enabled` to `false` to turn it off. Restart OpenDeck after changing either setting.
 
-  > **After the move, do not run an older OpenDeck on the same config.** An older version does not know the new layout: actions moved into Home slots would not work or show correctly there. To go back to an older version, quit OpenDeck, copy the backup (`<config>.backups/<name>-before-layout-format-2-<time>.json`, for example `config.json.backups/config-before-layout-format-2-20261218-030120.358775.json`) over the config file, then start the older version. If an older version did save keys 1–10 again, nothing is lost: the deck ignores them and **Profiles & inputs** offers to move them, with a new backup.
-- By default, Previous and Next keep you on the current Summary, Machines or Stocks screen. To move directly between them, turn on **Settings → Device → Switch screens with Previous and Next** and save. Home and folder paging work either way.
-- Hold the center key to cycle brightness through 20, 50, 80 and 100.
-- On Stocks, tap the wide key to cycle through the same six views as the center key.
-- When the wide key (14) shows the clock or stock indices, hold it for 0.8 seconds and release to go up one level.
-- Folder clocks animate on the deck. Animation pauses for 350 ms after a screen change and while you hold the wide key. The dashboard clock updates once a minute. If a partial write fails, the deck also uses minute updates until it reconnects.
+- **Using a different config** — Run `./target/release/opendeck --config PATH`. Dashboard changes are saved to that file.
+- **Built with `--target aarch64-apple-darwin`** — Run `./target/aarch64-apple-darwin/release/opendeck`.
+- **Clock pauses** — Animation pauses for 350 ms after a screen change and while you hold the wide key. If a partial write fails, the clock updates once a minute until the deck reconnects.
 
 `warning: slow HID` means your Mac is taking longer than expected to send data to the deck. OpenDeck slows the clock animation from 15 to 5 to 1 fps and pauses it during severe delays. When you navigate, OpenDeck sends the new screen ahead of routine connection checks once the current transfer succeeds. If a write fails, it checks the connection first. If warnings persist, try connecting the deck directly to your Mac without a USB hub.
 
-## Web dashboard
+### Moving an older layout
 
-| Screen | Use it to |
-| --- | --- |
-| Status | See whether the deck is connected and what it shows right now. On a D200X, the buttons and knobs appear with their actions. |
-| Profiles & inputs | Arrange home pages, apps and folders, and assign keys, buttons and knobs per profile. **Quick setup** adds ready-made sets. Deleted profiles go to a trash. |
-| Settings | Device, dashboard, machines, stocks and integrations |
+- Any of slots 1–10, on any Home page or in a folder, can hold an action such as volume, brightness or a page. A config from an older OpenDeck keeps working as before; **Profiles & inputs** offers to move its key actions into the layout once, after a preview, and first copies the config file to a `.backups` folder next to it.
 
-The server listens only on `127.0.0.1`. To turn it off, set `dashboard_web.enabled` to `false`. To use another port, change `dashboard_web.port`. OpenDeck reads both at startup.
-
-### Integrations
-
-Open **Settings → Integrations**.
-
-- **Claude Code**: choose **Connect** once. OpenDeck adds itself to Claude Code's status line and keeps your existing status line command. Usage appears after your next Claude Code response. Before uninstalling, choose **Disconnect** to restore the original setting.
-- **Codex**: on by default. It uses the Codex sign-in already on this Mac.
-- **Agy**: run `agy` to sign in, then choose **Connect**. Leave the SSH host blank to use this Mac, or enter a host to read a remote install.
+  > **After the move, do not run an older OpenDeck on the same config.** An older version does not know the new layout: actions moved into Home slots would not work or show correctly there. To go back to an older version, quit OpenDeck, copy the backup (`<config>.backups/<name>-before-layout-format-2-<time>.json`, for example `config.json.backups/config-before-layout-format-2-20261218-030120.358775.json`) over the config file, then start the older version. If an older version did save keys 1–10 again, nothing is lost: the deck ignores them and **Profiles & inputs** offers to move them, with a new backup.
 
 ## Development
 
