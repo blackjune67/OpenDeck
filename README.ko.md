@@ -131,10 +131,11 @@ Apple Silicon Mac에 Rust 안정 버전과 Xcode 명령줄 도구를 설치하�
 
 ```sh
 ./packaging/macos/build.sh
-./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.1-arm64.dmg
+version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+./packaging/macos/verify.sh "target/dmg/OpenDeck-${version}-arm64.dmg"
 ```
 
-파일 이름에는 `Cargo.toml`의 버전이 들어가요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
+파일 이름에는 `Cargo.toml`의 버전이 들어가요. 다음 배포 번호를 정할 때는 [버전 및 배포 규칙](VERSIONING.md)을 참고하세요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
 
 기본 빌드는 로컬 테스트용 임시 서명을 사용해요. 배포용 빌드에서는 `DEVELOPER_ID_APPLICATION`에 서명 인증서의 전체 이름을, `NOTARY_PROFILE`에 키체인에 저장한 `notarytool` 프로필 이름을 설정하세요. 두 값이 모두 있으면 스크립트가 앱과 DMG에 서명하고 Apple에 DMG를 제출해 [공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)을 받은 뒤 공증 티켓을 첨부해 파일을 완성해요.
 

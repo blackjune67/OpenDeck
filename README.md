@@ -131,10 +131,11 @@ On an Apple Silicon Mac with stable Rust and the Xcode Command Line Tools, run t
 
 ```sh
 ./packaging/macos/build.sh
-./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.1-arm64.dmg
+version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+./packaging/macos/verify.sh "target/dmg/OpenDeck-${version}-arm64.dmg"
 ```
 
-The filename uses the version in `Cargo.toml`. Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
+The filename uses the version in `Cargo.toml`. See the [versioning and release policy (Korean)](VERSIONING.md). Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
 
 The default build uses an ad hoc signature for local testing. For distribution, set `DEVELOPER_ID_APPLICATION` to the full signing identity and `NOTARY_PROFILE` to a stored `notarytool` Keychain profile before running the build. With both set, the script signs the app and DMG, submits the DMG to Apple for [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and staples the ticket.
 
