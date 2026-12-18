@@ -4,6 +4,9 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
+[package.metadata.macos]
+build-number = 118
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"

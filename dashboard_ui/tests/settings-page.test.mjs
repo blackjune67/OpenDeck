@@ -60,7 +60,7 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("general").props["aria-selected"], true);
   assert.equal(s.tab("device").props.tabIndex, -1);
   await s.click(s.tab("device"));
-  assert.deepEqual(s.rowPaths(), ["device_brightness", "device_model", "feature_page_switching"]);
+  assert.deepEqual(s.rowPaths(), ["device_brightness", "feature_page_switching"]);
   assert.equal(store["opendeck.settingsTab"], "device");
   await s.key(s.tab("device"), "ArrowDown");
   assert.equal(s.tab("dashboard").props["aria-selected"], true);

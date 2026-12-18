@@ -112,6 +112,9 @@
 }
 
 .device-pill {
+  anchor-name: --device-trigger;
+  border: 0;
+  min-height: 32px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -125,20 +128,51 @@
   white-space: nowrap;
 }
 
+.device-pill:hover, .device-pill:has(+ :popover-open) { background: var(--raised); }
+.device-pill .icon { width: 13px; height: 13px; transform: rotate(90deg); }
+
+.device-options {
+  position: fixed;
+  inset: var(--menu-top) clamp(8px, var(--menu-right), 100vw - 136px) auto auto;
+  margin: 0;
+  padding: 4px;
+  width: 128px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--float);
+}
+
+/* Follow the trigger when the window resizes or the toolbar scrolls. */
+@supports (position-anchor: --device-trigger) {
+  .device-options {
+    position-anchor: --device-trigger;
+    top: calc(anchor(bottom) + 6px);
+    right: clamp(8px, anchor(right), 100vw - 136px);
+  }
+}
+
+.device-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: transparent;
+  font: 510 13px/1.4 var(--mono);
+}
+
+.device-options button:hover, .device-options button:focus-visible { background: var(--fill-4); }
+.device-options .icon { color: var(--indicator); }
+
 .device-model {
   overflow: hidden;
   color: var(--text);
   font-family: var(--mono);
   text-overflow: ellipsis;
-}
-
-.device-pill .device-model + .device-state::before {
-  content: "· ";
-  color: var(--faint);
-}
-
-.device-state {
-  color: var(--muted);
 }
 
 .lamp {

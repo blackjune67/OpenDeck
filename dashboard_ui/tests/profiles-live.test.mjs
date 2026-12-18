@@ -14,7 +14,7 @@ const at = (view_id, folder_path = [], layout_page = 0, page = 0) => ({ profile_
 const liveAt = (view) => ({ active_profile: view.profile_id, page: view.page, connected: true, model: "D200", view });
 const deckState = (view, extra) => ({
   actions, revision: 1, slots: [], global_assignments: {}, live: liveAt(view),
-  model: extra ? { model: "D200X", source: "auto", extra_inputs: true } : { model: "D200", source: "auto", extra_inputs: false },
+  model: extra ? { model: "D200X", source: "manual", extra_inputs: true } : { model: "D200", source: "manual", extra_inputs: false },
   profiles: {
     active: "A", trash: [], max_active: 5, max_trash: 5,
     items: [{ id: "A", name: "PA", assignments: {}, physical: { "phys:0": "volume_up" }, home_pages: [row("", "", "", "", work)] }],
@@ -87,6 +87,7 @@ test("a new place id on the first home page never takes the keys away while read
   const s = await setup(t);
   await s.state(at("v1"));
   assert.equal(s.cls("home-key").length, 10);
+  assert.doesNotMatch(s.text(s.cls("page-head")[0]), /Home|홈/);
   // A save or a reconnect gives the same place a new id; the reads still answer v1.
   for (const id of ["v2", "v3"]) {
     await s.state(at(id));

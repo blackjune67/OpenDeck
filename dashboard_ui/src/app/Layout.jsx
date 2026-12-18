@@ -1,18 +1,18 @@
 import React from "react";
 import { Link, Outlet } from "@tanstack/react-router";
+import { DevicePicker } from "../shared/deck/DevicePicker.jsx";
 import { useLive } from "../shared/live/live.jsx";
 import { LangSwitch, useT } from "../shared/i18n/i18n.jsx";
 import { ThemeSwitch } from "../shared/theme/theme.jsx";
 
 export default function Layout() {
-  const { live } = useLive();
+  const { live, connected } = useLive();
   const t = useT();
   const nav = [
     { to: "/", label: t("nav.status"), exact: true },
     { to: "/profiles", label: t("nav.profiles") },
     { to: "/settings", label: t("nav.settings") },
   ];
-  const on = !!live?.connected;
   return (
     <div className="shell">
       <header className="topbar">
@@ -30,17 +30,7 @@ export default function Layout() {
           ))}
         </nav>
         <div className="topbar-right">
-          <span className={`device-pill${on ? " is-on" : ""}`}>
-            <span className={`lamp${on ? " is-on" : ""}`} aria-hidden="true" />
-            {live ? (
-              <>
-                <span className="device-model">{live.model}</span>
-                <span className="device-state">{t(on ? "status.connected" : "status.disconnected")}</span>
-              </>
-            ) : (
-              <span className="device-state">{t("device.none")}</span>
-            )}
-          </span>
+          <DevicePicker live={live} connected={connected} />
           <ThemeSwitch />
           <LangSwitch />
         </div>

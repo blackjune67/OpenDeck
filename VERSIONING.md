@@ -45,11 +45,13 @@ macOS 및 D200·D200X 조합에서 설치, 주요 입력, 설정 저장, 이전 
 | --- | --- | --- |
 | Cargo.toml 및 Cargo.lock의 opendeck 항목 | `0.2.0` | 원본 수정 후 Cargo로 잠금 파일 갱신 |
 | 앱 표시 버전 `CFBundleShortVersionString` | `0.2.0` | 빌드 시 자동 입력 |
-| 앱 빌드 버전 `CFBundleVersion` | `0.2.0` | 현재는 표시 버전과 동일 |
+| 앱 빌드 번호 `CFBundleVersion` | `117` | Cargo.toml의 `[package.metadata.macos].build-number` |
 | DMG | `OpenDeck-0.2.0-arm64.dmg` | 빌드 시 자동 생성 |
 | Git 태그 및 GitHub Release | `v0.2.0` | 검증한 배포 커밋에만 사용 |
 
-[Info.plist](packaging/macos/Info.plist)의 `0.0.0`은 빌드용 자리표시자다.
+정보 창에서 `0.2.0 (117)`은 표시 버전과 내부 빌드 번호다. 첫 번호는 도입 시점의 커밋 수인 117이다.
+새 빌드를 배포할 때마다 `build-number`를 이전보다 큰 정수로 올린다. 표시 버전이 바뀌어도 초기화하지 않는다.
+같은 소스를 다시 빌드할 때는 유지한다. [Info.plist](packaging/macos/Info.plist)의 두 버전 값은 빌드 시 자동으로 채워진다.
 배포한 태그와 파일은 교체하지 않는다. 이미 사용자에게 전달한 파일을 다시 빌드해 배포할 때도
 다음 번호를 쓴다. 같은 버전으로 로컬에서 빌드하면 같은 이름의 DMG가 덮어써지므로 배포본은 별도로 보관한다.
 
@@ -66,7 +68,7 @@ cargo test --locked --all-targets
 ./packaging/homebrew/test-cask.sh
 ```
 
-4. 최종 DMG에서 복사한 앱의 두 버전 값이 원본과 일치하는지 확인한다. 새 설치와 기존 설치 양쪽을 시험한다.
+4. 최종 DMG에서 복사한 앱의 표시 버전과 빌드 번호가 Cargo.toml의 각 값과 일치하는지 확인한다. 새 설치와 기존 설치 양쪽을 시험한다.
    커뮤니티 배포본에는 Apple 미공증 사실과 첫 실행 절차를 안내한다. 일반 로컬 테스트용 DMG는 배포하지 않는다.
 5. 검증한 커밋과 태그, DMG, SHA-256, 지원 환경, 변경 사항 및 필요한 사용자 조치를 같은 릴리스에 기록한다.
    현재 CI는 태그 생성과 외부 배포를 수행하지 않는다.
@@ -82,7 +84,7 @@ cargo test --locked --all-targets
   [Apple 서명·공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)을 완료한
   최종 DMG를 대상으로 Sparkle의 `generate_appcast`를 실행해 업데이트 서명과 목록을 만든다.
 - [배포 피드](https://sparkle-project.org/documentation/publishing/)의 `sparkle:version`은 `CFBundleVersion`과 맞춘다.
-  이전 배포보다 반드시 커야 한다. 표시 버전과 빌드 번호를 분리할 경우 먼저 빌드 스크립트와 검증 절차를 함께 변경한다.
+  이전 배포보다 반드시 커야 한다. 사용자에게 보여 주는 `sparkle:shortVersionString`에는 앱 표시 버전을 쓴다.
 - 지원하는 macOS 26·27 범위를 피드에도 반영한다. GitHub Releases 초안에 버전별 DMG와
   `appcast.xml`을 함께 올린다. 다운로드 파일을 대조한 뒤 Latest로 공개해 고정 피드 주소를 갱신한다.
 - 설치 전 저장하지 않은 변경을 확인하고, 앱 종료 시 Rust 프로세스가 USB와 포트를 반환하도록 한다.

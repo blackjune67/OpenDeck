@@ -34,9 +34,9 @@ codesign --verify --deep --strict "$app"
 contents="$app/Contents"
 plist="$contents/Info.plist"
 version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
-for key in CFBundleShortVersionString CFBundleVersion; do
-    [[ $(plutil -extract "$key" raw "$plist") == "$version" ]]
-done
+[[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]]
+[[ $(plutil -extract CFBundleVersion raw "$plist") == "$(packaging/macos/build-number.sh)" ]]
+[[ -n $(plutil -extract NSHumanReadableCopyright raw "$plist") ]]
 if [[ ${2:-} == --community ]]; then
     [[ $(plutil -extract OpenDeckCommunityBuild raw "$plist") == true ]]
     [[ ! -e "$contents/Frameworks/Sparkle.framework" ]]

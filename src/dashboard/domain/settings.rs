@@ -15,6 +15,8 @@ pub fn snapshot(cfg: &Value, revision: u64) -> Value {
         .map(|spec| {
             let path = spec["path"].as_str().unwrap();
             let current = path.split('.').try_fold(cfg, |v, key| v.get(key));
+            // Older configs used null for automatic model selection.
+            let current = current.filter(|v| path != "device_model" || !v.is_null());
             (path.into(), current.unwrap_or(&spec["default"]).clone())
         })
         .collect();
@@ -63,13 +65,13 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
             value.is_null() || value.is_string(),
             "must be text or empty",
         ),
-        "enum" | "enum_int" | "enum_null" => {
+        "enum" | "enum_int" => {
             let matches = if kind == "enum_int" {
                 value
                     .as_f64()
                     .is_some_and(|v| options.iter().any(|o| o.as_f64() == Some(v)))
             } else {
-                options.contains(value) || (kind == "enum_null" && value.is_null())
+                options.contains(value)
             };
             (!matches).then(|| {
                 let options = options
@@ -80,12 +82,7 @@ fn validate(spec: &Value, value: &Value) -> Option<String> {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                let choices = if kind == "enum_null" {
-                    "empty or one of"
-                } else {
-                    "one of"
-                };
-                format!("must be {choices} [{options}]")
+                format!("must be one of [{options}]")
             })
         }
         "slot_list" => valid(

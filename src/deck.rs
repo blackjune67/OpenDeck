@@ -619,13 +619,6 @@ impl Device {
         Ok((open()?, open()?))
     }
 
-    pub fn product(&self) -> String {
-        self.handle
-            .get_product_string()
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    }
     pub fn send(&self, cmd: u16, data: &[u8]) -> Result<TransferTime> {
         transfer::send(cmd, data, |report| self.handle.write(report))
     }

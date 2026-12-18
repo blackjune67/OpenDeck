@@ -28,23 +28,19 @@ pub struct Slot {
     pub down: bool,
     pub rotation: bool,
 }
-pub fn model(product: &str, cfg: &Value) -> bool {
-    model_info(product, cfg).0 == "D200X"
+pub fn has_extra_inputs(cfg: &Value) -> bool {
+    model_info(cfg).0 == "D200X"
 }
-pub fn model_info(product: &str, cfg: &Value) -> (&'static str, &'static str) {
-    let product = product.to_uppercase().replace(' ', "");
-    if product.contains("D200X") {
-        ("D200X", "auto")
-    } else if product.contains("D200") {
-        ("D200", "auto")
-    } else {
-        match cfg["device_model"].as_str() {
-            Some("D200X") => ("D200X", "manual"),
-            Some("D200") => ("D200", "manual"),
-            _ => ("D200", "default"),
-        }
+
+pub fn model_info(cfg: &Value) -> (&'static str, &'static str) {
+    // Unset and legacy null settings enable only the shared screen keys.
+    match cfg["device_model"].as_str() {
+        Some("D200X") => ("D200X", "manual"),
+        Some("D200") => ("D200", "manual"),
+        _ => ("D200", "default"),
     }
 }
+
 pub fn decode(ev: Event, extra: bool, cfg: &Value) -> Option<Slot> {
     let idx = i64::from(ev.index);
     let wire = &cfg["d200x_wire"];
@@ -729,7 +725,13 @@ impl Mac {
                     native_key,
                     |k| media_remote(k).unwrap_or(false),
                     // Mute has no Now Playing command; AppleScript toggles it without accessibility.
-                    |k| if k == MUTE_KEY { toggle_mute() } else { script_key(k) },
+                    |k| {
+                        if k == MUTE_KEY {
+                            toggle_mute()
+                        } else {
+                            script_key(k)
+                        }
+                    },
                 );
                 return;
             }
@@ -830,6 +832,26 @@ mod tests {
     }
 
     #[test]
+    fn only_explicit_d200x_enables_extra_inputs() {
+        for cfg in [
+            json!({}),
+            json!({"device_model":null}),
+            json!({"device_model":"auto"}),
+        ] {
+            assert_eq!(model_info(&cfg), ("D200", "default"));
+            assert!(!has_extra_inputs(&cfg));
+        }
+        assert_eq!(
+            model_info(&json!({"device_model":"D200"})),
+            ("D200", "manual")
+        );
+        assert_eq!(
+            model_info(&json!({"device_model":"D200X"})),
+            ("D200X", "manual")
+        );
+    }
+
+    #[test]
     fn assignments_profiles_models_and_overlays() {
         let config = json!({
             "device_brightness":50,"device_model":"D200X",
@@ -837,8 +859,7 @@ mod tests {
             "profiles":{"active":"B","items":[{"id":"A","assignments":{}},{"id":"B","assignments":{"btn:0":"brightness_down","btn:1":"none","btn:2":"device_brightness_up"}}]}
         });
         assert_eq!(level_index(&config), 1);
-        assert!(model("ulanzi", &config));
-        assert!(!model("D200", &config));
+        assert!(has_extra_inputs(&config));
         let display = |slot| action_tile(&config, assignment(&config, slot).unwrap(), true);
         let brightness = display("btn:0");
         let deck = display("btn:2");
@@ -901,19 +922,47 @@ mod tests {
         // Profile keys follow the deck language: Korean names and headers on a Korean deck.
         let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","name":"Work"}]}});
         for (id, ko, en) in [
-            ("volume_up", ("음량", "음량 올리기"), ("VOLUME", "Volume up")),
+            (
+                "volume_up",
+                ("음량", "음량 올리기"),
+                ("VOLUME", "Volume up"),
+            ),
             ("media_mute", ("소리 끄기", ""), ("Mute", "")),
             ("media_next", ("다음 곡", ""), ("Next track", "")),
-            ("brightness_down", ("밝기", "화면 밝기 내리기"), ("BRIGHT", "Screen brightness down")),
-            ("device_brightness_up", ("기기", "기기 밝기 올리기"), ("DECK", "Device brightness up")),
-            ("refresh", ("새로고침", "지금 새로고침"), ("REFRESH", "Refresh now")),
-            ("profile_next", ("프로필", "프로필 전환"), ("PROFILE", "Switch profile")),
+            (
+                "brightness_down",
+                ("밝기", "화면 밝기 내리기"),
+                ("BRIGHT", "Screen brightness down"),
+            ),
+            (
+                "device_brightness_up",
+                ("기기", "기기 밝기 올리기"),
+                ("DECK", "Device brightness up"),
+            ),
+            (
+                "refresh",
+                ("새로고침", "지금 새로고침"),
+                ("REFRESH", "Refresh now"),
+            ),
+            (
+                "profile_next",
+                ("프로필", "프로필 전환"),
+                ("PROFILE", "Switch profile"),
+            ),
             ("profile:A", ("프로필", "Work"), ("PROFILE", "Work")),
-            ("page:3", ("페이지", "3페이지로 이동"), ("PAGE", "Go to page 3")),
+            (
+                "page:3",
+                ("페이지", "3페이지로 이동"),
+                ("PAGE", "Go to page 3"),
+            ),
         ] {
             for (lang, (header, title)) in [(false, ko), (true, en)] {
                 let t = action_tile(&cfg, id, lang);
-                assert_eq!((t.header.as_str(), t.title.as_str()), (header, title), "{id} en={lang}");
+                assert_eq!(
+                    (t.header.as_str(), t.title.as_str()),
+                    (header, title),
+                    "{id} en={lang}"
+                );
             }
         }
         assert!(action("does_not_exist", false).is_none());

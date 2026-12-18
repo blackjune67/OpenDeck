@@ -8,7 +8,9 @@ version=${3:?Expected version}
 bundle=com.github.blackjune67.OpenDeck
 prefix="https://github.com/blackjune67/OpenDeck/releases/download/v$version/"
 key=(--account "$bundle")
+build=$("$(dirname "$0")/build-number.sh")
 if [[ $# == 4 ]]; then
+    build=118
     # Smoke tests use an ephemeral key and a different bundle identifier.
     key=(--ed-key-file "$4")
     bundle="$bundle.Test"
@@ -27,7 +29,8 @@ sed -i '' '/<sparkle:minimumSystemVersion>/a\
 read_xml() { xmllint --nonet --xpath "$1" "$feed"; }
 [[ $(read_xml 'count(/rss/channel/item)') == 1 ]]
 [[ $(read_xml 'string(//*[local-name()="bundleIdentifier"])') == "$bundle" ]]
-[[ $(read_xml 'string(//*[local-name()="version"])') == "$version" ]]
+[[ $(read_xml 'string(//*[local-name()="version"])') == "$build" ]]
+[[ $(read_xml 'string(//*[local-name()="shortVersionString"])') == "$version" ]]
 [[ $(read_xml 'string(//*[local-name()="minimumSystemVersion"])') == 26.0 ]]
 [[ $(read_xml 'string(//*[local-name()="maximumSystemVersion"])') == 27.999.999 ]]
 [[ $(read_xml 'string(//enclosure/@url)') == "$prefix$name" ]]

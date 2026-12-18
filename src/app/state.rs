@@ -66,7 +66,7 @@ impl App {
                 device_idx: 0,
             },
             bright_idx: controls::level_index(&cfg),
-            extra_inputs: controls::model("", &cfg),
+            extra_inputs: controls::has_extra_inputs(&cfg),
             presses: Presses::default(),
             data: Data {
                 llms: vec![],

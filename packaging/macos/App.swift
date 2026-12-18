@@ -37,7 +37,7 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
         add(label("Settings…", "설정…"), #selector(openSettings), ",")
         updates.install(in: menu)
         add(label("About OpenDeck", "OpenDeck 정보"), #selector(about))
-        add(label("Show Settings Folder", "설정 폴더 보기"), #selector(showFolder))
+        add(label("Show Settings File and Log", "설정 파일 및 로그 보기"), #selector(showFolder))
         menu.addItem(.separator())
         add(label("Quit OpenDeck", "OpenDeck 종료"), #selector(quit), "q")
         status.menu = menu
@@ -73,7 +73,14 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
     @objc private func showFolder() { NSWorkspace.shared.open(service.directory) }
     @objc private func about() {
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let credits = NSAttributedString(
+            string: label("Developed by @blackjune67", "개발  @blackjune67") + "\n" +
+                    label("Based on AgentDeck by @jakeparkcolde", "원작  AgentDeck · @jakeparkcolde"),
+            attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: style,
+                         .foregroundColor: NSColor.labelColor])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
     @objc private func quit() { NSApp.terminate(nil) }
 
@@ -82,7 +89,7 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
         dialog.messageText = "OpenDeck"
         dialog.informativeText = message
         dialog.addButton(withTitle: label("OK", "확인"))
-        if offerFolder { dialog.addButton(withTitle: label("Show Settings Folder", "설정 폴더 보기")) }
+        if offerFolder { dialog.addButton(withTitle: label("Show Settings File and Log", "설정 파일 및 로그 보기")) }
         NSApp.activate()
         if dialog.runModal() == .alertSecondButtonReturn { showFolder() }
     }

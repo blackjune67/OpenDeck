@@ -228,22 +228,16 @@ impl Dashboard {
         app.sync_view(connected, self.revision);
     }
 
-    pub fn publish(&self, app: &mut App, product: &str, connected: bool) {
+    pub fn publish(&self, app: &mut App, connected: bool) {
         self.sync_view(app, connected);
         self.live.update(
-            live_state(app, product, connected),
+            live_state(app, connected),
             crate::features::usage::providers::codex::enabled(&app.cfg),
             crate::features::usage::providers::agy::host(&app.cfg),
         );
     }
 
-    pub fn api(
-        &mut self,
-        mut req: ApiRequest,
-        app: &mut App,
-        product: &str,
-        connected: bool,
-    ) -> (Reply, bool) {
+    pub fn api(&mut self, mut req: ApiRequest, app: &mut App, connected: bool) -> (Reply, bool) {
         if let Err(reply) = self.open_base(&mut req, app) {
             return (reply, false);
         }
@@ -273,7 +267,7 @@ impl Dashboard {
             }
             Endpoint::Deck => {
                 self.sync_view(app, connected);
-                (Reply::json(200, self.state(app, product, connected)), false)
+                (Reply::json(200, self.state(app, connected)), false)
             }
             Endpoint::Screen => (Reply::json(200, self.screen.state()), false),
             Endpoint::ScreenIcon(index) => {
@@ -285,14 +279,14 @@ impl Dashboard {
             }
             Endpoint::NotFound => (Reply::not_found(), false),
             Endpoint::MigrationPlan => {
-                let extra = crate::controls::model(product, &app.cfg);
+                let extra = crate::controls::has_extra_inputs(&app.cfg);
                 (
                     Reply::json(200, domain::migration::plan(&app.cfg, extra, &RULES)),
                     false,
                 )
             }
             Endpoint::Migrate => {
-                let extra = crate::controls::model(product, &app.cfg);
+                let extra = crate::controls::has_extra_inputs(&app.cfg);
                 match service::migrate(&mut self.file, &app.cfg, &req.body, extra, &RULES) {
                     Err(failure) => (failure_reply(failure, false), false),
                     Ok((cfg, backup)) => {
@@ -301,7 +295,7 @@ impl Dashboard {
                         app.reconcile_view(&previous);
                         self.live.assignments_changed();
                         self.sync_view(app, connected);
-                        let mut state = self.state(app, product, connected);
+                        let mut state = self.state(app, connected);
                         state["backup"] = json!(backup);
                         (Reply::json(200, state), false)
                     }
@@ -311,7 +305,7 @@ impl Dashboard {
                 // A single profile read answers a missing id with a bare code, unlike the commands.
                 let bare_not_found = matches!(command, domain::profile::Command::Get(_));
                 let assignments = matches!(command, domain::profile::Command::SaveAssignments(_));
-                let extra = crate::controls::model(product, &app.cfg);
+                let extra = crate::controls::has_extra_inputs(&app.cfg);
                 let reply = match service::run_profile_command(
                     &mut self.file,
                     &app.cfg,
@@ -335,7 +329,7 @@ impl Dashboard {
                             self.next_generation += 1;
                             self.generations.insert(id.to_owned(), self.next_generation);
                         }
-                        let mut state = self.state(app, product, connected);
+                        let mut state = self.state(app, connected);
                         if let Some(created) = created {
                             state["profile"] = created;
                             Reply::json(201, state)
@@ -399,8 +393,8 @@ impl Dashboard {
         Ok(())
     }
 
-    fn state(&self, app: &App, product: &str, connected: bool) -> Value {
-        let live = live_state(app, product, connected);
+    fn state(&self, app: &App, connected: bool) -> Value {
+        let live = live_state(app, connected);
         let extra = live["model"] == "D200X";
         let mut state = domain::profile::describe(&app.cfg, extra, &RULES);
         state["model"] =
@@ -422,8 +416,8 @@ impl Dashboard {
     }
 }
 
-fn live_state(app: &App, product: &str, connected: bool) -> Value {
-    let (model, model_source) = crate::controls::model_info(product, &app.cfg);
+fn live_state(app: &App, connected: bool) -> Value {
+    let (model, model_source) = crate::controls::model_info(&app.cfg);
     json!({
         "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,

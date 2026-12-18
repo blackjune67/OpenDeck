@@ -91,6 +91,10 @@ Check **5h remaining**, **Weekly remaining** and **Last updated** in the service
 
 Quit Ulanzi Studio, connect the D200 or D200X over USB and check **Status**. Only one app can control the deck at a time. A file lock prevents a second OpenDeck process from writing to the same device.
 
+Click **Choose device** at the top right and select **D200** or **D200X**. OpenDeck saves your choice immediately. Only screen keys are available until you choose a model. To change it later, click the model name in the same spot.
+
+Choose **Show Settings File and Log** from the menu bar to locate `config.json` and the current launch’s `OpenDeck.log` in Finder.
+
 ### What to press
 
 | On the deck | What you can do |

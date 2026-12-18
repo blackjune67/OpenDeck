@@ -49,9 +49,8 @@ xcrun swiftc "${swift[@]}" "$src"/{App,Service,SettingsWindow,Updates}.swift -o 
 xcrun swift "$src/Icon.swift" "$work/OpenDeck.iconset"
 iconutil -c icns "$work/OpenDeck.iconset" -o "$contents/Resources/OpenDeck.icns"
 cp "$src/Info.plist" "$contents/Info.plist"
-for key in CFBundleShortVersionString CFBundleVersion; do
-    plutil -replace "$key" -string "$version" "$contents/Info.plist"
-done
+plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
+plutil -replace CFBundleVersion -string "$("$src/build-number.sh")" "$contents/Info.plist"
 if $community; then
     plutil -insert OpenDeckCommunityBuild -bool true "$contents/Info.plist"
     cp "$src/INSTALL.txt" "$work/volume/"

@@ -36,7 +36,7 @@ test("layer table: forbidden imports", () => {
   for (const [from, to] of [
     ["src/domain/profileDraft.js", "src/shared/api/client.js"],
     ["src/domain/profileDraft.js", "src/shared/deck/slotLabels.js"],
-    ["src/shared/deck/ModelHint.jsx", "src/features/settings/SettingsPage.jsx"],
+    ["src/shared/deck/DevicePicker.jsx", "src/features/settings/SettingsPage.jsx"],
     ["src/shared/ui/Icon.jsx", "src/app/Layout.jsx"],
     ["src/features/status/StatusPage.jsx", "src/features/profiles/ProfilesPage.jsx"],
     ["src/features/profiles/deck-inputs/Inspector.jsx", "src/features/profiles/home-editor/FolderEditor.jsx"],

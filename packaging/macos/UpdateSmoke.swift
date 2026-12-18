@@ -9,7 +9,7 @@ final class UpdateSmoke: NSObject {
 
     @objc private func foundUpdate(_ note: Notification) {
         let item = note.userInfo?[SUUpdaterAppcastItemNotificationKey] as? SUAppcastItem
-        found = item?.versionString == "0.2.1"
+        found = item?.versionString == "118" && item?.displayVersionString == "0.2.1"
     }
 
     static func main() {

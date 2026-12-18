@@ -450,6 +450,18 @@ fn settings_validate_persist_and_update_the_running_binary() {
     );
     assert_eq!(settings["values"]["dashboard_web.port"], port);
     assert_eq!(settings["values"]["device_brightness"], 80);
+    assert_eq!(settings["values"]["device_model"], "D200");
+    let invalid_model = api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"device_model":null}}),
+        422,
+    );
+    assert_eq!(
+        invalid_model["errors"]["device_model"],
+        "must be one of ['D200', 'D200X']"
+    );
     assert_eq!(settings["values"]["feature_page_switching"], false);
     let revision = settings["revision"].as_u64().unwrap();
     let before = deck.disk();

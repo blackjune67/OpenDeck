@@ -105,20 +105,6 @@
   font-size: 12px;
 }
 
-.model-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 16px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.hero .model-hint {
-  margin: 4px 0 0;
-}
-
 .preview {
   padding: 20px;
   margin-bottom: 16px;
