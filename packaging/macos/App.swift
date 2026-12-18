@@ -1,13 +1,10 @@
 import AppKit
 
-private func label(_ english: String, _ korean: String) -> String {
-    Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
-}
-
 @main
 final class OpenDeck: NSObject, NSApplicationDelegate {
     private let service = DeckService(home: FileManager.default.homeDirectoryForCurrentUser)
     private var item: NSStatusItem?
+    private var settings: SettingsWindow?
     private var failed = false
 
     static func main() {
@@ -36,13 +33,13 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
         func add(_ title: String, _ action: Selector, _ key: String = "") {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
         }
-        add(label("Open Dashboard", "대시보드 열기"), #selector(openDashboard), "o")
+        add(label("Settings…", "설정…"), #selector(openSettings), ",")
         add(label("Show Settings Folder", "설정 폴더 보기"), #selector(showFolder))
         menu.addItem(.separator())
         add(label("Quit OpenDeck", "OpenDeck 종료"), #selector(quit), "q")
         status.menu = menu
 
-        service.onReady = { url in NSWorkspace.shared.open(url) }
+        service.onReady = { [weak self] _ in self?.openSettings() }
         service.onFailure = { [weak self] in
             self?.fail(label("OpenDeck stopped. Quit any other copy using the dashboard port, then check config.json and OpenDeck.log.",
                              "OpenDeck이 중단됐습니다. 같은 포트를 쓰는 기존 OpenDeck을 종료하고 config.json과 OpenDeck.log를 확인하세요."))
@@ -55,13 +52,14 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if service.dashboard != nil { openDashboard() }
+        if service.dashboard != nil { openSettings() }
         return true
     }
 
-    @objc private func openDashboard() {
+    @objc private func openSettings() {
         if let url = service.dashboard {
-            NSWorkspace.shared.open(url)
+            if settings == nil { settings = SettingsWindow(url: url) }
+            settings?.present()
         } else {
             alert(label("The dashboard is unavailable. Check dashboard_web.enabled and the port in config.json, then restart OpenDeck.",
                         "대시보드를 열 수 없습니다. config.json에서 dashboard_web.enabled와 포트를 확인하고 OpenDeck을 다시 시작하세요."),

@@ -242,6 +242,36 @@ fn http_assignments_drive_input_and_current_icons() {
 }
 
 #[test]
+fn starter_defaults_apply_once_without_replacing_personal_layouts() {
+    let home = json!([["summary", "machines", "stocks", "", "", "", "", "", "", ""]]);
+    let old = json!([["summary", "", "", "machines", "", "stocks", "", "", "", ""]]);
+    for pages in [None, Some(old.clone()), Some(home.clone())] {
+        let mut cfg = pages.map_or_else(|| json!({}), |pages| json!({
+            "layout_format":2,"profiles":{"items":[{"id":"A","name":"A","home_pages":pages}]}
+        }));
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg["profiles"]["active"], "A");
+        let profile = &mut cfg["profiles"]["items"][0];
+        assert_eq!(profile["name"], "기본프로필");
+        assert_eq!(profile["home_pages"], home);
+        profile["name"] = json!("A");
+        profile["home_pages"] = old.clone();
+        let before = cfg.clone();
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg, before);
+    }
+    let custom = json!([["summary",{"name":"Dev","pages":[vec!["";10]]},"","machines","","stocks","","","",""]]);
+    for (name, pages) in [("Work", old), ("A", custom)] {
+        let mut cfg = json!({"layout_format":2,"profiles":{"items":[{"id":"A","name":name,"home_pages":pages}]}});
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg["profiles"]["items"][0]["home_pages"], pages);
+        if name == "Work" {
+            assert_eq!(cfg["profiles"]["items"][0]["name"], name);
+        }
+    }
+}
+
+#[test]
 fn only_a_new_config_starts_in_the_new_layout_format() {
     let mut fresh = json!({"ui_lang": "ko", "device_brightness": 50});
     domain::profile::normalize(&mut fresh, &RULES);
@@ -408,7 +438,8 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
             );
             assert_eq!(profile["physical"]["phys:1"], "volume_down");
             let expected = if profile["id"] == "B" {
-                json!([crate::app::HOME_DEFAULT])
+                // Format 1 overlays keep their original positions.
+                json!([["summary", "", "", "machines", "", "stocks", "", "", "", ""]])
             } else {
                 json!([vec![""; 10]])
             };

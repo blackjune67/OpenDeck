@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Rust process owns the device, settings and web server. The menu bar
-/// only opens a URL once that process has reported a successful bind.
+/// only presents the settings window once that process has reported a successful bind.
 final class DeckService {
     static func supports(_ major: Int) -> Bool { major == 26 || major == 27 }
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으로 바꿔 줘요. 자주 쓰는 앱을 폴더로 묶어 실행하고, 작업 중에 창을 전환하지 않고도 Claude Code나 Codex의 남은 사용량과 Mac의 CPU 상태를 확인할 수 있어요. 덱을 연결하기 전에도 로컬 웹 대시보드에서 키를 배치할 수 있어요.
+OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으로 바꿔 줘요. 자주 쓰는 앱을 폴더로 묶어 실행하고, 작업 중에 창을 전환하지 않고도 Claude Code나 Codex의 남은 사용량과 Mac의 CPU 상태를 확인할 수 있어요. 덱을 연결하기 전에도 OpenDeck 설정 창에서 키를 배치할 수 있어요.
 
 > [AgentDeck](https://github.com/jakeparkcolde/agentdeck)을 만들어 주신 [@jakeparkcolde](https://github.com/jakeparkcolde)님께 감사드립니다. OpenDeck은 AgentDeck을 Rust로 옮기는 작업에서 출발했습니다.
 
@@ -12,7 +12,7 @@ OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으
 
 1. Ulanzi Studio를 종료하세요. 터미널에서 실행 중인 OpenDeck도 `Ctrl+C`로 종료하세요.
 2. DMG를 열어 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그하고 디스크 이미지를 추출하세요.
-3. 응용 프로그램 폴더에서 **OpenDeck**을 실행하면 기본 브라우저에 대시보드가 열려요. 메뉴 막대의 격자 아이콘에서 대시보드를 다시 열거나 설정 폴더를 확인하고 앱을 종료할 수 있어요. 브라우저 탭을 닫아도 OpenDeck은 계속 실행돼요.
+3. 응용 프로그램에서 **OpenDeck**을 실행하면 앱의 설정 창이 열려요. 창을 닫아도 덱은 계속 작동해요. 다시 열려면 메뉴 막대의 격자 아이콘에서 **설정…**을 선택하세요. 업데이트할 때는 같은 메뉴에서 **OpenDeck 종료**를 선택한 뒤 앱을 교체하세요.
 
 앱은 `~/Library/Application Support/OpenDeck/config.json`에 기본 설정을 만들어요. 터미널에서 쓰던 설정은 자동으로 가져오지 않아요. 기존 배치를 옮기려면 두 버전을 모두 종료하고 앱 설정 파일을 백업한 뒤, 기존 설정 파일을 위 폴더에 `config.json`으로 복사하세요. Claude Code를 연동했다면 전환 전에 기존 대시보드에서 연동을 해제하고, 설치한 앱에서 다시 연동하세요.
 
@@ -20,11 +20,11 @@ OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으
 
 ## 빠른 시작
 
-### 1. 대시보드 실행하기
+### 1. 소스에서 실행하고 브라우저로 테스트하기
 
 Apple Silicon Mac, Git, [Rust 안정 버전](https://rustup.rs)이 필요해요. OpenDeck 실행 파일에 대시보드가 포함되어 있어요. Node.js는 대시보드 소스를 수정할 때만 필요해요.
 
-덱을 연결하지 않아도 돼요. 이미 연결했다면 **Ulanzi Studio**를 먼저 종료해 주세요. 아래 명령은 이 문서에서 설명하는 `develop` 브랜치를 빌드해요.
+덱을 연결하지 않아도 돼요. 이미 연결했다면 **Ulanzi Studio**를 먼저 종료해 주세요. 설치한 OpenDeck 앱도 종료하세요. 아래 명령은 이 문서에서 설명하는 `develop` 브랜치를 빌드해요.
 
 ```sh
 git clone --branch develop https://github.com/blackjune67/OpenDeck.git
@@ -40,9 +40,9 @@ cargo build --locked --release
 
 ### 2. 첫 앱 키 저장하기
 
-1. **프로필 및 입력**을 열고 홈 화면의 1~10번 중 빈칸 하나를 선택하세요. 기본 배치에서는 2번이 비어 있어요.
+1. **프로필 및 입력**을 열고 홈 화면의 1~10번 중 빈칸 하나를 선택하세요. 처음 생성되는 **기본프로필**은 1번 요약, 2번 머신, 3번 주식 순서예요. 4번부터 비어 있어요.
 2. **설치된 앱 선택**을 누르고 자주 쓰는 앱을 고르세요.
-3. **저장 및 적용**을 누르세요. 대시보드를 새로고침해도 같은 칸에 앱이 남아 있으면 저장된 거예요.
+3. **저장 및 적용**을 누르세요. 다른 화면에 갔다가 돌아와도 같은 칸에 앱이 남아 있으면 저장된 거예요.
 
 나중에 덱을 연결하면 활성 프로필의 배치가 적용돼요. 해당 키를 누르면 앱이 열려요.
 
@@ -94,7 +94,7 @@ Ulanzi Studio를 종료하고 D200 또는 D200X를 USB로 연결한 뒤 **상태
 
 대시보드는 한국어와 영어를 지원해요. **화면 모드**에서 **자동**, **다크**, **라이트** 중 하나를 고르세요.
 
-대시보드는 `127.0.0.1`에서만 열려요. 포트를 바꾸려면 `dashboard_web.port`를 변경하고, 대시보드를 끄려면 `dashboard_web.enabled`를 `false`로 설정하세요. 두 설정은 OpenDeck을 다시 시작하면 적용돼요.
+대시보드는 `127.0.0.1`에서만 열려요. 포트를 바꾸려면 `dashboard_web.port`를 변경하고, 대시보드를 끄려면 `dashboard_web.enabled`를 `false`로 설정하세요. 두 설정은 OpenDeck을 다시 시작하면 적용돼요. 설치 앱의 설정 창도 이 로컬 서버를 사용하므로 설정 창을 쓰려면 대시보드를 켜 두세요.
 
 - **다른 설정 파일 사용** — `./target/release/opendeck --config 경로`로 실행하세요. 대시보드 변경 사항도 그 파일에 저장돼요.
 - **`--target aarch64-apple-darwin`으로 빌드한 경우** — `./target/aarch64-apple-darwin/release/opendeck`을 실행하세요.
@@ -131,7 +131,7 @@ Apple Silicon Mac에 Rust 안정 버전과 Xcode 명령줄 도구를 설치하�
 
 ```sh
 ./packaging/macos/build.sh
-./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.0-arm64.dmg
+./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.1-arm64.dmg
 ```
 
 파일 이름에는 `Cargo.toml`의 버전이 들어가요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.

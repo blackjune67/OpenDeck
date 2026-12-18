@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-OpenDeck turns your **Ulanzi D200 or D200X** into a Mac launcher and status display. Open a folder of work apps, check how much Claude Code or Codex usage you have left, or glance at your Mac’s CPU load without switching windows. You can set up the entire layout in a local web dashboard before plugging in a deck.
+OpenDeck turns your **Ulanzi D200 or D200X** into a Mac launcher and status display. Open a folder of work apps, check how much Claude Code or Codex usage you have left, or glance at your Mac’s CPU load without switching windows. You can set up the entire layout in the OpenDeck settings window before plugging in a deck.
 
 > A big thank-you to [@jakeparkcolde](https://github.com/jakeparkcolde) for creating [AgentDeck](https://github.com/jakeparkcolde/agentdeck). OpenDeck began as a Rust port of AgentDeck.
 
@@ -12,7 +12,7 @@ The menu bar app supports **Apple Silicon Macs running macOS 26 or 27**. If you 
 
 1. Quit Ulanzi Studio and stop any terminal instance of OpenDeck with `Ctrl+C`.
 2. Open the DMG, drag **OpenDeck** to **Applications** and eject the disk image.
-3. Launch **OpenDeck** from Applications. The dashboard opens in your default browser. Use the menu bar grid icon to reopen it, show the settings folder or quit. Closing the browser tab leaves OpenDeck running.
+3. Launch **OpenDeck** from Applications. The dashboard opens in the app’s settings window. Closing the window leaves the deck running. Choose **Settings…** from the menu bar grid icon to reopen it. Before replacing the app during an update, choose **Quit OpenDeck** from the same menu.
 
 The app uses `~/Library/Application Support/OpenDeck/config.json`. It starts with default settings and never imports the CLI file automatically. To reuse a CLI layout, quit both versions, back up the app’s config, then copy your CLI config into that folder as `config.json`. If Claude Code is linked to the CLI, disconnect it there before switching and reconnect it from the installed app.
 
@@ -20,11 +20,11 @@ Continue with [your first app key](#2-save-your-first-app-key). To build a disk 
 
 ## Quick start
 
-### 1. Start the dashboard
+### 1. Run from source and test in a browser
 
 You’ll need an Apple Silicon Mac, Git and [stable Rust](https://rustup.rs). The dashboard is bundled with OpenDeck. You only need Node.js if you change the dashboard source.
 
-You can leave the deck unplugged. If it’s already connected, quit **Ulanzi Studio** first. These commands build the `develop` branch described in this guide.
+You can leave the deck unplugged. If it’s already connected, quit **Ulanzi Studio** first. Quit the installed app before running the following commands. These commands build the `develop` branch described in this guide.
 
 ```sh
 git clone --branch develop https://github.com/blackjune67/OpenDeck.git
@@ -40,9 +40,9 @@ OpenDeck saves your changes to `config.json` in the current directory. The examp
 
 ### 2. Save your first app key
 
-1. Open **Profiles & inputs** and select an empty Home slot from 1 to 10. Slot 2 is empty in the default layout.
+1. Open **Profiles & inputs** and select an empty Home slot from 1 to 10. The starter profile (**기본프로필**) puts Summary, Machines and Stocks in slots 1–3. Slot 4 is the first empty slot.
 2. Choose **Pick installed app**, then select an app you use often.
-3. Click **Save / Apply**. Reload the dashboard and check that the app is still in that slot.
+3. Click **Save / Apply**. Switch to another screen and back to check that the app is still in that slot.
 
 The active profile syncs when you connect the deck. Press that key to launch the app.
 
@@ -94,7 +94,7 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 
 The dashboard supports English and Korean. Under **Appearance**, choose **Auto**, **Dark** or **Light**.
 
-OpenDeck serves the dashboard only on `127.0.0.1`. Set `dashboard_web.port` to change the port or `dashboard_web.enabled` to `false` to turn it off. Restart OpenDeck after changing either setting.
+OpenDeck serves the dashboard only on `127.0.0.1`. Set `dashboard_web.port` to change the port or `dashboard_web.enabled` to `false` to turn it off. Restart OpenDeck after changing either setting. Keep the local server enabled to use the installed app’s settings window.
 
 - **Using a different config** — Run `./target/release/opendeck --config PATH`. Dashboard changes are saved to that file.
 - **Built with `--target aarch64-apple-darwin`** — Run `./target/aarch64-apple-darwin/release/opendeck`.
@@ -131,7 +131,7 @@ On an Apple Silicon Mac with stable Rust and the Xcode Command Line Tools, run t
 
 ```sh
 ./packaging/macos/build.sh
-./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.0-arm64.dmg
+./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.1-arm64.dmg
 ```
 
 The filename uses the version in `Cargo.toml`. Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.

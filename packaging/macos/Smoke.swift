@@ -35,6 +35,12 @@ struct Smoke {
         precondition((configAfter["device"] as? [String: Int])?["vid"] == 65535)
         let state = try JSONSerialization.jsonObject(with: Data(contentsOf: url.appendingPathComponent("api/deck"))) as! [String: Any]
         precondition((state["live"] as? [String: Any])?["connected"] as? Bool == false)
+        let profiles = configAfter["profiles"] as! [String: Any]
+        let starter = (profiles["items"] as! [[String: Any]])[0]
+        precondition(profiles["active"] as? String == "A" && starter["id"] as? String == "A")
+        precondition(starter["name"] as? String == "기본프로필")
+        precondition(starter["home_pages"] as? [[String]] == [["summary", "machines", "stocks", "", "", "", "", "", "", ""]])
+        print("Starter profile and home slots verified")
         // A second app must not open the first one's dashboard or claim USB.
         let other = DeckService(home: home.appendingPathComponent("other"))
         try FileManager.default.createDirectory(at: other.directory, withIntermediateDirectories: true)
