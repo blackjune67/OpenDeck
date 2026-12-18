@@ -24,9 +24,17 @@ pub(super) fn preview(
     })
 }
 
+impl super::Frame {
+    pub(super) fn settle_clock(&mut self) {
+        if let Some(preview) = &self.clock_preview {
+            self.wide = (**preview).clone();
+        }
+    }
+}
+
 impl Output {
     pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
-        if self.pacing.rate == Rate::Paused || in_folder(app) {
+        if !self.partial_enabled || self.pacing.rate == Rate::Paused || in_folder(app) {
             return;
         }
         let Some(frame) = &mut self.wanted else {

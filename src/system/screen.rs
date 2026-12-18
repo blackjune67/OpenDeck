@@ -184,7 +184,10 @@ impl Output {
     }
 
     pub fn update(&mut self, app: &App, now: chrono::DateTime<chrono::Utc>) {
-        let frame = Frame::new(app, now);
+        let mut frame = Frame::new(app, now);
+        if !self.partial_enabled {
+            frame.settle_clock();
+        }
         if self.wanted.as_deref() != Some(&frame) {
             if self
                 .wanted
@@ -248,13 +251,9 @@ impl Output {
             Done::Screen(sent) => {
                 self.next_frame = now + FRAME_GAP;
                 self.failures = 0;
-                let previous = self.sent.replace(sent.frame.clone());
-                if previous.is_some_and(|prev| sent.frame.only_clock_changed(&prev)) {
-                    Transfer::FullAnimation
-                } else {
-                    completed = Some(sent);
-                    Transfer::Other
-                }
+                self.sent = Some(sent.frame.clone());
+                completed = Some(sent);
+                Transfer::Other
             }
             Done::Clock => {
                 self.clock_due = now + KEEPALIVE;
@@ -307,6 +306,9 @@ impl Output {
                         // Probe before resending a complete page, and keep using
                         // the conservative full-frame path until reconnect.
                         self.partial_enabled = false;
+                        if let Some(frame) = &mut self.wanted {
+                            Arc::make_mut(frame).settle_clock();
+                        }
                     }
                     let transient = matches!(error.downcast_ref::<hidapi::HidError>(),
                         Some(hidapi::HidError::HidApiError { message })

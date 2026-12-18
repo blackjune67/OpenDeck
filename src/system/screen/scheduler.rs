@@ -14,7 +14,7 @@ impl Output {
             if now >= at {
                 self.dispatch(Command::Clock)?;
             }
-        } else if self.applied != Some(self.brightness) {
+        } else if !navigating && self.applied != Some(self.brightness) {
             self.dispatch(Command::Brightness(self.brightness))?;
         } else if now >= self.clock_due && !navigating {
             self.dispatch(Command::Clock)?;
@@ -23,18 +23,17 @@ impl Output {
                 // A partial manifest must be relative to the last successful
                 // transmission, never to an intermediate frame we skipped.
                 let animation = self.animation_pending();
-                // A dirty redraw can also produce a clock-only frame. Gate both
-                // paths, including the full-manifest fallback, at dispatch.
+                // Dirty redraws and timer ticks share the same final gate.
                 if !navigating && self.pacing.waiting_for_probe() {
                     return Ok(());
                 }
                 if animation {
-                    if !self.pacing.animation_due(now) {
+                    if !self.partial_enabled || !self.pacing.animation_due(now) {
                         return Ok(());
                     }
                     self.pacing.started_animation(now);
                 }
-                let command = if animation && self.partial_enabled {
+                let command = if animation {
                     Command::Wide(frame.clone())
                 } else {
                     Command::Screen(frame.clone(), self.trace.take())

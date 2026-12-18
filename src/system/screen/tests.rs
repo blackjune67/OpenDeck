@@ -267,7 +267,7 @@ fn folders_that_look_alike_still_publish_the_location_they_were_drawn_for() {
 }
 
 #[test]
-fn failed_clock_write_probes_then_falls_back_to_full_manifests() {
+fn failed_partial_write_restores_once_then_updates_only_at_rollover() {
     let (mut out, commands, results) = ready();
     let app = App::new(json!({"ui_lang":"en"}));
     let wall = chrono::DateTime::UNIX_EPOCH;
@@ -290,13 +290,24 @@ fn failed_clock_write_probes_then_falls_back_to_full_manifests() {
     assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
     results.send(fast(Done::Clock)).unwrap();
     out.poll(at).unwrap();
+    at += FRAME_GAP;
+    out.poll(at).unwrap();
+    results.send(fast(screen(&commands, 0))).unwrap();
+    let restored = out.poll(at).unwrap().unwrap().frame;
+    assert!(restored.clock_preview.as_deref() == Some(restored.wide()));
     for n in 2..=3 {
         at += FRAME_GAP;
-        out.animate_clock(&app, wall + chrono::Duration::seconds(n));
+        let later = wall + chrono::Duration::seconds(n);
+        out.animate_clock(&app, later);
+        out.update(&app, later);
         out.poll(at).unwrap();
-        results.send(fast(screen(&commands, 0))).unwrap();
-        out.poll(at).unwrap();
+        assert!(commands.try_recv().is_err());
     }
+    out.update(&app, wall + chrono::Duration::minutes(1));
+    out.poll(at).unwrap();
+    results.send(fast(screen(&commands, 0))).unwrap();
+    assert!(out.poll(at).unwrap().is_some());
+    assert!(ready().0.partial_enabled);
 }
 
 #[test]
@@ -368,9 +379,6 @@ fn blocked_writer_keeps_only_latest_home_and_serializes_controls() {
     }
     results.send(fast(first)).unwrap();
     assert_eq!(out.poll(at).unwrap().unwrap().frame.page, Page::Summary);
-    assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
-    results.send(fast(Done::Brightness(50))).unwrap();
-    out.poll(at).unwrap();
     assert!(
         commands.try_recv().is_err(),
         "reserve the next frame for home"
@@ -383,6 +391,9 @@ fn blocked_writer_keeps_only_latest_home_and_serializes_controls() {
         [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
         ["요약", "", "", "머신", "주식"]
     );
+    assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
+    results.send(fast(Done::Brightness(50))).unwrap();
+    out.poll(at).unwrap();
     assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
     results.send(fast(Done::Clock)).unwrap();
     out.poll(at + FRAME_GAP).unwrap();
@@ -518,8 +529,8 @@ fn folder_and_parent_precede_keepalives_even_after_slow_successful_writes() {
             let Command::Wide(frame) = commands.try_recv().unwrap() else {
                 panic!()
             };
-            at += Duration::from_millis(8024);
-            results.send(delayed(Done::Animation(frame), 8024)).unwrap();
+            at += Duration::from_millis(8027);
+            results.send(delayed(Done::Animation(frame), 8027)).unwrap();
         } else {
             out.clock_due = at;
         }
@@ -575,7 +586,7 @@ fn folder_and_parent_precede_keepalives_even_after_slow_successful_writes() {
 }
 
 #[test]
-fn dirty_redraw_respects_backoff_even_when_partial_writes_are_disabled() {
+fn dirty_redraw_respects_backoff_and_partial_write_capability() {
     for partial in [true, false] {
         let (mut out, commands, results) = ready();
         out.partial_enabled = partial;
@@ -589,16 +600,14 @@ fn dirty_redraw_respects_backoff_even_when_partial_writes_are_disabled() {
         at += FRAME_GAP;
         out.update(&app, wall + chrono::Duration::seconds(1));
         out.poll(at).unwrap();
-        let done = match commands.try_recv().unwrap() {
-            Command::Wide(frame) if partial => Done::Animation(frame),
-            Command::Screen(frame, _) if !partial => Done::Screen(Sent {
-                frame,
-                icons: Icons::new(),
-                preview: None,
-                trace_id: None,
-            }),
-            _ => panic!(),
+        if !partial {
+            assert!(commands.try_recv().is_err());
+            continue;
+        }
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!()
         };
+        let done = Done::Animation(frame);
         results.send(delayed(done, 100)).unwrap();
         assert!(out.poll(at).unwrap().is_none());
         assert_eq!(out.pacing.rate, Rate::Five);

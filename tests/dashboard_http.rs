@@ -2187,3 +2187,33 @@ fn keys_an_older_version_writes_back_never_block_a_save_and_are_offered_to_move_
     );
     assert_eq!(again["error"], "already_migrated");
 }
+
+#[test]
+fn icon_burst_alongside_settings_and_layout_does_not_block_later_requests() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let barrier = std::sync::Barrier::new(16);
+    std::thread::scope(|scope| {
+        let start = &barrier;
+        for i in 0..14 {
+            scope.spawn(move || {
+                start.wait();
+                let path = format!("/api/deck/screen/icon/{i}.png");
+                // The subprocess has no USB device, so there is no completed icon.
+                let reply = api(port, "GET", &path, Value::Null, 404);
+                assert_eq!(reply["error"], "not_found");
+            });
+        }
+        for path in ["/api/settings", "/api/deck"] {
+            scope.spawn(move || {
+                start.wait();
+                assert!(get(port, path).is_object());
+            });
+        }
+    });
+    assert_eq!(
+        get(port, "/api/deck")["slots"].as_array().unwrap().len(),
+        14
+    );
+}
