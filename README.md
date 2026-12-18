@@ -1,32 +1,33 @@
 <h1 align="center">OpenDeck</h1>
 
-<p align="center"><strong>Ulanzi D200·D200X를 Mac용 앱 실행기와 상태판으로 바꾸는 오픈소스 앱</strong></p>
+<p align="center"><strong>Ulanzi D200·D200X로 Mac 앱을 실행하고 AI 사용량, 시스템 상태, 국내 증시를 확인하세요.</strong></p>
 
-<div align="center">
-    <a href="https://github.com/blackjune67/OpenDeck/actions/workflows/ci.yml">
-    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/blackjune67/OpenDeck/ci.yml?branch=develop&style=flat&label=CI"></a>
-    <a href="#라이선스">
-    <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat"></a>
-    <img alt="macOS 26 | 27" src="https://img.shields.io/badge/macOS-26%20%7C%2027-black?style=flat&logo=apple">
-    <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-555?style=flat">
-</div>
+<p align="center">
+  <a href="https://github.com/blackjune67/OpenDeck/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/blackjune67/OpenDeck?label=release"></a>
+  <a href="https://github.com/blackjune67/OpenDeck/actions/workflows/ci.yml"><img alt="main 브랜치 CI" src="https://img.shields.io/github/actions/workflow/status/blackjune67/OpenDeck/ci.yml?branch=main&amp;label=CI"></a>
+  <img alt="macOS 26 또는 27" src="https://img.shields.io/badge/macOS-26%20%7C%2027-black?logo=apple">
+  <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-555">
+  <a href="#라이선스"><img alt="MIT 라이선스" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
-<p align="center"><b>한국어</b> | <a href="README.en.md">English</a></p>
+<p align="center">
+  <b>한국어</b> · <a href="README.en.md">English</a>
+</p>
 
-> [!NOTE]
-> OpenDeck은 [@jakeparkcolde](https://github.com/jakeparkcolde)님의 [AgentDeck](https://github.com/jakeparkcolde/agentdeck)을 Rust로 옮기는 작업에서 출발했어요. 좋은 출발점을 만들어 주셔서 진심으로 감사드립니다.
+OpenDeck은 [@jakeparkcolde](https://github.com/jakeparkcolde)님의 [AgentDeck](https://github.com/jakeparkcolde/agentdeck)을 Rust로 옮기는 작업에서 출발했어요. 원작을 오픈소스로 공개해 주셔서 감사합니다.
 
-덱에서 자주 쓰는 앱을 열고 AI 사용량, Mac 상태, 국내 증시를 확인하세요. 기기를 연결하기 전에도 대시보드에서 키를 배치할 수 있어요.
+**덱이 없어도 시작할 수 있어요.** Mac에서 OpenDeck을 열고 앱을 키에 배치하거나 AI 서비스의 잔여 사용량을 확인해 보세요.
 
-![D200X에 앱과 폴더를 배치하고 와이드 키의 플립 시계를 선택한 대시보드](docs/public/images/dashboard-ko.jpg)
+[설치](#설치) · [업데이트](#업데이트) · [빠른 시작](#빠른-시작) · [홈과 폴더 편집](#홈과-폴더-편집) · [덱 조작](#덱-조작) · [도움말](#도움말)
 
-*D200X 설정 예시 · 앱과 폴더, 물리 버튼 2개, 노브 3개에 원하는 동작을 지정했어요.*
+![앱과 폴더, 와이드 키의 플립 시계, 물리 버튼과 노브를 설정한 D200X 대시보드](docs/public/images/dashboard-ko.jpg)
 
 ## 설치
 
-**Apple Silicon Mac과 macOS 26 또는 27**이 필요해요. 기기는 Ulanzi D200과 D200X를 지원해요.
+**Apple Silicon Mac에서 macOS 26 또는 27**을 사용해야 해요. 지원 기기는 **Ulanzi D200·D200X**예요. Homebrew와 DMG 중 한 가지 방법을 선택하세요.
 
-Homebrew나 [최신 릴리스의 DMG](https://github.com/blackjune67/OpenDeck/releases/latest) 중 하나를 선택해 설치하세요. 기존 설정이 있다면 새 버전을 실행하기 전에 [백업과 설정 이전](docs/public/migration.md)을 확인하세요.
+> [!IMPORTANT]
+> 두 설치 방식 모두 Apple 공증을 받지 않은 커뮤니티 빌드를 사용해요. macOS가 개발자를 확인할 수 없다고 안내하면 출처를 신뢰하는 경우에만 **시스템 설정 → 개인정보 보호 및 보안 → 보안 → 그래도 열기**를 선택하세요. 악성 소프트웨어나 파일 손상 경고가 표시되면 설치를 중단하세요. [Apple 안내](https://support.apple.com/ko-kr/102445)
 
 ### Homebrew
 
@@ -36,8 +37,8 @@ brew install --cask blackjune67/tap/opendeck
 
 ### DMG
 
-1. [GitHub Releases](https://github.com/blackjune67/OpenDeck/releases)에서 같은 버전의 DMG와 `SHA256SUMS`를 받으세요.
-2. 두 파일을 받은 폴더에서 다음 명령을 실행하고 결과가 `OK`인지 확인하세요.
+1. [최신 릴리스](https://github.com/blackjune67/OpenDeck/releases/latest)의 **Assets**에서 `OpenDeck-…-arm64.dmg`와 `SHA256SUMS`를 같은 폴더에 받으세요.
+2. 터미널에서 해당 폴더로 이동해 아래 명령을 실행하세요. DMG 파일명 옆에 `OK`가 표시되는지 확인하세요.
 
    ```sh
    grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -
@@ -45,21 +46,38 @@ brew install --cask blackjune67/tap/opendeck
 
 3. DMG를 열고 **OpenDeck**을 **응용 프로그램** 폴더로 드래그한 뒤 디스크 이미지를 꺼내세요.
 
-## 처음 실행하기
+## 업데이트
 
-응용 프로그램에서 **OpenDeck**을 여세요. 음량과 화면 밝기를 조절할 때 macOS 기본 표시를 보려면 **권한 요청**을 누르세요. **나중에**를 선택해도 덱을 사용할 수 있어요.
+DMG와 Homebrew로 설치한 앱 모두 메뉴 막대에서 **OpenDeck → 업데이트 확인…**을 선택하세요. 최신 버전에서 달라진 점은 [릴리스 노트](https://github.com/blackjune67/OpenDeck/releases/latest)에서 확인할 수 있어요.
 
-> [!IMPORTANT]
-> 두 설치 방식 모두 Apple 공증을 받지 않은 커뮤니티 배포본을 사용해요. macOS가 개발자를 확인할 수 없다고 할 때는 출처를 신뢰하는 경우에만 **시스템 설정 → 개인정보 보호 및 보안 → 보안 → 그래도 열기**를 선택하세요. 악성 소프트웨어나 파일 손상 경고가 나오면 중단하세요. [Apple 안내](https://support.apple.com/ko-kr/102445)
+**설정 → 일반 → 앱 업데이트**에서 **업데이트 자동 확인**을 켜면 하루에 한 번 새 버전을 확인해요. **자동 다운로드 및 설치**까지 켜면 앱을 종료할 때 업데이트를 적용해요.
+
+<details>
+<summary>Homebrew 명령으로 업데이트하기</summary>
+
+OpenDeck을 종료한 뒤 실행하세요.
+
+```sh
+brew update
+brew upgrade --cask --greedy-auto-updates opendeck
+```
+
+</details>
+
+## 빠른 시작
+
+응용 프로그램에서 **OpenDeck**을 열면 설정 창이 나타나요. 창을 닫아도 앱은 계속 실행돼요. 다시 열려면 메뉴 막대에서 **OpenDeck → 설정…**을 선택하세요.
+
+처음 실행할 때 음량과 화면 밝기 조절에 macOS 기본 표시를 사용하려면 **권한 요청**을 누르세요. **나중에**를 선택해도 키를 설정하고 덱을 사용할 수 있어요.
 
 ### 첫 앱 키 만들기
 
-1. **프로필 및 입력**에서 홈의 **4번** 빈칸을 선택하세요. 처음에는 1~3번에 요약·머신·주식이 있어요.
-2. **설치된 앱 선택**에서 메모(`Notes`)처럼 자주 쓰는 앱을 고르세요.
-3. 4번 칸에 앱 아이콘이 보이면 화면 아래 **저장 및 적용**을 누르세요.
+1. **프로필 및 입력**에서 홈의 빈칸을 선택하세요. 처음 설치하면 기본 프로필의 1~3번에 요약·머신·주식이 있어요. 여기서는 **4번**을 선택할게요.
+2. **설치된 앱 선택**을 누르고 메모(Notes)처럼 자주 쓰는 앱을 고르세요.
+3. 선택한 칸에 앱 아이콘이 보이면 화면 아래 **저장 및 적용**을 누르세요.
 
 <details>
-<summary>D200에서 4번에 메모 앱을 지정한 화면 보기</summary>
+<summary>D200의 4번 키에 메모 앱을 지정한 화면 보기</summary>
 
 ![4번 칸에 Notes를 선택하고 하단에 저장 및 적용 버튼이 나타난 화면](docs/public/images/first-key-ko.jpg)
 
@@ -67,61 +85,87 @@ brew install --cask blackjune67/tap/opendeck
 
 ### AI 사용량 확인하기
 
-1. **설정 → 연동 서비스 → 사용량**에서 Claude Code, Codex, Agy 중 사용하는 서비스의 스위치를 켜고 **연동하기**를 누르세요.
-2. 서비스를 한 번 사용한 뒤 같은 화면에서 5시간·주간 잔여량을 확인하세요. Claude Code는 이 Mac의 터미널에서 실행해야 상태줄을 통해 사용량이 갱신돼요.
+**설정 → 연동 서비스 → 사용량**에서 사용하는 서비스의 스위치를 켜고 **연동하기**를 누르세요. 연동은 확인 즉시 적용돼요. 서비스에서 첫 응답을 받으면 같은 화면에 **5시간 잔여량**, **주간 잔여량**, **마지막 갱신**이 표시돼요.
 
-## 덱 연결과 조작
-
-**Ulanzi Studio를 종료**한 뒤 덱을 USB로 연결하세요. 대시보드 오른쪽 위 **기기 선택**에서 모델을 고르고 **상태**에서 연결을 확인하세요. 홈에서 4번을 누르면 방금 저장한 앱이 열려요.
-
-**프로필 및 입력**에서 홈이나 폴더의 화면 키(1~14번)를 선택하면 **짧게 누르기**와 **길게 누르기**를 따로 지정할 수 있어요. 예를 들어 짧게 누르면 재생·일시정지, 0.8초 이상 눌렀다 떼면 음소거가 되도록 설정해 보세요. 1~10번은 현재 페이지에, 11~14번은 같은 프로필의 홈과 모든 폴더에 적용돼요. 기능 화면과 상세 화면은 기존 조작을 유지해요.
-
-| 화면 | 조작 |
+| 서비스 | 첫 사용량을 확인하려면 |
 | --- | --- |
-| 홈 | 1~10번으로 앱·폴더·기능을 열어요. **프로필 및 입력**에서 프로필을 최대 5개까지 만들고 14번 키의 시계 디자인을 6종 중에서 고를 수 있어요. |
+| Claude Code | 이 Mac의 터미널에서 Claude Code를 실행하고 대화를 시작하세요. 웹이나 데스크톱 앱만 사용하면 상태줄이 갱신되지 않아요. |
+| Codex | 이 Mac에서 Codex에 로그인하고 한 번 사용하세요. 실시간 조회가 어려우면 최근 세션 기록을 표시해요. |
+| Agy | `agy`에 로그인한 뒤 `agy usage --json`에 한도 정보가 있는지 확인하세요. 이 Mac을 사용하면 호스트는 비워 두세요. |
+
+## 홈과 폴더 편집
+
+**프로필 및 입력**에서 작업별로 프로필을 최대 5개까지 만들 수 있어요. 기기가 요약·머신·주식 화면에 있다면 **홈 화면 편집**을 눌러 기기 화면을 유지한 채 배치를 바꿔 보세요.
+
+| 하고 싶은 일 | 방법 |
+| --- | --- |
+| 기능이나 폴더 추가 | **빠른 설정**에서 요약·주식·머신 또는 개발·미디어·새 폴더를 고르세요. 표시된 위치를 확인하고 추가 버튼을 누르세요. |
+| 폴더 열기와 편집 | 폴더를 더블 클릭하면 안으로 들어가요. 한 번 클릭하면 이름, 모양, 버튼 동작을 바꾸거나 폴더를 옮기고 복제할 수 있어요. |
+| 페이지 추가 | 홈이나 폴더의 페이지 번호 옆에서 `+`를 누르세요. |
+| 페이지 삭제 | 지울 페이지 번호를 선택하고 `−`를 누르세요. 빈 페이지는 바로 사라지고, 내용이 있으면 삭제 범위를 먼저 보여 줘요. 홈과 각 폴더에는 한 페이지 이상 남겨야 해요. |
+| 시계와 GIF 변경 | 14번 와이드 키를 **페이지 기본 동작**으로 두고 **시계 디자인**에서 시계 6종 중 하나를 고르거나 GIF를 올리세요. |
+
+> [!WARNING]
+> 페이지를 잘못 지웠다면 삭제 직후 알림에서 **실행 취소**를 누르세요. **저장 및 적용** 후에는 삭제한 페이지와 그 안의 항목을 폴더 휴지통에서 복원할 수 없어요.
+
+## 덱 조작
+
+**Ulanzi Studio를 종료**하고 덱을 USB로 연결하세요. 대시보드 오른쪽 위 **기기 선택**에서 실제 모델을 고르고 **상태**에서 연결을 확인하세요. 앞에서 4번 키에 메모 앱을 저장했다면 홈에서 4번을 눌러 보세요.
+
+### 홈과 폴더
+
+- **1~10번**은 현재 페이지에만 적용돼요. **11~14번**은 같은 프로필의 홈과 모든 폴더에서 공통으로 사용해요.
+- 각 화면 키에 **짧게 누르기**와 **길게 누르기**를 따로 지정할 수 있어요. 예를 들어 짧게 누르면 재생·일시정지, 0.8초 이상 눌렀다 떼면 음소거가 되도록 설정해 보세요.
+- **D200X**는 물리 버튼 2개와 노브 3개도 설정할 수 있어요.
+
+### 요약·머신·주식
+
+홈에서 지정한 동작은 기능 화면과 상세 화면에 영향을 주지 않아요. 요약·머신·주식에서는 **11번**과 **13번**으로 앞뒤 화면을 오가고 **12번**으로 홈에 돌아가요.
+
+| 화면 | 주요 조작 |
+| --- | --- |
 | 요약 | 서비스를 누르면 한도와 리셋 시각이 보여요. 14번을 누르면 상세에서 요약으로 돌아와요. 요약에서 14번을 누르면 시계와 추천 서비스·다음 리셋·갱신 시각이 번갈아 보여요. |
-| 머신 | 이 Mac이나 SSH 호스트를 선택해 CPU·메모리·디스크 상태를 확인해요. |
-| 주식 | **설정 → 증시**에서 보기를 고르고 순서를 정하세요. 14번을 누를 때마다 다음 보기로 넘어가요. |
+| 머신 | 이 Mac이나 SSH로 연결한 Mac을 선택해 CPU·메모리·디스크 상태를 확인해요. |
+| 주식 | **설정 → 증시**에서 원하는 보기와 순서를 정하세요. 14번을 누를 때마다 다음 보기로 넘어가요. |
 
-요약·머신·주식에서는 **11번**과 **13번**으로 앞뒤 화면을 오가고 **12번**으로 홈에 돌아가요. 머신·주식에서 12번을 길게 누르면 덱 밝기가 20 → 50 → 80 → 100 순으로 바뀌어요.
+머신·주식에서 12번을 길게 누르면 덱 밝기가 20 → 50 → 80 → 100 순으로 바뀌어요.
 
-### 다른 Mac을 SSH로 연결하기 (Tailscale)
+<details>
+<summary>다른 Mac을 SSH로 연결하기 — Tailscale 예시</summary>
 
-머신 화면에서 다른 Mac의 상태도 볼 수 있어요. 집 밖에 있는 Mac은 [Tailscale](https://tailscale.com)로 연결하면 편해요. 연결할 Mac은 **macOS**여야 해요.
+두 Mac에서 같은 Tailscale 계정으로 로그인하고, 연결할 Mac의 [Tailscale](https://tailscale.com) 주소(`100.x.y.z`)를 확인하세요.
 
-1. 두 Mac 모두 Tailscale에 같은 계정으로 로그인하고, 연결할 Mac의 Tailscale 주소(`100.x.y.z`)를 확인하세요.
-2. **연결할 Mac**에서 **시스템 설정 → 일반 → 공유 → 원격 로그인**을 켜세요. OpenDeck이 실행 중인 Mac이 아니라 상대 Mac에서 켜야 해요.
-3. OpenDeck의 **설정 → 머신**에서 머신을 추가하고 **SSH**에 `사용자@100.x.y.z`를 적은 뒤 **연결 확인**을 누르세요.
-4. 처음이면 **처음 보는 호스트**가 나와요. 상대 Mac의 터미널에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`로 본 지문과 같으면 **이 Mac을 신뢰**를 누르세요.
-5. **키 등록 필요**가 나오면 **키 등록**을 누르고 상대 Mac 계정의 비밀번호를 한 번 입력하세요. OpenDeck이 전용 키(`~/.ssh/opendeck_ed25519`)를 만들어 상대 Mac에 등록해요. 비밀번호는 저장하지 않고, 기존 SSH 키도 건드리지 않아요.
+1. **연결할 Mac**에서 **시스템 설정 → 일반 → 공유 → 원격 로그인**을 켜세요.
+2. OpenDeck의 **설정 → 머신**에서 머신을 추가하고 **SSH**에 `사용자@100.x.y.z`를 입력한 뒤 **연결 확인**을 누르세요.
+3. **처음 보는 호스트**가 나오면 상대 Mac의 터미널에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`을 실행하세요. 지문이 일치할 때만 **이 Mac을 신뢰**를 누르세요.
+4. **키 등록 필요**가 나오면 **키 등록**을 누르고 상대 Mac 계정의 비밀번호를 한 번 입력하세요. OpenDeck은 전용 키(`~/.ssh/opendeck_ed25519`)를 만들어 등록해요. 비밀번호는 저장하지 않으며 기존 SSH 키도 유지해요.
 
 | 표시 | 확인할 것 |
 | --- | --- |
-| 원격 로그인 꺼짐 | 상대 Mac의 원격 로그인이 꺼져 있어요. 이미 켜져 있다면 껐다 다시 켜고, 허용 사용자에 계정이 있는지 보세요. |
-| 응답 없음 | 상대 Mac이 잠자기 중이거나 Tailscale 연결이 끊겼어요. |
-| 호스트 키 바뀜 | 같은 Mac인지 확인하세요. OpenDeck은 바뀐 키를 자동으로 받아들이지 않아요. |
+| 원격 로그인 꺼짐 | 상대 Mac에서 원격 로그인과 허용 사용자 목록을 확인하세요. |
+| 응답 없음 | 상대 Mac이 잠자기 중인지, Tailscale 연결이 끊겼는지 확인하세요. |
+| 호스트 키 바뀜 | 상대 Mac이 맞는지 확인하세요. OpenDeck은 바뀐 키를 자동으로 받아들이지 않아요. |
 | 비밀번호 로그인 막힘 | 화면에 나온 공개 키를 상대 Mac의 `~/.ssh/authorized_keys`에 직접 추가하세요. |
 
-등록을 취소하려면 상대 Mac의 `~/.ssh/authorized_keys`에서 끝이 `opendeck`인 줄을 지우세요.
+등록을 취소하려면 상대 Mac의 `~/.ssh/authorized_keys`에서 등록한 OpenDeck 공개 키에 해당하는 줄만 지우세요.
 
-## 업데이트와 도움말
+</details>
 
-설정 창을 닫아도 덱은 계속 작동해요. 메뉴 막대의 OpenDeck 아이콘을 눌러 **설정…**을 다시 열거나 **업데이트 확인…**을 선택하세요.
+## 도움말
 
-**설정 → 일반 → 앱 업데이트**에서 **업데이트 자동 확인**을 켜면 매일 새 버전을 확인해요. **자동 다운로드 및 설치**까지 켜면 앱을 종료할 때 업데이트를 설치해요.
-
-[설정 파일과 권한](docs/public/configuration.md) · [백업과 설정 이전](docs/public/migration.md) · [연결·사용량 문제와 앱 삭제](docs/public/troubleshooting.md)
+- [설정 파일 위치와 macOS 권한](docs/public/configuration.md)
+- [설정 백업과 다른 Mac으로 이전하기](docs/public/migration.md)
+- [기기 연결·사용량 문제 해결과 앱 삭제](docs/public/troubleshooting.md)
 
 ## 개발에 참여하기
 
-소스에서 실행하기, 대시보드 빌드, 테스트, DMG 빌드 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있어요. PR은 `develop` 브랜치로 보내 주세요.
+소스 실행, 대시보드 빌드, 테스트, DMG 제작 방법은 [기여 가이드](CONTRIBUTING.md)를 참고하세요. PR은 `develop` 브랜치로 보내 주세요.
 
-- [아키텍처 규칙](docs/public/architecture.md)
-- [버전 및 배포 규칙](docs/public/versioning.md)
+[아키텍처 규칙](docs/public/architecture.md) · [버전 및 배포 규칙](docs/public/versioning.md)
 
 ## 라이선스
 
-OpenDeck은 [MIT License](LICENSE)로 배포해요. 서드파티 고지 전문은 [NOTICE](NOTICE)에 있어요.
+OpenDeck은 [MIT 라이선스](LICENSE)로 배포해요. 서드파티 고지 전문은 [NOTICE](NOTICE)에 있어요.
 
 - D200 통신 구현은 [redphx/strmdck](https://github.com/redphx/strmdck)(MIT)과 [jcalado/companion-surface-d200](https://github.com/jcalado/companion-surface-d200)의 프로토콜 정리를 바탕으로 했어요.
 - 덱 키 글꼴은 [Pretendard](https://github.com/orioncactus/pretendard) SemiBold(SIL Open Font License 1.1)를 사용해요.
