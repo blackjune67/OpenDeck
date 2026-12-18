@@ -21,7 +21,9 @@ impl App {
     /// 지금 화면이 들어올 때 새로 받아야 하는 데이터
     pub(crate) fn page_feed(&self) -> Option<Feed> {
         match self.nav.page {
-            Page::Stocks => Some(Feed::Market(self.nav.view)),
+            Page::Stocks => {
+                (self.cfg["market"]["enabled"] == true).then_some(Feed::Market(self.nav.view))
+            }
             Page::MachineDetail => Some(Feed::Machines(Some(self.nav.device_idx))),
             Page::Home | Page::Summary | Page::Limits | Page::Machines => None,
         }
@@ -35,6 +37,9 @@ impl App {
         }
         self.nav.limit_focus = None;
         self.nav.page = p;
+        if p == Page::Stocks && self.cfg["market"]["enabled"] == true {
+            self.nav.market_visited = true;
+        }
         self.page_feed().map(Intent::Refresh).into_iter().collect()
     }
 

@@ -23,6 +23,7 @@ pub enum WebRoute {
     /// The SSE stream of live state.
     Events,
     Status,
+    MarketSectors,
     Codex,
     Agy,
     ClockPreview,
@@ -41,6 +42,8 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::Events
     } else if get && path == "/api/status" {
         WebRoute::Status
+    } else if get && path == "/api/market/sectors" {
+        WebRoute::MarketSectors
     } else if get && path == "/api/codex" {
         WebRoute::Codex
     } else if get && path == "/api/agy" {

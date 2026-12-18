@@ -16,15 +16,12 @@ pub use event_loop::run;
 
 use crate::app::{Feed, Update};
 use crate::dashboard;
-use crate::integrations::market;
+
 use crate::system::controls;
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::{
-        mpsc::{channel, Receiver, Sender},
-        Arc, Mutex,
-    },
+    sync::mpsc::{channel, Receiver, Sender},
 };
 
 pub struct Runtime {
@@ -36,7 +33,6 @@ pub struct Runtime {
     recv: Receiver<Update>,
     /// 진행 중인 조회
     pending: HashSet<Feed>,
-    market: [Arc<Mutex<market::Market>>; 6],
     /// 진행 중인 정리 작업과 정리 미리보기. 같은 대상은 한 번만 돈다.
     running_cleanup: HashSet<String>,
     dry_running: HashSet<String>,
@@ -53,7 +49,6 @@ impl Runtime {
             send,
             recv,
             pending: HashSet::new(),
-            market: Default::default(),
             running_cleanup: HashSet::new(),
             dry_running: HashSet::new(),
         }

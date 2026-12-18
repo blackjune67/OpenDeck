@@ -3,6 +3,7 @@
 pub mod clock;
 pub mod keys;
 pub mod layout;
+pub(crate) mod market;
 mod overlay;
 
 use crate::app::App;

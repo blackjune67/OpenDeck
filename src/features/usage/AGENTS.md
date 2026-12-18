@@ -12,7 +12,7 @@ Converts Claude, Codex, and Agy inputs into a common deck usage model (score 8: 
 | Provider registration, config keys, fetch and status flows | `service.rs` |
 | Raw data formats and source-specific expiry | `providers/{claude,codex,agy}.rs` |
 | Test providers and fixtures | `fake.rs`, `tests.rs`; `service.rs::fixtures` for snapshots |
-| Claude status-line ingestion | `../../integrations/claude_statusline.rs` |
+| Claude status-line ingestion | `../../integrations/claude_statusline/mod.rs` |
 
 ## CONVENTIONS
 - Normalize units at the provider boundary. `Limit.remaining` is a fraction; `providers::used` reads upstream percent used.

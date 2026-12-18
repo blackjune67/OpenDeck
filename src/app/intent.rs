@@ -19,7 +19,12 @@ impl Feed {
         let keys: &[&str] = match self {
             Self::Limits => usage::CONFIG_KEYS,
             Self::Machines(_) => &["machines", "external_drives"],
-            Self::Market(_) => &["market"],
+            Self::Market(id) => {
+                use crate::features::market::Settings;
+                let current = Settings::read(&after["market"]);
+                return !current.views.contains(&id)
+                    || current.changed(&Settings::read(&before["market"]), id);
+            }
         };
         keys.iter().any(|&key| before[key] != after[key])
     }
