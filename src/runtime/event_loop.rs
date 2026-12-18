@@ -30,7 +30,7 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
     let (requests, incoming) = mpsc::sync_channel(REQUEST_QUEUE);
     dashboard.publish(&mut app, "", false);
-    let _web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
+    let web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
         let (reply, response) = channel();
         if requests.try_send((request, reply)).is_err() {
             return dashboard::Reply::unavailable();
@@ -39,6 +39,14 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             .recv_timeout(REPLY_TIMEOUT)
             .unwrap_or_else(|_| dashboard::Reply::unavailable())
     });
+    // The menu bar opens only its own dashboard. Exit before taking the
+    // device if another instance already owns the requested web port.
+    if web.is_none()
+        && app.cfg["dashboard_web"]["enabled"] != false
+        && std::env::var_os("OPENDECK_REQUIRE_DASHBOARD").as_deref() == Some("1".as_ref())
+    {
+        anyhow::bail!("OpenDeck dashboard failed to start");
+    }
     let mut rt = Runtime::new(home, dashboard);
     let start = Instant::now();
     let mut link = Link::new(start);

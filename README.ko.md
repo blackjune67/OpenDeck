@@ -6,11 +6,23 @@ OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으
 
 > [AgentDeck](https://github.com/jakeparkcolde/agentdeck)을 만들어 주신 [@jakeparkcolde](https://github.com/jakeparkcolde)님께 감사드립니다. OpenDeck은 AgentDeck을 Rust로 옮기는 작업에서 출발했습니다.
 
+## DMG로 설치하기
+
+메뉴 막대 앱은 **macOS 26 또는 27을 사용하는 Apple Silicon Mac**에서 실행할 수 있어요. DMG 파일이 있다면 소스 빌드 단계는 건너뛰세요.
+
+1. Ulanzi Studio를 종료하세요. 터미널에서 실행 중인 OpenDeck도 `Ctrl+C`로 종료하세요.
+2. DMG를 열어 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그하고 디스크 이미지를 추출하세요.
+3. 응용 프로그램 폴더에서 **OpenDeck**을 실행하면 기본 브라우저에 대시보드가 열려요. 메뉴 막대의 격자 아이콘에서 대시보드를 다시 열거나 설정 폴더를 확인하고 앱을 종료할 수 있어요. 브라우저 탭을 닫아도 OpenDeck은 계속 실행돼요.
+
+앱은 `~/Library/Application Support/OpenDeck/config.json`에 기본 설정을 만들어요. 터미널에서 쓰던 설정은 자동으로 가져오지 않아요. 기존 배치를 옮기려면 두 버전을 모두 종료하고 앱 설정 파일을 백업한 뒤, 기존 설정 파일을 위 폴더에 `config.json`으로 복사하세요. Claude Code를 연동했다면 전환 전에 기존 대시보드에서 연동을 해제하고, 설치한 앱에서 다시 연동하세요.
+
+이제 [첫 앱 키 저장하기](#2-첫-앱-키-저장하기)로 넘어가세요. DMG를 직접 만들려면 [DMG 빌드하기](#dmg-빌드하기)를 참고하세요.
+
 ## 빠른 시작
 
-Apple Silicon Mac, Git, [Rust 안정 버전](https://rustup.rs)이 필요해요. OpenDeck 실행 파일에 대시보드가 포함되어 있어요. Node.js는 대시보드 소스를 수정할 때만 필요해요.
-
 ### 1. 대시보드 실행하기
+
+Apple Silicon Mac, Git, [Rust 안정 버전](https://rustup.rs)이 필요해요. OpenDeck 실행 파일에 대시보드가 포함되어 있어요. Node.js는 대시보드 소스를 수정할 때만 필요해요.
 
 덱을 연결하지 않아도 돼요. 이미 연결했다면 **Ulanzi Studio**를 먼저 종료해 주세요. 아래 명령은 이 문서에서 설명하는 `develop` 브랜치를 빌드해요.
 
@@ -112,6 +124,19 @@ cargo test --locked
 
 - 실행 파일이 `dashboard_dist/`를 품고 있어서, 대시보드를 쓰는 데 Node나 Python이 필요 없어요. 번들 이름 `assets/index.js`, `assets/index.css`는 바꾸지 마세요.
 - `./target/release/opendeck --snapshot 페이지`를 쓰면 기기 없이 페이지 내용을 JSON으로 볼 수 있어요. 예: `--snapshot 6 --view macro`
+
+### DMG 빌드하기
+
+Apple Silicon Mac에 Rust 안정 버전과 Xcode 명령줄 도구를 설치하고 저장소 루트에서 실행하세요. 스크립트는 저장소에 포함된 대시보드 번들을 사용해요. UI를 수정했다면 먼저 위의 대시보드 빌드 명령을 실행하세요.
+
+```sh
+./packaging/macos/build.sh
+./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.0-arm64.dmg
+```
+
+파일 이름에는 `Cargo.toml`의 버전이 들어가요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
+
+기본 빌드는 로컬 테스트용 임시 서명을 사용해요. 배포용 빌드에서는 `DEVELOPER_ID_APPLICATION`에 서명 인증서의 전체 이름을, `NOTARY_PROFILE`에 키체인에 저장한 `notarytool` 프로필 이름을 설정하세요. 두 값이 모두 있으면 스크립트가 앱과 DMG에 서명하고 Apple에 DMG를 제출해 [공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)을 받은 뒤 공증 티켓을 첨부해 파일을 완성해요.
 
 ## 라이선스
 

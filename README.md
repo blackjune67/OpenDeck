@@ -6,11 +6,23 @@ OpenDeck turns your **Ulanzi D200 or D200X** into a Mac launcher and status disp
 
 > A big thank-you to [@jakeparkcolde](https://github.com/jakeparkcolde) for creating [AgentDeck](https://github.com/jakeparkcolde/agentdeck). OpenDeck began as a Rust port of AgentDeck.
 
+## Install from a DMG
+
+The menu bar app supports **Apple Silicon Macs running macOS 26 or 27**. If you already have an OpenDeck disk image, you can skip the source build.
+
+1. Quit Ulanzi Studio and stop any terminal instance of OpenDeck with `Ctrl+C`.
+2. Open the DMG, drag **OpenDeck** to **Applications** and eject the disk image.
+3. Launch **OpenDeck** from Applications. The dashboard opens in your default browser. Use the menu bar grid icon to reopen it, show the settings folder or quit. Closing the browser tab leaves OpenDeck running.
+
+The app uses `~/Library/Application Support/OpenDeck/config.json`. It starts with default settings and never imports the CLI file automatically. To reuse a CLI layout, quit both versions, back up the app’s config, then copy your CLI config into that folder as `config.json`. If Claude Code is linked to the CLI, disconnect it there before switching and reconnect it from the installed app.
+
+Continue with [your first app key](#2-save-your-first-app-key). To build a disk image yourself, see [Build a DMG](#build-a-dmg).
+
 ## Quick start
 
-You’ll need an Apple Silicon Mac, Git and [stable Rust](https://rustup.rs). The dashboard is bundled with OpenDeck. You only need Node.js if you change the dashboard source.
-
 ### 1. Start the dashboard
+
+You’ll need an Apple Silicon Mac, Git and [stable Rust](https://rustup.rs). The dashboard is bundled with OpenDeck. You only need Node.js if you change the dashboard source.
 
 You can leave the deck unplugged. If it’s already connected, quit **Ulanzi Studio** first. These commands build the `develop` branch described in this guide.
 
@@ -112,6 +124,19 @@ cargo test --locked
 
 - The binary embeds `dashboard_dist/`, so running the dashboard needs neither Node nor Python. Keep the bundle names `assets/index.js` and `assets/index.css`.
 - `./target/release/opendeck --snapshot PAGE` prints a page as JSON without a device, for example `--snapshot 6 --view macro`.
+
+### Build a DMG
+
+On an Apple Silicon Mac with stable Rust and the Xcode Command Line Tools, run the following from the repository root. The script embeds the tracked dashboard bundle. Rebuild it first if you edited the UI.
+
+```sh
+./packaging/macos/build.sh
+./packaging/macos/verify.sh target/dmg/OpenDeck-0.1.0-arm64.dmg
+```
+
+The filename uses the version in `Cargo.toml`. Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
+
+The default build uses an ad hoc signature for local testing. For distribution, set `DEVELOPER_ID_APPLICATION` to the full signing identity and `NOTARY_PROFILE` to a stored `notarytool` Keychain profile before running the build. With both set, the script signs the app and DMG, submits the DMG to Apple for [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and staples the ticket.
 
 ## License
 
