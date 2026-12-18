@@ -768,3 +768,133 @@ fn arrows_navigate_on_press_once_even_with_overlapping_releases() {
         assert_eq!(app.nav().page.id(), page, "key {index}, action {action}");
     }
 }
+
+/// Profile A shows a loaded GIF of `count` frames, each `bytes` long and 100 ms.
+fn gif_app(count: usize, bytes: usize) -> App {
+    use crate::features::wide_gif::{Animation, Loaded};
+    let mut app = App::new(json!({"profiles":{"active":"A","items":[
+        {"id":"A","clock_style":"gif"}
+    ]}}));
+    let frames = (0..count).map(|i| vec![i as u8; bytes]).collect();
+    let animation = Animation::new(77, frames, vec![100; count]).unwrap();
+    app.data.wide_gif = Some(Loaded {
+        profile: "A".into(),
+        file: "wide.gif".into(),
+        generation: 0,
+        result: Ok(Arc::new(animation)),
+    });
+    app.sync_view(true, 0);
+    app
+}
+
+fn gif_index(frame: &Frame) -> usize {
+    frame.wide().picture_frame().expect("a GIF frame").index
+}
+
+#[test]
+fn gif_frames_go_out_in_order_after_their_delay_and_their_delivery() {
+    let wall = chrono::DateTime::UNIX_EPOCH;
+    let (mut out, commands, results) = ready();
+    let mut app = gif_app(3, 10);
+    out.update(&app, wall);
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    out.poll(at(0)).unwrap();
+    results.send(fast(screen(&commands, 0))).unwrap();
+    let first = out.poll(at(0)).unwrap().unwrap().frame;
+    assert_eq!(gif_index(&first), 0, "a screen starts with the first frame");
+    // The dashboard shows the first frame too.
+    assert!(first.clock_preview.as_deref() == Some(first.wide()));
+
+    let wanted = |out: &Output| gif_index(out.wanted.as_ref().unwrap());
+    let send = |out: &mut Output, ms| {
+        out.poll(at(ms)).unwrap();
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!("a frame is a wide-key transfer");
+        };
+        frame
+    };
+    out.animate_clock(&app, wall, at(10));
+    out.animate_clock(&app, wall, at(109));
+    assert_eq!(wanted(&out), 0, "each frame stays for its delay");
+    out.animate_clock(&app, wall, at(110));
+    assert_eq!(wanted(&out), 1);
+    // The screen's frame gap still applies to the first transfer.
+    let second = send(&mut out, 160);
+    // A slow transfer holds the next frame back instead of skipping it.
+    out.animate_clock(&app, wall, at(400));
+    assert_eq!(wanted(&out), 1);
+    results.send(fast(Done::Animation(second))).unwrap();
+    assert!(
+        out.poll(at(400)).unwrap().is_none(),
+        "frames are not published"
+    );
+    out.animate_clock(&app, wall, at(400));
+    assert_eq!(wanted(&out), 2);
+    let third = send(&mut out, 420);
+    results.send(fast(Done::Animation(third))).unwrap();
+    out.poll(at(420)).unwrap();
+    out.animate_clock(&app, wall, at(500));
+    assert_eq!(wanted(&out), 0, "the frames wrap around");
+    let wrapped = send(&mut out, 500);
+    results.send(fast(Done::Animation(wrapped))).unwrap();
+    out.poll(at(500)).unwrap();
+    out.animate_clock(&app, wall, at(600));
+    assert_eq!(wanted(&out), 1);
+
+    // A redraw of the same place keeps playing where it is.
+    out.update(&app, wall);
+    assert_eq!(wanted(&out), 1);
+
+    // Another place starts again from the first frame and waits after arriving.
+    app.go(Page::Summary);
+    app.sync_view(true, 0);
+    out.update(&app, wall);
+    assert_eq!(wanted(&out), 0);
+    out.poll(at(600)).unwrap();
+    results
+        .send(fast(screen(&commands, Page::Summary.id())))
+        .unwrap();
+    out.poll(at(600)).unwrap();
+    out.animate_clock(&app, wall, at(700));
+    out.animate_clock(&app, wall, at(949));
+    assert_eq!(wanted(&out), 0, "no frame within 350 ms of arriving");
+    out.animate_clock(&app, wall, at(950));
+    out.animate_clock(&app, wall, at(1049));
+    assert_eq!(wanted(&out), 0, "the first frame then gets its own delay");
+    out.animate_clock(&app, wall, at(1050));
+    assert_eq!(wanted(&out), 1);
+}
+
+#[test]
+fn gif_stays_on_its_first_frame_without_partial_writes() {
+    let wall = chrono::DateTime::UNIX_EPOCH;
+    let (mut out, _commands, _results) = ready();
+    let app = gif_app(3, 10);
+    out.partial_enabled = false;
+    out.update(&app, wall);
+    out.sent = out.wanted.clone();
+    for ms in [0, 200, 400] {
+        out.animate_clock(&app, wall, Instant::now() + Duration::from_millis(ms));
+    }
+    assert_eq!(gif_index(out.wanted.as_ref().unwrap()), 0);
+}
+
+#[test]
+fn large_gif_frames_are_not_mistaken_for_a_slow_device() {
+    let wall = chrono::DateTime::UNIX_EPOCH;
+    // 80 KB is expected to take about 108 ms; a drawn clock taking that long is slow.
+    let mut clock = App::new(json!({"profiles":{"active":"A","items":[{"id":"A"}]}}));
+    clock.sync_view(true, 0);
+    for (app, slowed) in [(gif_app(2, 80 * 1024), false), (clock, true)] {
+        let (mut out, commands, results) = ready();
+        out.update(&app, wall);
+        out.sent = out.wanted.clone();
+        let frame = out.wanted.clone().unwrap();
+        out.dispatch(Command::Wide(frame.clone())).unwrap();
+        commands.try_recv().unwrap();
+        results.send(delayed(Done::Animation(frame), 108)).unwrap();
+        out.poll(Instant::now()).unwrap();
+        assert_eq!(out.pacing.rate != pacing::Rate::Normal, slowed);
+    }
+}

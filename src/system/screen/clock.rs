@@ -50,13 +50,20 @@ impl Output {
         if !self.clock_allowed(now) || self.navigating() || self.probe_at.is_some() {
             return;
         }
-        let Some(frame) = &mut self.wanted else {
+        let Some(frame) = &self.wanted else {
             return;
         };
         if frame.page != app.nav().page || frame.view.as_ref() != app.view() || !app.clock_visible()
         {
             return;
         }
+        if let Some(animation) = presentation::clock::gif(app) {
+            self.advance_gif(animation, now);
+            return;
+        }
+        let Some(frame) = &mut self.wanted else {
+            return;
+        };
         let mut wide = presentation::clock::face(app, wall);
         crate::locale::render(&mut Tiles::new(), &mut wide, frame.en);
         if wide != frame.wide {

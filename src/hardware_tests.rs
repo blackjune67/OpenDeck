@@ -69,3 +69,39 @@ fn attached_d200_accepts_dashboard_pages_and_brightness() {
     app.preview(Page::Home, 0);
     send(&app);
 }
+
+/// Plays `OPENDECK_TEST_GIF` on the wide key through the same output path as the runtime, for
+/// `OPENDECK_TEST_SECONDS` (default 10), and prints the pacing it ended at. Quit OpenDeck and
+/// Ulanzi Studio first.
+#[test]
+#[ignore = "requires an attached D200/D200X, exclusive HID access and OPENDECK_TEST_GIF"]
+fn attached_deck_plays_a_wide_gif() {
+    use crate::features::wide_gif::Loaded;
+    use crate::integrations::wide_gif;
+    use std::time::Instant;
+    let path = std::env::var_os("OPENDECK_TEST_GIF").expect("OPENDECK_TEST_GIF");
+    let seconds: u64 = std::env::var("OPENDECK_TEST_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(10);
+    let converted = wide_gif::load(std::path::Path::new(&path)).unwrap();
+    println!("{:?}", converted.report);
+    let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","clock_style":"gif"}]}});
+    let device = Device::open(&cfg).unwrap();
+    let mut app = App::new(cfg);
+    app.data.wide_gif = Some(Loaded {
+        profile: "A".into(),
+        file: "wide.gif".into(),
+        generation: 0,
+        result: Ok(converted.into_animation().unwrap()),
+    });
+    app.sync_view(true, 0);
+    let mut output = crate::system::screen::Output::start(device, 80).unwrap();
+    output.update(&app, chrono::Utc::now());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        output.animate_clock(&app, chrono::Utc::now(), Instant::now());
+        output.poll(Instant::now()).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

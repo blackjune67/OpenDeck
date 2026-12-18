@@ -29,6 +29,8 @@ pub enum WebRoute {
     ClockPreview,
     /// The installed app list.
     Apps,
+    /// The wide key's GIF: raw bytes, not JSON, converted on this thread.
+    Media,
     /// A JSON API call: read the body, then see [`api_route`].
     Api,
     /// The embedded single-page app.
@@ -52,6 +54,8 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::ClockPreview
     } else if get && path == "/api/apps" {
         WebRoute::Apps
+    } else if super::media::is_media(path) {
+        WebRoute::Media
     } else if path == "/api/settings"
         || path == "/api/claude"
         || [
@@ -220,6 +224,8 @@ mod tests {
             assert_eq!(web_route(&Get, path), WebRoute::Api, "{path}");
         }
         assert_eq!(web_route(&Get, "/assets/index.js"), WebRoute::Static);
+        assert_eq!(web_route(&Post, "/api/media/wide-gif/A"), WebRoute::Media);
+        assert_eq!(web_route(&Get, "/api/media/wide-gif/A"), WebRoute::Media);
         assert_eq!(web_route(&Post, "/"), WebRoute::NotFound);
         assert!(reads_body(&Delete, "/api/profiles/A"));
         assert!(!reads_body(&Delete, "/api/settings"));

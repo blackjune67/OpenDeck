@@ -37,7 +37,11 @@ fn http_assignments_drive_input_and_current_icons() {
     let mut app = App::new(
         json!({"device_model":"D200X", "input_actions": {"btn:0": "page:3"}, "ui_lang": "en"}),
     );
-    let dashboard = Dashboard::new(dir.path().join("config.json"), &mut app.cfg);
+    let dashboard = Dashboard::new(
+        dir.path().join("config.json"),
+        dir.path().join("media"),
+        &mut app.cfg,
+    );
     let live = dashboard.live.clone();
     dashboard.publish(&mut app, true);
     let rig = Arc::new(Mutex::new(Rig {
@@ -319,7 +323,11 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
         "page:1"
     );
     let dir = tempfile::tempdir().unwrap();
-    let mut dashboard = Dashboard::new(dir.path().join("config.json"), &mut cfg);
+    let mut dashboard = Dashboard::new(
+        dir.path().join("config.json"),
+        dir.path().join("media"),
+        &mut cfg,
+    );
     let mut app = App::new(cfg);
     let req = ApiRequest {
         method: tiny_http::Method::Put,
@@ -376,7 +384,7 @@ fn migration_preserves_every_legacy_input_and_home_slot_on_disk() {
     cfg["input_actions"]["phys:0"] = json!("none");
     let legacy = cfg.clone();
     std::fs::write(&path, legacy.to_string()).unwrap();
-    Dashboard::new(path.clone(), &mut cfg);
+    Dashboard::new(path.clone(), path.with_file_name("media"), &mut cfg);
     let mut disk = crate::config::load_config(&path).unwrap();
     assert_eq!(disk, cfg);
     assert_eq!(disk["inputs"], legacy["inputs"]);
@@ -397,7 +405,7 @@ fn migration_preserves_every_legacy_input_and_home_slot_on_disk() {
         crate::controls::profile(&disk)["home_pages"],
         json!([legacy["home_layout"]])
     );
-    Dashboard::new(path, &mut disk);
+    Dashboard::new(path.clone(), path.with_file_name("media"), &mut disk);
     assert_eq!(disk, cfg);
 }
 
@@ -413,7 +421,7 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
         "input_actions":{"btn:1":"page:3","phys:1":"volume_down"}
     });
     let legacy = cfg.clone();
-    let mut dashboard = Dashboard::new(path.clone(), &mut cfg);
+    let mut dashboard = Dashboard::new(path.clone(), path.with_file_name("media"), &mut cfg);
     assert_eq!(cfg["profiles"]["active"], "B");
     assert_eq!(
         crate::controls::assignment(&cfg, "btn:1"),
@@ -422,7 +430,7 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
     cfg["profiles"]["active"] = json!("A");
     dashboard.save(&cfg).unwrap();
     let mut disk = crate::config::load_config(&path).unwrap();
-    Dashboard::new(path, &mut disk);
+    Dashboard::new(path.clone(), path.with_file_name("media"), &mut disk);
     assert_eq!(crate::controls::assignment(&disk, "btn:1"), None);
     assert_eq!(disk["input_actions"]["btn:1"], "page:3");
     for bucket in ["items", "trash"] {
@@ -454,7 +462,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
     let mut cfg = json!({"device_model":"D200X","input_actions":{"btn:4":"page:3","phys:0":"volume_up","knob:1:press":"page_prev"}});
-    let mut dashboard = Dashboard::new(path.clone(), &mut cfg);
+    let mut dashboard = Dashboard::new(path.clone(), path.with_file_name("media"), &mut cfg);
     let mut app = App::new(cfg);
     let mut send = |method, endpoint: &str, body, status| {
         let req = ApiRequest {
@@ -513,7 +521,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
         200,
     );
     let mut disk = crate::config::load_config(&path).unwrap();
-    Dashboard::new(path, &mut disk);
+    Dashboard::new(path.clone(), path.with_file_name("media"), &mut disk);
     assert_eq!(disk["profiles"]["items"][2], edited[2]);
     assert_eq!(disk["profiles"]["items"][1], items[1]);
     assert_eq!(crate::controls::assignment(&disk, "btn:4"), None);
@@ -600,7 +608,7 @@ fn attached_folder_round_trip() {
     let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[
         {"id":"A","home_pages":[blank,blank]}, {"id":"B","home_pages":[["limits","","","","","","","","",""],blank]}
     ]}}));
-    let mut dashboard = Dashboard::new(path.clone(), &mut app.cfg);
+    let mut dashboard = Dashboard::new(path.clone(), path.with_file_name("media"), &mut app.cfg);
     let mut device = connect(&mut app).unwrap();
     let mut save = |app: &mut App, deck: Option<&mut Connection>, body: Value| {
         let previous = app.cfg.clone();
@@ -896,7 +904,11 @@ fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
     home[4] = json!({"name":"Dev","pages":[blank.clone(), blank]});
     let mut cfg =
         json!({"ui_lang":"en","profiles":{"active":"A","items":[{"id":"A","home_pages":[home]}]}});
-    let mut dashboard = Dashboard::new(dir.path().join("config.json"), &mut cfg);
+    let mut dashboard = Dashboard::new(
+        dir.path().join("config.json"),
+        dir.path().join("media"),
+        &mut cfg,
+    );
     let mut app = App::new(cfg);
     let deck = |dashboard: &mut Dashboard, app: &mut App, connected| {
         let req = ApiRequest {

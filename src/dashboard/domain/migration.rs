@@ -611,6 +611,7 @@ mod tests {
 
     const RULES: Rules = Rules {
         clock_styles: &[],
+        gif: None,
         actions: &[],
         action_spec: spec,
         is_media: |_| false,

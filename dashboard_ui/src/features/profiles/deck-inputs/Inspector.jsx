@@ -6,15 +6,19 @@ import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import { ActionPicker } from "./ActionPicker.jsx";
 import { RotatePicker } from "./Knob.jsx";
+import { GIF, GifFace, GifUpload } from "./WideGif.jsx";
 
-function ClockPicker({ styles, value, onChange }) {
+function ClockPicker({ styles, value, onChange, profileId, gifState }) {
   const t = useT();
   const current = styles.includes(value) ? value : styles[0];
+  // The drawn faces have gallery pictures; a GIF is the profile's own upload.
+  const faces = styles.filter(style => style !== GIF);
+  const gif = styles.includes(GIF) && !!profileId;
   return (
     <fieldset className="clock-picker">
       <legend>{t("clock.design")}</legend>
       <div className="clock-faces">
-        {styles.map(style => (
+        {faces.map(style => (
           <label key={style} className="clock-choice">
             <img src={`api/clocks/${t.lang}/${style}.png`} width="458" height="196" alt="" />
             <span>
@@ -24,13 +28,15 @@ function ClockPicker({ styles, value, onChange }) {
             </span>
           </label>
         ))}
+        {gif && <GifFace profileId={profileId} checked={current === GIF} onChange={onChange} />}
       </div>
+      {gif && <GifUpload profileId={profileId} chosen={current === GIF} deviceState={gifState} onChoose={onChange} />}
       <p>{t("clock.hint")}</p>
     </fieldset>
   );
 }
 
-export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange }) {
+export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange, profileId }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
@@ -62,7 +68,8 @@ export default function Inspector({ selected, view, deck, cover, onChange, onCha
       ))}
       {cover && <p className="cover-warning" role="status"><Icon name="alert" />{cover}</p>}
       {selected === `btn:${WIDE_KEY}` && !valueOf(selected) && deck.clock_styles?.length > 0 && (
-        <ClockPicker styles={deck.clock_styles} value={clockStyle} onChange={onClockChange} />
+        <ClockPicker styles={deck.clock_styles} value={clockStyle} onChange={onClockChange}
+                     profileId={profileId} gifState={deck.wide_gif} />
       )}
       {kind === "btn" && Number(idx) < WIDE_KEY && <div>
         {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}

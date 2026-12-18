@@ -530,8 +530,8 @@ pub fn execute(
                 ));
             }
             let id = next_id(cfg);
-            let (default, assignments, home_pages, physical, clock_style) = if source.is_empty() {
-                (id.clone(), json!({}), empty_home(), json!({}), None)
+            let (default, assignments, home_pages, physical, clock) = if source.is_empty() {
+                (id.clone(), json!({}), empty_home(), json!({}), [None, None])
             } else {
                 let p = &cfg["profiles"]["items"][active_index(cfg, source)?];
                 (
@@ -539,7 +539,8 @@ pub fn execute(
                     p["assignments"].clone(),
                     p["home_pages"].clone(),
                     p["physical"].clone(),
-                    p.get("clock_style"),
+                    // The copy plays the same GIF: its file is copied with the profile.
+                    [p.get("clock_style"), p.get("wide_gif")],
                 )
             };
             let label = name(if requested.is_empty() {
@@ -548,8 +549,10 @@ pub fn execute(
                 requested
             })?;
             let mut profile = json!({"id": id, "name": label, "assignments": assignments, "home_pages": home_pages, "physical": physical});
-            if let Some(style) = clock_style {
-                profile["clock_style"] = style.clone();
+            for (key, value) in ["clock_style", "wide_gif"].into_iter().zip(clock) {
+                if let Some(value) = value {
+                    profile[key] = value.clone();
+                }
             }
             cfg["profiles"]["items"]
                 .as_array_mut()

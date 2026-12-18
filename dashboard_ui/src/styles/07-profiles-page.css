@@ -731,3 +731,44 @@
   margin-top: 4px;
   color: var(--text-2);
 }
+
+/* The wide key's GIF: a face card like the drawn clocks, then the upload and its notes. */
+.gif-face.is-empty {
+  cursor: default;
+}
+/* Wins over `.clock-choice span`, which lays out the caption. */
+.clock-choice .gif-placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 458 / 196;
+  padding: 0;
+  border-radius: 5px;
+  background: #0d0e14;
+  color: var(--muted);
+  font: 590 15px/1 var(--mono);
+  letter-spacing: 0.08em;
+}
+.gif-upload {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.gif-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gif-facts {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.clock-picker .gif-upload p {
+  margin: 0;
+}
+.gif-slow {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--warn);
+}
