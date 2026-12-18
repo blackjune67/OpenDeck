@@ -329,7 +329,7 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
     app.go(Page::Stocks);
     app.set_extra_inputs(true);
     assert_eq!(app.fallback_home(), None);
-    for i in [10, 12, 15, 16] {
+    for i in [15, 16] {
         for action in [1, 0] {
             assert!(app.handle(button(i, action), true).is_empty());
             assert_eq!(app.nav.page, Page::Stocks);
@@ -617,6 +617,65 @@ fn folder_keys_render_and_dispatch_only_the_selected_profile() {
 }
 
 #[test]
+fn summary_detail_respects_feature_switching_for_display_and_physical_keys() {
+    for extra in [false, true] {
+        let mut app = folder_app();
+        app.cfg["feature_page_switching"] = json!(false);
+        let profile = &mut app.cfg["profiles"]["items"][0];
+        profile["physical"] = json!({"phys:0":"page_next","knob:0:press":"page_prev"});
+        profile["home_pages"][0][0] = json!("summary");
+        app.data.llms = limits::fixtures(&json!({"claude":{}, "codex":{}}));
+        let tap = |app: &mut App, index| {
+            for action in [1, 0] {
+                let event = Event {
+                    index,
+                    action,
+                    encoder: index == 17,
+                };
+                assert!(app.handle(event, extra).is_empty());
+            }
+        };
+        tap(&mut app, 0);
+        for (slot, id) in [(0, ProviderId::CLAUDE), (1, ProviderId::CODEX)] {
+            assert_eq!(app.nav.page, Page::Summary);
+            tap(&mut app, slot);
+            let tiles = render(&app, 0).0;
+            for index in [12, 10, 15, 17] {
+                if !extra && index >= 15 {
+                    continue;
+                }
+                tap(&mut app, index);
+                assert_eq!(
+                    (app.nav.page, app.nav.limit_focus),
+                    (Page::Limits, Some(id))
+                );
+                if index < 14 {
+                    assert_eq!(tiles[&index], deck::Tile::default());
+                }
+            }
+            assert_eq!(tiles[&4].sub, "Summary");
+            tap(&mut app, 4);
+        }
+        tap(&mut app, 0);
+        app.sync_view(true, 1);
+        let before = app.view().unwrap().view_id.clone();
+        let previous = app.cfg.clone();
+        app.cfg["feature_page_switching"] = json!(true);
+        app.apply_config(&previous);
+        app.sync_view(true, 2);
+        assert_ne!(app.view().unwrap().view_id, before);
+        let tiles = render(&app, 0).0;
+        assert_eq!(tiles[&10].title, "◀");
+        assert_eq!(tiles[&12].title, "▶");
+        tap(&mut app, 10);
+        assert_eq!(app.nav.page, Page::Summary);
+        tap(&mut app, 1);
+        tap(&mut app, 12);
+        assert_eq!(app.nav.page, Page::Machines);
+    }
+}
+
+#[test]
 fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
     let mut app = App::new(json!({"ui_lang":"ko"}));
     let now = 1_800_000_000;
@@ -656,7 +715,8 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
     assert_eq!(app.nav.page, Page::Summary, "empty column");
     app.press(6, Duration::ZERO);
     assert_eq!(app.nav.limit_focus, Some(ProviderId::AGY));
-    app.handle(button(10, 1), false);
+    app.handle(button(4, 1), false);
+    app.handle(button(4, 0), false);
     assert_eq!(app.nav.page, Page::Summary);
     assert!(app.step_page(1).is_empty());
     assert_eq!(app.nav.page, Page::Summary);
@@ -694,7 +754,7 @@ fn summary_uses_spare_columns_for_extra_services_and_keeps_detail_reachable() {
             assert_eq!(detail[&col].header, format!("{name} 5H"));
             assert_eq!(detail[&(5 + col)].header, format!("{name} 주간"));
             assert!(detail[&col].border.is_some());
-            app.press(10, Duration::ZERO);
+            app.press(if col == 4 { 10 } else { 4 }, Duration::ZERO);
             assert_eq!(app.nav.page, Page::Summary);
         }
     }
@@ -723,14 +783,25 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
     let (_, wide) = render(&app, 0);
     assert_eq!(wide.0[0].0, "CLAUDE · Limits");
     // 기능 화면의 뒤로 키와 시계 길게 누르기로 원래 폴더까지 돌아온다.
-    app.handle(button(10, 1), false);
-    app.handle(button(10, 0), false);
+    for index in [10, 12] {
+        app.handle(button(index, 1), false);
+        app.handle(button(index, 0), false);
+        assert_eq!(app.nav.page, Page::Limits);
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
+    }
+    app.handle(button(4, 1), false);
+    app.handle(button(4, 0), false);
     assert_eq!(app.nav.page, Page::Summary);
     app.press(13, LONG);
     assert_eq!(app.nav.page, Page::Home);
     assert_eq!(app.nav.folder_path, [(0, 0)]);
     app.press(1, Duration::ZERO);
     assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Limits, None));
+    for index in [10, 12] {
+        assert_eq!(render(&app, 0).0[&index], deck::Tile::default());
+        app.press(index, Duration::ZERO);
+        assert_eq!(app.nav.page, Page::Limits);
+    }
     app.navigate(Action::Up);
     assert_eq!(app.nav.page, Page::Home);
     app.press(0, Duration::ZERO);
@@ -920,13 +991,21 @@ fn feature_switching_is_opt_in_and_keeps_the_launching_folder() {
     assert_eq!(app.nav.layout_page, 1);
     tap(&mut app, 0);
     assert_eq!(app.nav.page, Page::Summary);
-    for page in [Page::Summary, Page::Machines, Page::Stocks] {
+    for page in [Page::Summary, Page::Machines] {
         app.go(page);
         for i in [10, 12] {
             assert_eq!(render(&app, 0).0[&i], deck::Tile::default());
             assert!(tap(&mut app, i).is_empty());
             assert_eq!((app.nav.page, app.nav.layout_page), (page, 1));
         }
+    }
+    app.go(Page::Stocks);
+    for (index, view) in [(10, 5), (12, 0)] {
+        assert!(
+            matches!(tap(&mut app,index).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v == view)
+        );
+        assert_eq!((app.nav.page, app.nav.layout_page), (Page::Stocks, 1));
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
     }
     app.cfg["feature_page_switching"] = json!(true);
     assert_eq!(render(&app, 0).0[&12].title, "▶");
@@ -1248,8 +1327,11 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
                 assert_eq!(wide.0[0].0, format!("{name} · 한도"));
                 assert!(detail[&(col as u8)].border.is_some());
                 assert!(detail[&(col as u8 + 5)].border.is_some());
-                // 다섯 번째 열을 써도 이전 버튼과 상위 이동은 요약으로 돌아간다.
-                app.press(10, Duration::ZERO);
+                // 다섯 번째 열까지 차면 뒤로 키가 5번에서 11번으로 옮겨진다.
+                let back = if n == 5 { 10 } else { 4 };
+                assert_eq!(detail[&back].header, "뒤로");
+                assert_eq!(detail[&12], deck::Tile::default());
+                app.press(back, Duration::ZERO);
                 assert_eq!(app.nav.page, Page::Summary);
                 app.press(slot, Duration::ZERO);
                 app.navigate(Action::Up);
@@ -1692,4 +1774,108 @@ fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
     assert!(app.press(13, Duration::ZERO).is_empty());
     app.press(13, LONG);
     assert_eq!(app.nav.page, Page::Home);
+}
+
+#[test]
+fn stock_arrows_follow_saved_order_once_per_press_and_change_with_the_switch() {
+    for extra in [false, true] {
+        let mut app = App::new(json!({
+            "ui_lang":"ko", "feature_page_switching":false,
+            "market":{"enabled":true,"views":["portfolio","sectors","macro"]}
+        }));
+        app.go(Page::Stocks);
+        app.sync_view(true, 1);
+        for (key, expected) in [(10, 5), (12, 3), (12, 4), (10, 3)] {
+            let tile = render(&app, 0).0[&key].clone();
+            assert_eq!(
+                tile.header,
+                if key == 10 {
+                    "이전 보기"
+                } else {
+                    "다음 보기"
+                }
+            );
+            assert_eq!(tile.sub, market::VIEWS[expected].label());
+            let old_id = app.view().unwrap().view_id.clone();
+            let intents = app.handle(button(key, 1), extra);
+            assert!(
+                matches!(intents.as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==expected)
+            );
+            assert!(app.handle(button(key, 1), extra).is_empty());
+            assert!(app.handle(button(key, 0), extra).is_empty());
+            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, expected));
+            app.sync_view(true, 1);
+            assert_ne!(app.view().unwrap().view_id, old_id);
+        }
+        let old_id = app.view().unwrap().view_id.clone();
+        let previous = app.cfg.clone();
+        app.cfg["feature_page_switching"] = json!(true);
+        app.apply_config(&previous);
+        app.sync_view(true, 2);
+        assert_ne!(app.view().unwrap().view_id, old_id);
+        let tiles = render(&app, 0).0;
+        assert_eq!(tiles[&10].header, "이전");
+        assert_eq!(tiles[&12].header, "다음");
+        assert_eq!(tiles[&10].sub, "머신");
+        assert_eq!(tiles[&12].sub, "요약");
+        for (key, page) in [(10, Page::Machines), (12, Page::Summary)] {
+            app.go(Page::Stocks);
+            app.handle(button(key, 1), extra);
+            app.handle(button(key, 0), extra);
+            assert_eq!((app.nav.page, app.nav.view), (page, 3));
+        }
+        app.go(Page::Stocks);
+        for (key, expected) in [(11, 4), (13, 5)] {
+            app.handle(button(key, 1), extra);
+            app.handle(button(key, 0), extra);
+            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, expected));
+        }
+    }
+}
+
+#[test]
+fn stock_arrows_are_inert_without_another_view_but_page_switching_still_works() {
+    for config in [
+        json!({"enabled":false}),
+        json!({"enabled":true,"views":["macro"]}),
+    ] {
+        let mut app = App::new(json!({"ui_lang":"ko","market":config}));
+        app.go(Page::Stocks);
+        let view = app.nav.view;
+        for key in [10, 12] {
+            assert_eq!(render(&app, 0).0[&key], deck::Tile::default());
+            assert!(app.handle(button(key, 1), false).is_empty());
+            assert!(app.handle(button(key, 0), false).is_empty());
+            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, view));
+        }
+        app.cfg["feature_page_switching"] = json!(true);
+        for (key, dest) in [(10, Page::Machines), (12, Page::Summary)] {
+            app.go(Page::Stocks);
+            assert_ne!(render(&app, 0).0[&key], deck::Tile::default());
+            app.press(key, Duration::ZERO);
+            assert_eq!(app.nav.page, dest);
+        }
+    }
+}
+
+#[test]
+fn stock_previous_label_tracks_order_changes_even_when_next_stays_the_same() {
+    let mut app = App::new(
+        json!({"ui_lang":"en","market":{"enabled":true,"views":["top","macro","portfolio","sectors"]}}),
+    );
+    app.go(Page::Stocks);
+    app.sync_view(true, 1);
+    let id = app.view().unwrap().view_id.clone();
+    let before = render(&app, 0).0;
+    assert_eq!(before[&10].header, "Prev view");
+    assert_eq!(before[&12].header, "Next view");
+    let previous = app.cfg.clone();
+    app.cfg["market"]["views"] = json!(["top", "macro", "sectors", "portfolio"]);
+    app.apply_config(&previous);
+    app.sync_view(true, 2);
+    let after = render(&app, 0).0;
+    assert_ne!(id, app.view().unwrap().view_id);
+    assert_ne!(before[&10].sub, after[&10].sub);
+    assert_eq!(after[&10].sub, "My portfolio");
+    assert_eq!(before[&12].sub, after[&12].sub);
 }

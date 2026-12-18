@@ -14,6 +14,10 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
     let nav = app.nav();
     let data = &app.data;
     let stocks = (nav.page == Page::Stocks).then(|| market::Settings::read(&app.cfg["market"]));
+    let neighbors = stocks
+        .as_ref()
+        .and_then(|settings| settings.neighbors(nav.view));
+    let paging = app.paging_enabled();
     let en = app.en();
     let clock = || super::clock::face(app, wall);
     let (mut tiles, mut wide) = match nav.page {
@@ -105,16 +109,37 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
                 let hint = if !settings.enabled {
                     "증시 꺼짐".to_owned()
                 } else {
-                    settings.next(nav.view).map_or_else(
+                    neighbors.map_or_else(
                         || market::VIEWS[nav.view].label().to_owned(),
-                        |id| format!("→ {}", market::VIEWS[id].label()),
+                        |(_, id)| format!("→ {}", market::VIEWS[id].label()),
                     )
                 };
                 tile(header, "보기", hint, DIM)
             } else {
                 tile(header, "홈", &brightness, DIM)
             };
-            (("이전", "◀", ""), middle, ("다음", "▶", ""))
+            if let Some((previous, next)) = neighbors.filter(|_| !paging) {
+                (
+                    ("이전 보기", "◀", market::VIEWS[previous].label()),
+                    middle,
+                    ("다음 보기", "▶", market::VIEWS[next].label()),
+                )
+            } else if page == Page::Stocks && paging {
+                let destination = |direction| {
+                    let target = page.step(direction);
+                    HOME_ITEMS
+                        .iter()
+                        .find(|item| item.1 == target)
+                        .map_or("", |item| item.2)
+                };
+                (
+                    ("이전", "◀", destination(-1)),
+                    middle,
+                    ("다음", "▶", destination(1)),
+                )
+            } else {
+                (("이전", "◀", ""), middle, ("다음", "▶", ""))
+            }
         }
     };
     for (i, mut t) in [
@@ -122,7 +147,8 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
         (11, center),
         (12, tile(right.0, right.1, right.2, DIM)),
     ] {
-        if i != 11 && !app.paging_enabled() {
+        let local_key = i == 11 || neighbors.is_some() || (i == 10 && app.needs_summary_back_key());
+        if !paging && !local_key {
             t = Default::default();
         } else {
             t.bg = "#24283b".into();

@@ -655,7 +655,7 @@ export const HELP = {
   ui_lang: "자동은 Mac 언어를 따릅니다.",
   device_brightness: "덱 화면에만 적용됩니다.",
   device_model: "오른쪽 위에서 모델을 선택합니다.",
-  feature_page_switching: "홈을 거치지 않고 요약·머신·주식을 전환합니다.",
+  feature_page_switching: "켜면 11·13번으로 요약·머신·주식을 전환해요. 끄면 주식 안에서만 이전·다음 보기로 이동해요.",
   "device.vid": "덱을 찾을 때 쓰는 USB 제조사 번호예요.",
   "device.pid": "덱을 찾을 때 쓰는 USB 제품 번호예요.",
   "device.interface": "덱의 USB 인터페이스 번호예요.",

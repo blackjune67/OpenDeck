@@ -42,6 +42,7 @@ pub(crate) struct Views {
     cfg_rev: Option<u64>,
     layout: Value,
     stocks: Option<(usize, crate::features::market::Settings)>,
+    paging_enabled: bool,
     extra_inputs: bool,
 }
 
@@ -61,12 +62,15 @@ impl App {
     /// 지금 위치를 확인하고, 바뀌었으면 새 `view_id`를 발급한다. 여러 번 불러도 같다.
     /// `cfg_rev`는 설정이 바뀔 때 커지는 값으로, 바뀐 때만 배치를 비교한다.
     pub fn sync_view(&mut self, connected: bool, cfg_rev: u64) {
+        let paging_enabled = self.paging_enabled();
         let views = &mut self.views;
         if !connected {
             views.current = None;
             return;
         }
-        let mut layout_changed = views.extra_inputs != self.extra_inputs;
+        let mut layout_changed =
+            views.extra_inputs != self.extra_inputs || views.paging_enabled != paging_enabled;
+        views.paging_enabled = paging_enabled;
         views.extra_inputs = self.extra_inputs;
         let stock_id = (self.nav.page == Page::Stocks).then_some(self.nav.view);
         if stock_id != views.stocks.as_ref().map(|(v, _)| *v)
@@ -81,7 +85,7 @@ impl App {
             if let (Some((id, settings)), Some((old, previous))) = (&next, &views.stocks) {
                 layout_changed |= id != old
                     || settings.changed(previous, *id)
-                    || settings.next(*id) != previous.next(*old);
+                    || settings.neighbors(*id) != previous.neighbors(*old);
             }
             views.stocks = next;
         }

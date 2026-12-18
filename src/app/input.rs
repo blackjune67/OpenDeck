@@ -24,6 +24,13 @@ pub enum Binding<'a> {
 }
 
 impl App {
+    /// 서비스가 다섯 열을 모두 쓰면 5번 대신 11번이 상세의 뒤로 키다.
+    pub(crate) fn needs_summary_back_key(&self) -> bool {
+        self.nav.page == Page::Limits
+            && self.nav.limit_focus.is_some()
+            && !usage::has_back_key(self.data.llms.len())
+    }
+
     /// Applies only after explicit bindings and the fallback Home key have had priority.
     pub(crate) fn clock_visible(&self) -> bool {
         self.toast().is_none()
@@ -211,15 +218,10 @@ impl App {
             (_, 11) if held >= LONG => {
                 vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
             }
-            (Page::Stocks, 11 | 13) => {
-                let Some(next) = market::Settings::read(&self.cfg["market"]).next(self.nav.view)
-                else {
-                    return vec![];
-                };
-                self.nav.view = next;
-                self.nav.market_visited = true;
-                vec![Intent::Refresh(Feed::Market(self.nav.view))]
-            }
+            (Page::Stocks, 11 | 13) => self.step_market(1),
+            (Page::Stocks, 10) if !self.paging_enabled() => self.step_market(-1),
+            (Page::Stocks, 12) if !self.paging_enabled() => self.step_market(1),
+            (Page::Limits, 10) if self.needs_summary_back_key() => self.navigate(Action::Up),
             (_, 11) => {
                 self.reset_home();
                 self.refreshes()

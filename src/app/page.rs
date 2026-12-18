@@ -25,8 +25,9 @@ impl Page {
     /// 일반 기능 순환. 한도는 요약의 상세라 끼지 않는다.
     const CYCLE: [Page; 3] = [Page::Summary, Page::Machines, Page::Stocks];
 
-    pub fn in_feature_cycle(self) -> bool {
-        Self::CYCLE.contains(&self)
+    /// 한도는 순환 대상에는 없지만 요약과 같은 전환 설정을 따른다.
+    pub fn uses_feature_switching(self) -> bool {
+        self == Page::Limits || Self::CYCLE.contains(&self)
     }
 
     /// 외부 ID

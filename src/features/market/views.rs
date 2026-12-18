@@ -5,16 +5,20 @@ impl Settings {
         last.filter(|id| self.views.contains(id))
             .unwrap_or(self.views[0])
     }
-    pub fn next(&self, view: usize) -> Option<usize> {
-        if !self.enabled || self.views.len() == 1 {
+    /// Previous and next feed IDs in the user's rotation, wrapping at both ends.
+    pub fn neighbors(&self, view: usize) -> Option<(usize, usize)> {
+        let len = self.views.len();
+        if !self.enabled || len < 2 {
             return None;
         }
-        let index = self
-            .views
-            .iter()
-            .position(|&v| v == view)
-            .map_or(0, |i| (i + 1) % self.views.len());
-        Some(self.views[index])
+        let Some(index) = self.views.iter().position(|&v| v == view) else {
+            // CLI snapshots can explicitly select a view outside the rotation.
+            return Some((self.views[len - 1], self.views[0]));
+        };
+        Some((
+            self.views[(index + len - 1) % len],
+            self.views[(index + 1) % len],
+        ))
     }
 }
 

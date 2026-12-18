@@ -576,7 +576,7 @@ export const HELP = {
   ui_lang: "Language on the deck keys. Auto follows macOS.",
   device_brightness: "Deck screen brightness.",
   device_model: "Select your deck model at the top right.",
-  feature_page_switching: "Move between Summary, Machines and Stocks without returning to Home. Previous and Next always work on Home and inside folders.",
+  feature_page_switching: "When on, keys 11 and 13 switch between Summary, Machines and Stocks. When off, they cycle through views within Stocks.",
   "device.vid": "USB vendor number used to find the deck.",
   "device.pid": "USB product number used to find the deck.",
   "device.interface": "The deck's USB interface number.",

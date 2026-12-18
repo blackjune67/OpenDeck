@@ -166,7 +166,7 @@ impl App {
             if self.nav.page == Page::Stocks
                 && (view != self.nav.view
                     || before.changed(&after, view)
-                    || before.next(view) != after.next(view))
+                    || before.neighbors(view) != after.neighbors(view))
             {
                 self.cancel_presses();
             }

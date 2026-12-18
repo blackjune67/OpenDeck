@@ -1,6 +1,7 @@
 //! 페이지 이동, 폴더 경로, 홈 바로 가기, 설정 저장 뒤 위치 복원
 
 use super::{App, Feed, Intent, Page};
+use crate::features::market;
 use crate::system::controls::{self, Action};
 use crate::{dashboard, util};
 use serde_json::{json, Value};
@@ -104,7 +105,18 @@ impl App {
 
     /// 홈과 폴더의 페이지 이동은 기능 화면 사이의 전환 설정과 무관하다.
     pub(crate) fn paging_enabled(&self) -> bool {
-        !self.nav.page.in_feature_cycle() || self.cfg["feature_page_switching"] == true
+        !self.nav.page.uses_feature_switching() || self.cfg["feature_page_switching"] == true
+    }
+
+    /// 주식 화면 키 전용. 물리 버튼·노브의 페이지 이동은 step_page 규칙을 유지한다.
+    pub(super) fn step_market(&mut self, direction: i8) -> Vec<Intent> {
+        let settings = market::Settings::read(&self.cfg["market"]);
+        let Some((previous, next)) = settings.neighbors(self.nav.view) else {
+            return vec![];
+        };
+        self.nav.view = if direction < 0 { previous } else { next };
+        self.nav.market_visited = true;
+        vec![Intent::Refresh(Feed::Market(self.nav.view))]
     }
 
     /// 다른 모델에서 저장한 폴더에 나갈 길이 없으면 홈 키를 임시로 제공한다.
@@ -128,15 +140,12 @@ impl App {
 
     pub(in crate::app) fn step_page(&mut self, d: i8) -> Vec<Intent> {
         // 폴더에서 연 기능도 현재 폴더 위치를 유지한 채 기능끼리만 이동한다.
-        if self.nav.page.in_feature_cycle() {
+        if self.nav.page.uses_feature_switching() {
             return if self.paging_enabled() {
                 self.go(self.nav.page.step(d))
             } else {
                 vec![]
             };
-        }
-        if self.nav.limit_focus.is_some() && d < 0 {
-            return self.go(Page::Summary);
         }
         let count = util::list(self.layout_pages()).len();
         if !self.nav.folder_path.is_empty() || (self.nav.page == Page::Home && count > 0) {
