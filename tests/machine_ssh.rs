@@ -53,7 +53,7 @@ case "$name" in
   refused.test) echo "ssh: connect to host $name port 22: Connection refused" >&2; exit 255 ;;
   gone.test) echo "ssh: Could not resolve hostname $name: nodename nor servname provided, or not known" >&2; exit 255 ;;
   changed.test) printf '@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@\nHost key verification failed.\n' >&2; exit 255 ;;
-  slow.test) sleep 3; echo "ssh: connect to host $name port 22: Operation timed out" >&2; exit 255 ;;
+  slow.test) while [ ! -f "$D/release" ]; do sleep 0.05; done; echo "ssh: connect to host $name port 22: Operation timed out" >&2; exit 255 ;;
 esac
 case "$name" in
   new.test|alias.test)
@@ -354,6 +354,7 @@ fn a_different_key_on_file_is_never_overwritten_even_when_hashed() {
 fn the_password_installs_the_key_once_and_appears_nowhere() {
     let rig = Rig::start(json!([{"name":"Studio","ssh":"june@key.test"}]));
     assert_eq!(rig.check("june@key.test")["reason"], "key_needed");
+    let mut answers = Vec::new();
     // Wrong twice, then right: counted, then reset.
     for left in [2, 1] {
         let (status, body) = rig.post(
@@ -366,8 +367,8 @@ fn the_password_installs_the_key_once_and_appears_nowhere() {
             (Some("wrong_password"), Some(left)),
             "{body}"
         );
+        answers.push(body);
     }
-    let mut answers = Vec::new();
     for _ in 0..2 {
         let (status, body) = rig.post(
             "/api/machines/install-key",
@@ -406,8 +407,23 @@ fn the_password_installs_the_key_once_and_appears_nowhere() {
     assert!(log.lines().any(|l| l.contains("[june@key.test]")
         && l.contains(&key_args)
         && l.contains("[IdentitiesOnly=yes]")));
-    // A machine that already worked never gets -i, even with OpenDeck's key present.
+    // The first try is exactly the command OpenDeck always ran, and a machine that already
+    // worked never gets -i, even with OpenDeck's key present.
+    let plain = |host: &str| {
+        format!(
+            "ARGS [-T] [-o] [BatchMode=yes] [-o] [ConnectTimeout=5] [--] [{host}] [/bin/bash] [-s]"
+        )
+    };
+    let first = |host: &str| {
+        rig.file("ssh.log")
+            .lines()
+            .find(|l| l.contains(&format!("[{host}]")))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(first("june@key.test"), plain("june@key.test"));
     assert_eq!(rig.check("june@ok.test")["ok"], true);
+    assert_eq!(first("june@ok.test"), plain("june@ok.test"));
     assert!(log
         .lines()
         .chain(rig.file("ssh.log").lines())
@@ -485,20 +501,27 @@ fn a_slow_check_runs_alone_and_never_holds_up_other_requests() {
             .into_json::<Value>()
             .unwrap()
     });
-    thread::sleep(Duration::from_millis(500));
+    // The fake ssh for slow.test waits until the test releases it.
     let started = Instant::now();
+    while !rig.file("ssh.log").contains("[slow.test]") {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "slow check never started"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
     for path in ["/api/status", "/api/settings", "/api/deck"] {
         ureq::get(&format!("http://127.0.0.1:{port}{path}"))
             .call()
             .unwrap();
     }
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
     let (status, busy) = rig.post("/api/machines/check", json!({"ssh":"ok.test"}));
     assert_eq!((status, busy["error"].as_str()), (409, Some("busy")));
+    assert!(
+        !slow.is_finished(),
+        "all of the above answered while the check still ran"
+    );
+    std::fs::write(rig.dir.path().join("release"), "").unwrap();
     assert_eq!(slow.join().unwrap()["reason"], "unreachable");
 }
 

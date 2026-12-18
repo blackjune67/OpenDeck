@@ -198,7 +198,13 @@ pub fn exec(host: &str, input: &str, timeout: u64) -> Result<Output> {
     }
     let out = attempt(false)?;
     remember(&out, false);
-    if remembered.is_none() && key.is_some() && ssh_error(&out) == Some(Reason::KeyNeeded) {
+    // Only a refused login, before anything ran: an empty stdout. A script that ran and then
+    // printed "Permission denied" (a cleanup, say) is never run twice.
+    if remembered.is_none()
+        && key.is_some()
+        && out.stdout.is_empty()
+        && ssh_error(&out) == Some(Reason::KeyNeeded)
+    {
         let retry = attempt(true)?;
         remember(&retry, true);
         return Ok(retry);
@@ -584,7 +590,9 @@ fn same_user(conn: &std::os::unix::net::UnixStream) -> bool {
 /// ssh's password helper: this binary started with [`ASKPASS_ENV`]. Answers only a password
 /// prompt (never a yes/no question) with what the socket gives, once.
 pub fn askpass(socket: &Path, prompt: &str) -> i32 {
-    if !prompt.to_lowercase().contains("password") {
+    // ssh marks yes/no confirmations and notices; those never get the password.
+    let kind = std::env::var("SSH_ASKPASS_PROMPT").unwrap_or_default();
+    if matches!(kind.as_str(), "confirm" | "none") || !prompt.to_lowercase().contains("password") {
         return 1;
     }
     let Ok(mut conn) = std::os::unix::net::UnixStream::connect(socket) else {
@@ -762,6 +770,31 @@ mod tests {
             "a\\b",
         ] {
             assert!(!valid_address(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn every_deck_reason_has_english() {
+        use crate::deck::{tile, Tiles, Wide, RED};
+        for reason in [
+            Reason::Address,
+            Reason::Unreachable,
+            Reason::Timeout,
+            Reason::Refused,
+            Reason::HostUnknown,
+            Reason::HostChanged,
+            Reason::KeyNeeded,
+            Reason::NotMac,
+            Reason::Unreadable,
+            Reason::Failed,
+        ] {
+            let mut tiles = Tiles::from([(0, tile("Studio", "OFF", reason.short(), RED))]);
+            crate::locale::render(&mut tiles, &mut Wide::default(), true);
+            let sub = &tiles[&0].sub;
+            assert!(
+                !sub.chars().any(|c| ('가'..='힣').contains(&c)),
+                "{reason:?}: {sub}"
+            );
         }
     }
 
