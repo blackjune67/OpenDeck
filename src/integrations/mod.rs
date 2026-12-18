@@ -3,3 +3,4 @@
 pub mod claude_statusline;
 pub mod machines;
 pub mod market;
+pub mod ssh;

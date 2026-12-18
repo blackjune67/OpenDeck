@@ -9,6 +9,7 @@ Owns external machine and market data, and the Claude Code status-line connectio
 | Local/SSH machines, volumes, Mole collection and action | `machines.rs` |
 | Machines/Device Detail presentation | `machines.rs`: `render`, `detail` |
 | Market views, fetching, and Stocks tiles | `market.rs`: `VIEWS`, `Market::refresh`, `render` |
+| SSH connection, failure reasons, host trust, one-time key install | `ssh.rs` |
 | Status-line input, cache age and pass-through | `claude_statusline.rs` |
 | Status-line setup, restoration, and renamed binary handling | `claude_statusline/connection.rs` |
 | Intent execution and worker deduplication | `../runtime/executor.rs` |
@@ -19,6 +20,9 @@ Owns external machine and market data, and the Claude Code status-line connectio
 - Machine inventory starts at `configured`; `collect` also accepts a device selector for narrower refreshes.
 - Usage rendering consumes the cache through `../features/usage/providers/claude.rs`, not through the setup handler.
 - Preserve an existing Claude status-line command when connecting; the pass-through path is also a CLI mode.
+- Every SSH call first runs the command OpenDeck always used; only after `Permission denied`, and only if `~/.ssh/opendeck_ed25519` exists, it retries with `-i` and `IdentitiesOnly=yes` and remembers per host in memory which worked. Never add `-i`, `UserKnownHostsFile` or `accept-new` to the first attempt.
+- `ssh::trust` appends one line it builds from a fresh scan to `~/.ssh/known_hosts`, only for the fingerprint the person saw and only when `ssh-keygen -F` finds no key for that host (hashed lines included). It never edits or removes lines.
+- The key install password reaches ssh only through `SSH_ASKPASS` (this binary, `OPENDECK_ASKPASS` = a socket path in a 0700 folder, same-user peers, one read, 25 s). Never put it in arguments, environment, files, logs or answers; wipe it after use.
 - `follow_rename` handles the same-folder binary rename; it is invoked from normal startup, not snapshot mode.
 
 ## ANTI-PATTERNS
