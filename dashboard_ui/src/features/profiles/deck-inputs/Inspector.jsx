@@ -6,7 +6,7 @@ import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import { ActionPicker } from "./ActionPicker.jsx";
 import { RotatePicker } from "./Knob.jsx";
-import { GIF, GifFace, GifUpload } from "./WideGif.jsx";
+import { GIF, GifFace, GifNotes, useGifUpload } from "./WideGif.jsx";
 
 function ClockPicker({ styles, value, onChange, profileId, gifState }) {
   const t = useT();
@@ -14,6 +14,7 @@ function ClockPicker({ styles, value, onChange, profileId, gifState }) {
   // The drawn faces have gallery pictures; a GIF is the profile's own upload.
   const faces = styles.filter(style => style !== GIF);
   const gif = styles.includes(GIF) && !!profileId;
+  const upload = useGifUpload(profileId, gif, onChange);
   return (
     <fieldset className="clock-picker">
       <legend>{t("clock.design")}</legend>
@@ -28,9 +29,9 @@ function ClockPicker({ styles, value, onChange, profileId, gifState }) {
             </span>
           </label>
         ))}
-        {gif && <GifFace profileId={profileId} checked={current === GIF} onChange={onChange} />}
+        {gif && <GifFace upload={upload} checked={current === GIF} onChoose={onChange} />}
       </div>
-      {gif && <GifUpload profileId={profileId} chosen={current === GIF} deviceState={gifState} onChoose={onChange} />}
+      {gif && <GifNotes upload={upload} profileId={profileId} chosen={current === GIF} deviceState={gifState} />}
       <p>{t("clock.hint")}</p>
     </fieldset>
   );

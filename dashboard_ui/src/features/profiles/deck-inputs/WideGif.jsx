@@ -19,32 +19,11 @@ export function gifError(t, error) {
   return text === key ? t("gif.error.other") : text;
 }
 
-// The GIF card among the clock faces: the profile's first frame as the deck shows it.
-// It can be chosen only once a GIF is saved for the profile.
-export function GifFace({ profileId, checked, onChange }) {
-  const t = useT();
-  const { data } = useWideGif(profileId);
-  const saved = data && !data.error ? data : null;
-  return (
-    <label className={`clock-choice gif-face${saved ? "" : " is-empty"}`}>
-      {saved
-        ? <img src={saved.preview} width="458" height="196" alt="" />
-        : <span className="gif-placeholder" aria-hidden="true">GIF</span>}
-      <span>
-        <input type="radio" name="clock-style" value={GIF} checked={checked} disabled={!saved}
-               onChange={() => onChange(GIF)} />
-        {t("clock.gif")}
-      </span>
-    </label>
-  );
-}
-
-// Upload and its notes, under the faces. A file is saved for the profile as soon as it
-// passes; choosing GIF is part of the draft like any other face.
-export function GifUpload({ profileId, chosen, deviceState, onChoose }) {
-  const t = useT();
+// Upload state shared by the GIF card (which opens the file dialog) and the notes below.
+// A cancelled dialog changes nothing; a refused file is not saved and changes nothing.
+export function useGifUpload(profileId, enabled, onChoose) {
   const qc = useQueryClient();
-  const { data } = useWideGif(profileId);
+  const { data } = useWideGif(profileId, enabled);
   const saved = data && !data.error ? data : null;
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(null);
@@ -65,23 +44,67 @@ export function GifUpload({ profileId, chosen, deviceState, onChoose }) {
       setBusy(false);
     }
   };
+  return { data, saved, busy, error, pick };
+}
+
+// The GIF card among the clock faces: the profile's first frame as the deck shows it.
+// A click (or Enter/Space) chooses a kept GIF that is not chosen yet; on the chosen GIF it
+// opens the file dialog to replace it; with no usable GIF it opens the dialog to upload one.
+// An uploaded GIF becomes the face. The size and limits appear as a tooltip on hover or focus.
+export function GifFace({ upload, checked, onChoose }) {
+  const t = useT();
+  const tip = React.useId();
+  const file = React.useRef(null);
+  const { saved, busy, pick } = upload;
+  const choosing = !!saved && !checked;
+  // The card's click reaches the file input first: choose instead of opening the dialog.
+  const open = (e) => {
+    if (!choosing) return;
+    e.preventDefault();
+    onChoose(GIF);
+  };
+  const action = choosing ? "gif.choose" : saved ? "gif.replace" : "gif.upload";
+  return (
+    <label className={`clock-choice gif-face${saved ? "" : " is-empty"}${checked ? " is-checked" : ""}`}>
+      {/* First labelable child: a click anywhere on the card opens the dialog. */}
+      <input ref={file} type="file" className="visually-hidden" accept="image/gif" disabled={busy}
+             aria-label={`${t("clock.gif")} · ${t(action)}`}
+             aria-describedby={tip} onClick={open} onChange={pick} />
+      {saved
+        ? <img src={saved.preview} width="458" height="196" alt="" />
+        : <span className="gif-placeholder" aria-hidden="true">GIF</span>}
+      <span>
+        {/* Shows the choice like the other faces; choosing happens through an upload. */}
+        <input type="radio" name="clock-style" value={GIF} checked={checked} readOnly tabIndex={-1} aria-hidden="true"
+               onClick={(e) => { e.preventDefault(); if (!busy) file.current?.click(); }} />
+        {busy ? t("gif.uploading") : t("clock.gif")}
+      </span>
+      <span role="tooltip" id={tip} className="gif-tip">
+        {saved && <strong>{t(choosing ? "gif.tipChoose" : "gif.tipReplace")}</strong>}
+        <span>{t("gif.recommended")}</span>
+        <span>{t("gif.limits")}</span>
+        <span>{t("gif.keptNow")}</span>
+      </span>
+    </label>
+  );
+}
+
+// What must stay in view under the faces: the saved GIF's facts, slow playback, refusals and
+// a file the deck could not play.
+export function GifNotes({ upload, profileId, chosen, deviceState }) {
+  const t = useT();
+  const { data, saved, error } = upload;
   const problem = chosen && deviceState?.profile === profileId && ["missing", "broken"].includes(deviceState.state)
     ? t(`gif.device.${deviceState.state}`) : null;
+  const slow = saved?.speed === "slow";
+  if (!saved && !data?.error && !error && !problem) return null;
   return (
     <div className="gif-upload">
-      <div className="gif-upload-row">
-        <label className={`btn btn-sm file-btn${busy ? " is-busy" : ""}`}>
-          <Icon name="image" />{busy ? t("gif.uploading") : t(saved ? "gif.replace" : "gif.upload")}
-          <input type="file" className="visually-hidden" accept="image/gif" disabled={busy} onChange={pick} />
-        </label>
-        {saved && <span className="gif-facts">{t("gif.facts", { frames: saved.frames, seconds: (saved.loop_ms / 1000).toFixed(1) })}</span>}
-      </div>
-      {saved?.speed === "slow" && <p className="gif-slow" role="status"><Icon name="alert" />{t("gif.slow", { fps: saved.fps })}</p>}
+      {saved && <span className="gif-facts">{t("gif.facts", { frames: saved.frames, seconds: (saved.loop_ms / 1000).toFixed(1) })}</span>}
+      {slow && <p className="gif-slow" role="status"><Icon name="alert" />{t("gif.slow", { fps: saved.fps })}</p>}
       {data?.error && <p className="error-text" role="alert">{t("gif.savedBroken")}</p>}
       {error && <p className="error-text" role="alert">{gifError(t, error)}</p>}
       {problem && <p className="error-text" role="alert">{problem}</p>}
-      <p>{t("gif.recommended")} {t("gif.limits")}</p>
-      <p className="muted">{t("gif.keptNow")}</p>
     </div>
   );
 }
