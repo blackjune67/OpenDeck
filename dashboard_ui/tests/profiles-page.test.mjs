@@ -289,6 +289,35 @@ test("device actions exist only on the first home page; other pages and folders 
   assert.equal(s.select("btn:0"), undefined);
 });
 
+test("double-clicking a folder key opens it like its Open button; a click only selects, other keys ignore it", async (t) => {
+  const s = await setup(t);
+  const dbl = async (node) => { await act(async () => { node.props.onDoubleClick?.({ preventDefault() {}, target: {} }); }); };
+  const inside = () => s.cls("transfer-up").length > 0;
+  const selected = () => s.homeKeys().findIndex((k) => k.props["aria-pressed"]);
+  // A pending edit stays, as with the Open button: entering a folder does not ask to save.
+  await s.click(s.cls("phys")[1]);
+  await s.change(s.select("phys:1"), "volume_down");
+  assert.equal(s.dirty(), true);
+  // A click on a folder key selects it and stays on Home.
+  await s.click(s.homeKeys()[6]);
+  assert.equal(selected(), 6);
+  assert.equal(inside(), false);
+  assert.match(s.homeKeys()[6].props.title, /Work/);
+  // A double click on a key that is not a folder does nothing.
+  await s.click(s.homeKeys()[2]);
+  await dbl(s.homeKeys()[2]);
+  assert.equal(inside(), false);
+  assert.equal(selected(), 2);
+  assert.equal(s.homeKeys()[2].props.title, undefined, "only folder keys get the hint");
+  // A double click on the folder key opens it at its first page and slot.
+  await s.click(s.homeKeys()[6]);
+  await dbl(s.homeKeys()[6]);
+  assert.equal(inside(), true);
+  assert.equal(selected(), 0);
+  assert.match(text(s.one("home-path")), /\/ Work/);
+  assert.equal(s.dirty(), true, "the pending edit is kept");
+});
+
 test("unchanged parts are omitted: a hardware-only edit sends only the changed global", async (t) => {
   const s = await setup(t);
   await s.click(s.cls("phys")[1]);
