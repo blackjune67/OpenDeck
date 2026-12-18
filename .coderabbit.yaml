@@ -48,5 +48,8 @@ reviews:
     enabled: true
     auto_incremental_review: true
     drafts: false
+    # main is reviewed by default; work branches merge into develop through PRs.
+    base_branches:
+      - "develop"
 chat:
   auto_reply: true
