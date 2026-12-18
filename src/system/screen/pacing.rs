@@ -74,7 +74,7 @@ impl Pacing {
         }
     }
 
-    // A single responsive keepalive lets real page changes resume before animation.
+    // Background redraws wait for a responsive keepalive. Navigation has priority.
     pub(super) fn waiting_for_probe(&self) -> bool {
         self.rate == Rate::Paused && self.healthy == 0
     }

@@ -10,6 +10,7 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use pacing::{Pacing, Rate, Transfer};
 use std::{
+    collections::VecDeque,
     sync::{
         mpsc::{self, Receiver, SyncSender, TryRecvError},
         Arc,
@@ -38,8 +39,14 @@ pub struct Frame {
 }
 
 impl Frame {
+    // Leave the writer free for Up while browsing launcher folders. A feature
+    // opened from a folder retains its path but has its own wide-key behavior.
+    fn in_folder(app: &App) -> bool {
+        app.nav().page == Page::Home && !app.nav().folder_path.is_empty()
+    }
+
     fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
-        let presentation::Composed { tiles, wide } = presentation::compose(app, now);
+        let presentation::Composed { tiles, mut wide } = presentation::compose(app, now);
         let clock_preview = app.clock_visible().then(|| {
             // A settled clock at the start of the minute.
             let minute =
@@ -47,6 +54,9 @@ impl Frame {
                     .unwrap_or(now);
             let mut still = presentation::clock::face(app, minute);
             crate::locale::render(&mut Tiles::new(), &mut still, app.en());
+            if Self::in_folder(app) {
+                wide = still.clone();
+            }
             Arc::new(still)
         });
         Self {
@@ -102,23 +112,24 @@ enum Done {
     Brightness(u8),
 }
 
-/// Reuse the unchanged keys for full writes such as a minute rollover.
+/// Keep the two most recent layouts so Up can reuse the parent's key images.
+/// Always redraw the wide key and send the complete manifest on navigation.
 #[derive(Default)]
-struct KeyCache(Option<(Arc<Tiles>, Icons)>);
+struct KeyCache(VecDeque<(Arc<Tiles>, Icons)>);
 
 impl KeyCache {
     fn render(&mut self, renderer: &Renderer, frame: &Frame) -> Result<Icons> {
-        if let Some((tiles, icons)) = &self.0 {
-            if *tiles == frame.tiles {
-                let mut rendered = icons.clone();
-                rendered.insert(13, renderer.wide(&frame.wide)?);
-                return Ok(rendered);
-            }
+        if let Some(index) = self.0.iter().position(|(tiles, _)| *tiles == frame.tiles) {
+            self.0.swap(0, index);
+            let mut rendered = self.0[0].1.clone();
+            rendered.insert(13, renderer.wide(&frame.wide)?);
+            return Ok(rendered);
         }
         let icons = renderer.icons(&frame.tiles, &frame.wide)?;
         let mut keys = icons.clone();
         keys.remove(&13);
-        self.0 = Some((frame.tiles.clone(), keys));
+        self.0.truncate(1);
+        self.0.push_front((frame.tiles.clone(), keys));
         Ok(icons)
     }
 }
@@ -145,7 +156,8 @@ fn write(
                 .with_context(|| format!("page={} bytes={}", frame.page.id(), bytes.len()))?;
             let preview = frame
                 .clock_preview
-                .as_ref()
+                .as_deref()
+                .filter(|still| *still != &frame.wide)
                 .map(|wide| renderer.wide(wide))
                 .transpose()?;
             Ok((
@@ -246,7 +258,7 @@ impl Output {
     }
 
     pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
-        if self.pacing.rate == Rate::Paused {
+        if self.pacing.rate == Rate::Paused || Frame::in_folder(app) {
             return;
         }
         let Some(frame) = &mut self.wanted else {
@@ -274,28 +286,21 @@ impl Output {
     }
 
     fn schedule(&mut self, now: Instant) -> Result<()> {
-        // Folders share Page::Home, so compare the complete view. If a probe
-        // was slow, recheck soon instead of waiting a full idle keepalive.
+        // Folders share Page::Home, so compare the complete view.
         let navigating = self
             .wanted
             .as_ref()
             .zip(self.sent.as_ref())
             .is_some_and(|(wanted, sent)| wanted.page != sent.page || wanted.view != sent.view);
-        if navigating && self.pacing.waiting_for_probe() {
-            self.clock_due = self.clock_due.min(now + RECOVERY);
-        }
-        // Defer a routine keepalive at most one frame. Error recovery and
-        // checks after a stall still precede multi-packet screen transfers.
-        let prioritize_view = navigating
-            && !self.pacing.waiting_for_probe()
-            && now.saturating_duration_since(self.clock_due) < FRAME_GAP;
+        // A failed write requires recovery. A slow but successful write does
+        // not: reserve the next slot for navigation, even during the frame gap.
         if let Some(at) = self.probe_at {
             if now >= at {
                 self.dispatch(Command::Clock)?;
             }
         } else if self.applied != Some(self.brightness) {
             self.dispatch(Command::Brightness(self.brightness))?;
-        } else if now >= self.clock_due && !prioritize_view {
+        } else if now >= self.clock_due && !navigating {
             self.dispatch(Command::Clock)?;
         } else if now >= self.next_frame && self.sent != self.wanted {
             if let Some(frame) = &self.wanted {
@@ -304,7 +309,7 @@ impl Output {
                 let animation = self.animation_pending();
                 // A dirty redraw can also produce a clock-only frame. Gate both
                 // paths, including the full-manifest fallback, at dispatch.
-                if self.pacing.waiting_for_probe() {
+                if !navigating && self.pacing.waiting_for_probe() {
                     return Ok(());
                 }
                 if animation {
@@ -357,7 +362,9 @@ impl Output {
         };
         let paused = self.pacing.rate == Rate::Paused;
         self.pacing.observe(kind, timing);
-        if self.pacing.waiting_for_probe() && kind != Transfer::Keepalive {
+        // Probe once on entering a stall. Subsequent successful navigation
+        // must not start another probe ahead of the next scheduled keepalive.
+        if !paused && kind != Transfer::Keepalive && self.pacing.waiting_for_probe() {
             self.clock_due = now;
         }
         // Drop ticks queued during a stall, preserving pending view or minute changes.
@@ -493,6 +500,80 @@ mod tests {
             assert!(next.clock_preview != later.clock_preview, "{style}");
             assert!(!next.only_clock_changed(&later), "{style}");
         }
+    }
+
+    #[test]
+    fn folder_clock_changes_only_at_rollover_and_does_not_freeze_features_or_home() {
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let later = wall + chrono::Duration::milliseconds(12_300);
+        for &style in presentation::clock::STYLES {
+            let (mut out, _commands, _results) = ready();
+            let mut app = App::new(json!({"profiles":{"active":"A","items":[{
+                "id":"A", "clock_style":style,
+                "home_pages":[[{"name":"Dev","pages":[["summary","up"]]}]]
+            }]}}));
+            for action in [1, 0] {
+                app.handle(
+                    Event {
+                        index: 0,
+                        encoder: false,
+                        action,
+                    },
+                    false,
+                );
+            }
+            assert!(Frame::in_folder(&app) && app.clock_visible());
+            out.update(&app, wall);
+            let initial = out.wanted.clone().unwrap();
+            assert!(initial.clock_preview.as_deref() == Some(initial.wide()));
+            out.animate_clock(&app, later);
+            assert!(Arc::ptr_eq(&initial, out.wanted.as_ref().unwrap()));
+            // Key-down and app rechecks also compose complete frames.
+            out.update(&app, later);
+            assert!(Arc::ptr_eq(&initial, out.wanted.as_ref().unwrap()));
+            out.update(&app, wall + chrono::Duration::minutes(1));
+            assert!(out.wanted.as_ref().unwrap().wide != initial.wide);
+
+            for page in [Page::Summary, Page::Home] {
+                if page == Page::Home {
+                    app.reset_home();
+                } else {
+                    app.go(page);
+                }
+                out.update(&app, wall);
+                let before = out.wanted.clone().unwrap();
+                out.animate_clock(&app, later);
+                assert!(
+                    out.wanted.as_ref().unwrap().only_clock_changed(&before),
+                    "{style}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn returning_to_parent_reuses_keys_but_draws_the_current_clock() {
+        let renderer = Renderer::new().unwrap();
+        let mut cache = KeyCache::default();
+        let mut app = App::new(json!({"home_layout":[{"name":"Dev","pages":[["up"]]}]}));
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let home = Frame::new(&app, wall);
+        cache.render(&renderer, &home).unwrap();
+        app.handle(
+            Event {
+                index: 0,
+                encoder: false,
+                action: 1,
+            },
+            false,
+        );
+        assert!(Frame::in_folder(&app));
+        cache.render(&renderer, &Frame::new(&app, wall)).unwrap();
+        app.reset_home();
+        let parent = Frame::new(&app, wall + chrono::Duration::minutes(1));
+        let icons = cache.render(&renderer, &parent).unwrap();
+        assert!(Arc::ptr_eq(&cache.0[0].0, &home.tiles));
+        assert!(icons == renderer.icons(&parent.tiles, &parent.wide).unwrap());
     }
 
     #[test]
@@ -714,8 +795,10 @@ mod tests {
         assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
         results.send(fast(Done::Brightness(50))).unwrap();
         out.poll(at).unwrap();
-        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(fast(Done::Clock)).unwrap();
+        assert!(
+            commands.try_recv().is_err(),
+            "reserve the next frame for home"
+        );
         at += FRAME_GAP;
         out.poll(at).unwrap();
         results.send(fast(screen(&commands, 0))).unwrap();
@@ -724,6 +807,8 @@ mod tests {
             [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
             ["요약", "", "", "머신", "주식"]
         );
+        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+        results.send(fast(Done::Clock)).unwrap();
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
     }
@@ -794,19 +879,15 @@ mod tests {
         assert!(!out.animation_pending());
         assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
 
-        results.send(delayed(Done::Clock, 986)).unwrap();
-        at += Duration::from_millis(986);
-        out.poll(at).unwrap();
+        // Two inputs while the first probe is still in flight.
         for page in [Page::Machines, Page::Stocks] {
             app.go(page);
             out.update(&app, wall);
             out.poll(at + FRAME_GAP).unwrap();
             assert!(commands.try_recv().is_err());
         }
-        at += KEEPALIVE;
-        out.poll(at).unwrap();
-        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(fast(Done::Clock)).unwrap();
+        results.send(delayed(Done::Clock, 986)).unwrap();
+        at += Duration::from_millis(986);
         out.poll(at).unwrap();
         results.send(fast(screen(&commands, 6))).unwrap();
         assert_eq!(out.poll(at).unwrap().unwrap().frame.page, Page::Stocks);
@@ -823,12 +904,14 @@ mod tests {
         out.update(&app, wall + chrono::Duration::seconds(11));
         out.poll(at + FRAME_GAP).unwrap();
         assert!(commands.try_recv().is_err());
-        at += KEEPALIVE;
-        out.poll(at).unwrap();
-        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(fast(Done::Clock)).unwrap();
-        out.poll(at).unwrap();
-        assert_eq!(out.pacing.rate, Rate::One);
+        for expected in [Rate::Paused, Rate::One] {
+            at += KEEPALIVE;
+            out.poll(at).unwrap();
+            assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+            results.send(fast(Done::Clock)).unwrap();
+            out.poll(at).unwrap();
+            assert_eq!(out.pacing.rate, expected);
+        }
         assert!(commands.try_recv().is_err(), "discard stale redraw");
         out.animate_clock(&app, wall + chrono::Duration::seconds(13));
         out.poll(at).unwrap();
@@ -836,14 +919,14 @@ mod tests {
     }
 
     #[test]
-    fn folder_precedes_routine_keepalive_and_expedites_a_stalled_probe() {
+    fn folder_and_parent_precede_keepalives_even_after_slow_successful_writes() {
         for stalled in [false, true] {
             let (mut out, commands, results) = ready();
             let blank = json!(vec![""; 10]);
             let mut home = blank.clone();
             home[0] = json!({"name":"개발","pages":[blank]});
             let mut app = App::new(json!({"profiles":{"active":"A","items":[
-                {"id":"A","home_pages":[home]}
+                {"id":"A","home_pages":[home],"assignments":{"btn:11":"up"}}
             ]}}));
             let wall = chrono::DateTime::UNIX_EPOCH;
             let mut at = Instant::now();
@@ -876,16 +959,8 @@ mod tests {
             out.update(&app, wall + chrono::Duration::seconds(9));
             out.poll(at).unwrap();
             if stalled {
-                assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-                at += Duration::from_millis(990);
-                results.send(delayed(Done::Clock, 990)).unwrap();
-                out.poll(at).unwrap();
-                out.poll(at + RECOVERY - Duration::from_millis(1)).unwrap();
-                assert!(commands.try_recv().is_err());
-                at += RECOVERY;
-                out.poll(at).unwrap();
-                assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-                results.send(fast(Done::Clock)).unwrap();
+                assert!(commands.try_recv().is_err(), "wait only for the wide gap");
+                at += WIDE_GAP;
                 out.poll(at).unwrap();
             }
             let folder = screen(&commands, 0);
@@ -899,6 +974,27 @@ mod tests {
             let sent = out.poll(at).unwrap().unwrap();
             assert_eq!(sent.frame.view.as_ref().unwrap().folder_path, [(0, 0)]);
             assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+            // Up arrives while that keepalive is blocking. A slow response
+            // must not trigger repeated probes ahead of the parent.
+            app.handle(
+                Event {
+                    index: 11,
+                    encoder: false,
+                    action: 1,
+                },
+                true,
+            );
+            app.sync_view(true, 0);
+            out.update(&app, wall + chrono::Duration::seconds(10));
+            at += Duration::from_millis(626);
+            results.send(delayed(Done::Clock, 626)).unwrap();
+            out.poll(at).unwrap();
+            results.send(fast(screen(&commands, 0))).unwrap();
+            let parent = out.poll(at).unwrap().unwrap();
+            assert!(parent.frame.view.as_ref().unwrap().folder_path.is_empty());
+            assert_eq!(out.pacing.rate, Rate::Paused);
+            out.poll(at + RECOVERY).unwrap();
+            assert!(commands.try_recv().is_err());
         }
     }
 
