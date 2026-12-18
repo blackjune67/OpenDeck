@@ -56,9 +56,30 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
         <h2 className="inspector-title">{title}</h2>
         <span className="inspector-scope">{t(shared ? "profiles.scopeProfile" : Number(idx) >= 10 ? "profiles.scopeShared" : "profiles.scopeHome")}</span>
       </div>
-      {slots.map((slot) => (
+      {/* A key's tap is a section like its hold below: same rule, width and spacing. */}
+      {!shared && (
+        <div className="home-field press-tap">
+          <span className="field-label">{t("press.tap")}</span>
+          <ActionPicker slot={selected} value={valueOf(selected)} deck={deck} onChange={(v) => onChange(selected, v)} />
+          {kind === "btn" && Number(idx) < WIDE_KEY && <div>
+            {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
+            <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+          </div>}
+          {kind === "btn" && Number(idx) !== WIDE_KEY && !actionName(valueOf(selected), deck, t) && (
+            <div className="page-default">
+              <p>
+                {t("profiles.pageDefault")}
+                {screen?.page != null && (screenLabel(screen, selected)
+                  ? <> · {t("profiles.nowShowing", { label: screenLabel(screen, selected), page: screen.page_name || screen.page })}</>
+                  : <> · {t("profiles.onPage", { page: screen.page_name || screen.page })}</>)}
+              </p>
+              <p className="muted">{t("profiles.pageDefaultNote")}</p>
+            </div>
+          )}
+        </div>
+      )}
+      {shared && slots.map((slot) => (
         <div key={slot} className={`assign${slots.length > 1 && slot === selected ? " is-selected" : ""}`}>
-          {!shared && <span className="field-label">{t("press.tap")}</span>}
           {slots.length > 1 && (
             <button type="button" className="assign-label" onClick={() => onSelect(slot)}>
               {t(`partTitle.${slot.split(":")[2]}`)}
@@ -72,10 +93,6 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
-      {kind === "btn" && Number(idx) < WIDE_KEY && <div>
-        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
-        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
-      </div>}
       {!shared && onHold && <HoldPicker slot={selected} value={view.holds?.[selected]} deck={deck}
         defaultLabel={holdDefault ? t(holdDefault) : undefined} onChange={onHold} />}
       {cover && <p className="cover-warning" role="status"><Icon name="alert" />{cover}</p>}
@@ -95,17 +112,6 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
             </select>
           </span>
         </label>
-      )}
-      {kind === "btn" && Number(idx) !== WIDE_KEY && !actionName(valueOf(selected), deck, t) && (
-        <div className="page-default">
-          <p>
-            {t("profiles.pageDefault")}
-            {screen?.page != null && (screenLabel(screen, selected)
-              ? <> · {t("profiles.nowShowing", { label: screenLabel(screen, selected), page: screen.page_name || screen.page })}</>
-              : <> · {t("profiles.onPage", { page: screen.page_name || screen.page })}</>)}
-          </p>
-          <p className="muted">{t("profiles.pageDefaultNote")}</p>
-        </div>
       )}
     </aside>
   );
