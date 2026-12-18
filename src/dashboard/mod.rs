@@ -426,7 +426,6 @@ fn live_state(app: &App, product: &str, connected: bool) -> Value {
     json!({
         "active_profile": app.cfg["profiles"]["active"], "page": app.nav().page.id(),
         "connected": connected, "model": model, "model_source": model_source,
-        "scene": null, "saver_active": false,
         "view": if connected { app.view().map(crate::app::View::to_json) } else { None },
     })
 }

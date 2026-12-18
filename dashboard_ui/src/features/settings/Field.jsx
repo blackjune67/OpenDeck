@@ -19,8 +19,7 @@ export function Switch({ id, value, onChange, disabled, describedBy, label }) {
 
 // A number input that keeps what was typed while it is not yet a number, so "-" or ""
 // can be fixed in place; the draft gets "" for empty and a number otherwise.
-function NumberField({ id, spec, value, onChange, disabled, describedBy, invalid, unit, label }) {
-  const t = useT();
+function NumberField({ id, spec, value, onChange, disabled, describedBy, invalid, label }) {
   return (
     <span className="number-field">
       <input id={id} className="control" type="number" inputMode={spec.type === "int" ? "numeric" : "decimal"}
@@ -28,7 +27,6 @@ function NumberField({ id, spec, value, onChange, disabled, describedBy, invalid
              value={value ?? ""} disabled={disabled} aria-invalid={invalid || undefined} aria-describedby={describedBy}
              aria-label={label}
              onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
-      {unit && <span className="unit">{t(`settings.unit.${unit}`)}</span>}
     </span>
   );
 }
@@ -69,19 +67,6 @@ function Segmented({ id, spec, value, onChange, disabled, describedBy, label }) 
           {t.option(spec.path, o)}
         </button>
       ))}
-    </span>
-  );
-}
-
-// 0–1 stored, 0–100 % shown.
-function Percent({ id, value, onChange, disabled, describedBy, label }) {
-  const pct = Math.round((typeof value === "number" ? value : 0) * 100);
-  return (
-    <span className="percent">
-      <input id={id} type="range" min={0} max={100} step={5} value={pct} disabled={disabled}
-             aria-describedby={describedBy} aria-label={label} aria-valuetext={`${pct}%`}
-             onChange={(e) => onChange(Number(e.target.value) / 100)} />
-      <output htmlFor={id} className="percent-value">{pct}%</output>
     </span>
   );
 }
@@ -211,10 +196,7 @@ function SlotList({ id, spec, value, onChange, disabled }) {
 export function Field({ spec, meta = {}, ...props }) {
   const kind = spec.type;
   if (kind === "bool") return <Switch {...props} />;
-  if (kind === "int" || kind === "number") {
-    if (meta.widget === "percent") return <Percent {...props} />;
-    return <NumberField spec={spec} unit={meta.unit} {...props} />;
-  }
+  if (kind === "int" || kind === "number") return <NumberField spec={spec} {...props} />;
   if (kind === "enum" || kind === "enum_int" || kind === "enum_null") {
     if (meta.widget === "segmented") return <Segmented spec={spec} {...props} />;
     return <EnumSelect spec={spec} {...props} />;

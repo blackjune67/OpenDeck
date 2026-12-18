@@ -53,11 +53,5 @@
       "소프트웨어"
     ]
   },
-  "screensaver_min": 10,
-  "screensaver_scene": "aqua",
-  "aquarium_fish": 14,
-  "sound": {"enabled": false, "volume": 0.6},
-  "parcels": {"enabled": false},
-  "flow": {"enabled": false},
-  "higgsfield": {"enabled": false}
+  "parcels": {"enabled": false}
 }
