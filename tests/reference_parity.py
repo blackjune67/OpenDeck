@@ -36,9 +36,11 @@ def check_keys(native, expected, page, lang):
     assert native[:10] == expected[:10], (lang, page, native, expected)
     nav = [(k["header"], k["title"], k["sub"]) for k in native[10:]]
     blank = ("", "", "")
+    level = {2: 80, 6: 50}.get(page)
+    hint = (f"길게: 밝기 {level}" if ko else f"Hold: bright {level}") if level else ""
     assert nav == [
         blank if page == 2 else ("이전" if ko else "Prev", "◀", machines if page == 6 else ""),
-        (header[page], "홈" if ko else "Home", ("길게: 밝기 80" if ko else "Hold: bright 80") if page == 2 else ""),
+        (header[page], "홈" if ko else "Home", hint),
         blank if page == 2 else ("다음" if ko else "Next", "▶", machines if page == 1 else ""),
         blank,
     ], (lang, page, nav)
@@ -101,8 +103,9 @@ def limit_keys(binary, config, fixture):
                 body = pages.page_summary(models, StudioState(True, [], "hooks"), now) if page == 1 else pages.page_grid(models, now)
                 expected = dashboard.screen_keys(body)
                 if page == 1:
-                    # OpenDeck has no agent status and reserves this key for service four.
-                    expected[8] = {**expected[8], "header": "", "title": "", "sub": ""}
+                    # These columns are reserved for the fourth and fifth services.
+                    for i in (3, 4, 8, 9):
+                        expected[i] = {**expected[i], "header": "", "title": "", "sub": ""}
                 native = snapshot(binary, config, fixture, page)["keys"]
                 check_keys(native, expected, page, lang)
 

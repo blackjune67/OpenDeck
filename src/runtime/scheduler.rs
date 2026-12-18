@@ -1,12 +1,11 @@
 //! 갱신 일정. 바깥에서 받은 단조 시각과 현재 화면만으로 할 일을 정하고, 실행은 하지 않는다.
 
 use crate::app::{Feed, Page};
+use crate::features::REFRESH_INTERVAL;
 use std::time::{Duration, Instant};
 
 /// 웹 요청이 없을 때 설정 파일을 확인하는 간격
 pub(super) const CONFIG_POLL: Duration = Duration::from_millis(400);
-/// 사용량·머신·증시 주기 갱신
-pub(super) const REFRESH: Duration = Duration::from_secs(30);
 /// 머신 화면 밖에서의 머신 목록
 pub(super) const MACHINES_IDLE: Duration = Duration::from_secs(60);
 /// 화면 박자. 홈 앱 칸은 다섯 박자마다 다시 확인한다.
@@ -41,7 +40,7 @@ impl Schedule {
     /// 머신 목록은 머신 화면이 아니면 60초마다만 갱신한다.
     pub(super) fn due(&mut self, now: Instant, page: Page, manual: &[Feed]) -> Vec<Feed> {
         let mut feeds = Vec::new();
-        if now.duration_since(self.refresh) >= REFRESH {
+        if now.duration_since(self.refresh) >= REFRESH_INTERVAL {
             self.refresh = now;
             for &feed in manual {
                 match feed {

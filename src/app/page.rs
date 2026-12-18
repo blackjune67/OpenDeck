@@ -39,6 +39,11 @@ impl Page {
         Self::FEATURES.get(index).copied()
     }
 
+    /// 기본 홈 키를 길게 눌러 밝기를 조절할 수 있는 화면.
+    pub fn home_key_adjusts_brightness(self) -> bool {
+        self != Page::Summary
+    }
+
     /// 외부 ID
     pub fn id(self) -> u8 {
         match self {

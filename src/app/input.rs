@@ -211,7 +211,10 @@ impl App {
     }
 
     pub(in crate::app) fn press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
-        // 기본 기능 화면의 14칸은 누른 시간과 프로필 할당에 관계없이 한 가지 동작만 한다.
+        // 머신·주식의 홈 키만 기본 기능 화면에서 길게 누르기를 허용한다.
+        if i == 11 && held >= LONG && self.nav.page.home_key_adjusts_brightness() {
+            return vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())];
+        }
         let held = if self.nav.page.feature_position().is_some() {
             Duration::ZERO
         } else {
@@ -227,9 +230,6 @@ impl App {
             (Page::Limits, 13) if self.nav.limit_focus.is_some() => self.navigate(Action::Up),
             (_, 13) if held >= LONG => self.navigate(Action::Up),
             (_, 13) => vec![],
-            (_, 11) if held >= LONG => {
-                vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
-            }
             (_, 11) => {
                 self.reset_home();
                 self.refreshes()
