@@ -436,6 +436,33 @@ test("macOS update preferences stay out of HTTP settings and draft changes reach
   assert.ok(messages.some(m => m.action === "draft" && m.value));
 });
 
+test("switching Market off disables and unchecks every view without changing the rotation", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const saved = ["macro", "portfolio"];
+  const s = await setup(t, settings({ "market.enabled": true, "market.views": saved }));
+  const switches = () => s.all((p) => p.role === "switch" && p.id?.startsWith("view-"));
+  const selected = () => switches().filter((n) => n.props.checked).map((n) => n.props.id.slice(5));
+  const checkOff = () => {
+    assert.equal(switches().length, viewIds.length);
+    assert.ok(switches().every((n) => n.props.disabled && !n.props.checked));
+    assert.doesNotMatch(s.text(s.ui.root), /\d+ active/);
+  };
+  assert.deepEqual(selected(), saved);
+  await s.change(s.control("market.enabled"), false);
+  checkOff();
+  s.answers.push({ body: settings({ "market.enabled": false, "market.views": saved }) });
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body.values, { "market.enabled": false });
+  checkOff();
+  await s.change(s.control("market.enabled"), true);
+  assert.deepEqual(selected(), saved);
+  assert.ok(switches().every((n) => !n.props.disabled));
+  await s.change(s.all((p) => p.id === "view-sectors")[0], true);
+  await s.change(s.control("market.enabled"), false);
+  await s.change(s.control("market.enabled"), true);
+  assert.deepEqual(selected(), [...saved, "sectors"]);
+});
+
 test("market rotation keeps one view, appends re-enabled views and saves only changed paths", async (t) => {
   store["opendeck.settingsTab"] = "market";
   const s = await setup(t, settings({ "market.enabled": true, "market.views": ["macro", "portfolio"] }));

@@ -25,6 +25,9 @@
 .market-view.is-dragging { opacity: .5; }
 .market-view.is-off .market-line .market-order, .market-view.is-off .market-handle { visibility: hidden; }
 .market-view.is-off .market-expand, .market-view.is-off .market-name { color: var(--muted); }
+.market-line :is(.market-expand, .switch):disabled { cursor: default; }
+.market-view.is-off .switch:disabled { opacity: .5; }
+.market-view.is-off .switch:disabled + .switch-text { color: var(--muted); }
 .market-icon { display: inline-grid; place-items: center; padding: 4px; width: 28px; height: 28px; color: var(--text-2); border-radius: var(--r); }
 .market-icon:hover:not(:disabled), .market-checks label:hover { background: var(--fill-4); }
 .market-icon:disabled { opacity: .3; cursor: default; }

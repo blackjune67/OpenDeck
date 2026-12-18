@@ -37,7 +37,8 @@ export default function MarketSettings({ specs, values, server, names, draft, er
   const fields = Object.fromEntries(specs.map((s) => [s.path, s]));
   const views = fields["market.views"];
   const active = effective(views, values[views.path]);
-  const disabled = saving || values["market.enabled"] !== true;
+  const enabled = values["market.enabled"] === true;
+  const disabled = saving || !enabled;
   const order = [...active, ...views.options.filter((id) => !active.includes(id))];
   const update = (next) => setValue(views.path, next);
   const warning = (spec) => {
@@ -52,7 +53,7 @@ export default function MarketSettings({ specs, values, server, names, draft, er
   return <div className="market-settings" data-path={views.path} id={controlId(views.path)}>
     <header className="group-head">
       <h2 className="card-title">{t.setting(views.path)}{views.path in draft && <span className="dirty-dot" />}</h2>
-      <span className="muted">{t("market.active", { n: active.length })}</span>
+      <span className="muted">{enabled ? t("market.active", { n: active.length }) : t("settings.off")}</span>
     </header>
     {warning(views)}
     {active.length === 1 && !disabled && <p className="market-feedback" id="last-market-view">{t("market.last")}</p>}
@@ -62,7 +63,8 @@ export default function MarketSettings({ specs, values, server, names, draft, er
       const value = spec && effective(spec, values[path]);
       const expanded = !!spec && (focusPath === path || !!open[path]);
       const label = t("market.view." + view);
-      const on = index < active.length;
+      // The master switch controls what runs. Preserve the saved rotation while it is off.
+      const on = enabled && index < active.length;
       const locked = disabled || !on;
       const last = on && active.length === 1;
       const summary = spec && (view === "movers" ? t("market.count", { n: value }) : value.length + "/" + spec.max);
@@ -83,7 +85,7 @@ export default function MarketSettings({ specs, values, server, names, draft, er
                           onClick={() => setOpen({ ...open, [path]: !expanded })}>
             <Icon name="chevronRight" />{label}
             {path in draft && <span className="dirty-dot" />}
-            <span className="muted">{summary}</span>
+            {enabled && <span className="muted">{summary}</span>}
           </button> : <span className="market-name">{label}</span>}
           <Reorder items={active} index={index} label={label} disabled={locked} onChange={update} />
           <Switch id={"view-" + view} value={on} label={label} disabled={disabled || last}
