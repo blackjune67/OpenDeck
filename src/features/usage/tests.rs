@@ -23,14 +23,20 @@ fn status_line_cache_feeds_both_deck_views() {
     )
     .unwrap();
     let models = [cached_claude(&path, at)];
-    let summary = render(&models, at, false);
+    let summary = summary(&models, at, Some(at), false).0;
     assert_eq!(summary[&0].title, "58%");
     assert_eq!(percent(summary[&0].bars[0].1), "80%");
     assert_eq!(percent(summary[&0].bars[1].1), "58%");
-    let grid = render(&models, at, true);
+    let grid = grid(&models, at);
     assert_eq!(grid[&0].title, "80%");
     assert_eq!(grid[&5].title, "58%");
-    let stale = render(&[cached_claude(&path, at + 3601)], at + 3601, false);
+    let stale = super::summary(
+        &[cached_claude(&path, at + 3601)],
+        at + 3601,
+        Some(at + 3601),
+        false,
+    )
+    .0;
     assert_eq!(stale[&0].title, "-");
 }
 
@@ -58,7 +64,7 @@ fn quota_inputs_pace_recommendation_and_next_reset() {
                 {"window":"unknown","remaining_fraction":0.0}]}
         ]}}}
     }));
-    let grid = render(&m, now, true);
+    let grid = grid(&m, now);
     for (i, expected) in [
         (0, "10%"),
         (5, "40%"),
@@ -69,7 +75,7 @@ fn quota_inputs_pace_recommendation_and_next_reset() {
     ] {
         assert_eq!(grid[&i].title, expected);
     }
-    let summary = render(&m, now, false);
+    let summary = summary(&m, now, Some(now), false).0;
     assert_eq!(summary[&3].title, "CODEX");
     assert_eq!(
         (&*summary[&4].title, &*summary[&4].sub),
@@ -132,7 +138,7 @@ fn codex_card_and_deck_share_a_sanitized_session_snapshot() {
     )
     .unwrap();
     let models = usage.collect(home, &json!({}));
-    assert_eq!(render(&models, at.timestamp(), true)[&1].title, "75%");
+    assert_eq!(grid(&models, at.timestamp())[&1].title, "75%");
     std::fs::remove_file(path).unwrap();
     assert_eq!(
         usage.codex_status(home),

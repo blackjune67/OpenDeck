@@ -36,6 +36,7 @@ impl App {
             self.toast = None;
             self.dev_armed = None;
         }
+        self.nav.summary_info = false;
         self.nav.limit_focus = None;
         self.nav.page = p;
         if p == Page::Stocks && self.cfg["market"]["enabled"] == true {
@@ -103,20 +104,15 @@ impl App {
         vec![]
     }
 
-    /// 홈과 폴더의 페이지 이동은 기능 화면 사이의 전환 설정과 무관하다.
-    pub(crate) fn paging_enabled(&self) -> bool {
-        !self.nav.page.uses_feature_switching() || self.cfg["feature_page_switching"] == true
-    }
-
-    /// 주식 화면 키 전용. 물리 버튼·노브의 페이지 이동은 step_page 규칙을 유지한다.
-    pub(super) fn step_market(&mut self, direction: i8) -> Vec<Intent> {
+    /// 주식 와이드 키만 활성 보기 순서를 순환한다.
+    pub(super) fn next_market_view(&mut self) -> Vec<Intent> {
         let settings = market::Settings::read(&self.cfg["market"]);
-        let Some((previous, next)) = settings.neighbors(self.nav.view) else {
+        let Some(next) = settings.next(self.nav.view) else {
             return vec![];
         };
-        self.nav.view = if direction < 0 { previous } else { next };
+        self.nav.view = next;
         self.nav.market_visited = true;
-        vec![Intent::Refresh(Feed::Market(self.nav.view))]
+        vec![Intent::Refresh(Feed::Market(next))]
     }
 
     /// 다른 모델에서 저장한 폴더에 나갈 길이 없으면 홈 키를 임시로 제공한다.
@@ -139,16 +135,15 @@ impl App {
     }
 
     pub(in crate::app) fn step_page(&mut self, d: i8) -> Vec<Intent> {
-        // 폴더에서 연 기능도 현재 폴더 위치를 유지한 채 기능끼리만 이동한다.
-        if self.nav.page.uses_feature_switching() {
-            return if self.paging_enabled() {
-                self.go(self.nav.page.step(d))
-            } else {
-                vec![]
+        // 상세와 기능 화면에서는 홈·폴더 페이지 이동으로 넘어가지 않는다.
+        if self.nav.page != Page::Home {
+            return match self.nav.page.adjacent(d) {
+                Some(page) => self.go(page),
+                None => vec![],
             };
         }
         let count = util::list(self.layout_pages()).len();
-        if !self.nav.folder_path.is_empty() || (self.nav.page == Page::Home && count > 0) {
+        if !self.nav.folder_path.is_empty() || count > 0 {
             self.go(Page::Home);
             // Like browser back/forward: stop at the first and last page instead of wrapping.
             self.nav.layout_page = (self.nav.layout_page as isize + d as isize)
@@ -156,7 +151,8 @@ impl App {
                 as usize;
             return vec![];
         }
-        self.go(self.nav.page.step(d))
+        // 레이아웃 페이지가 없는 이전 홈 형식의 바로 가기.
+        self.go(if d < 0 { Page::Stocks } else { Page::Summary })
     }
 
     /// 설정 저장 뒤 폴더 위치를 새 트리에서 다시 찾는다.

@@ -25,7 +25,7 @@ impl Runtime {
         let market = self.dashboard.live.market.clone();
         std::thread::spawn(move || {
             let value = match feed {
-                Feed::Limits => Update::Limits(usage.collect(&home, &cfg)),
+                Feed::Limits => Update::Limits(usage.collect(&home, &cfg), util::now()),
                 Feed::Machines(detail) => {
                     Update::Machines(detail, machines::collect(&cfg, &home, detail))
                 }

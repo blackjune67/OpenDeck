@@ -13,11 +13,6 @@ pub fn column(key: u8) -> usize {
     key as usize % COLUMNS
 }
 
-/// 다섯 번째 열이 비어 있으면 한도 상세의 그 칸을 뒤로 가기로 쓴다.
-pub fn has_back_key(services: usize) -> bool {
-    services < COLUMNS
-}
-
 pub(super) fn until(reset: Option<i64>, now: i64) -> String {
     let Some(sec) = reset.map(|t| t - now) else {
         return "-".into();
@@ -76,10 +71,7 @@ fn login(header: &str) -> Tile {
 
 /// Keep the comparison grid in place while the wide display follows the selected service.
 pub fn detail(llms: &[Llm], now: i64, id: ProviderId) -> (Tiles, Wide) {
-    let mut tiles = render(llms, now, true);
-    if has_back_key(llms.len()) {
-        tiles.insert(4, tile("뒤로", "◀", "요약", DIM));
-    }
+    let mut tiles = grid(llms, now);
     let Some((col, model)) = llms
         .iter()
         .take(COLUMNS)
@@ -120,8 +112,12 @@ pub fn detail(llms: &[Llm], now: i64, id: ProviderId) -> (Tiles, Wide) {
     (tiles, wide)
 }
 
-/// 요약(`grid`가 아니면)과 한도 비교 화면. 서비스는 앞에서부터 열을 하나씩 차지한다.
-pub fn render(llms: &[Llm], now: i64, grid: bool) -> Tiles {
+pub fn grid(llms: &[Llm], now: i64) -> Tiles {
+    services(llms, now, true)
+}
+
+/// 서비스는 앞에서부터 열을 하나씩 차지한다.
+fn services(llms: &[Llm], now: i64, grid: bool) -> Tiles {
     let mut p = blank();
     for (i, m) in llms.iter().take(COLUMNS).enumerate() {
         let i = i as u8;
@@ -182,7 +178,14 @@ pub fn render(llms: &[Llm], now: i64, grid: bool) -> Tiles {
         } else if b.and_then(|l| l.remaining).is_some_and(|r| r < 0.15) {
             t.border = Some(RED);
         }
-        p.insert(i, if m.login { login(m.name) } else { t });
+        p.insert(
+            i,
+            if m.login {
+                tile(m.name, "로그인", "한도", YELLOW)
+            } else {
+                t
+            },
+        );
         let header = format!("{} 페이스", m.name);
         let week = m.windows[1];
         let t = if let Some(f) = forecast(week, now, true) {
@@ -212,13 +215,26 @@ pub fn render(llms: &[Llm], now: i64, grid: bool) -> Tiles {
         };
         p.insert(i + COLUMNS as u8, t);
     }
-    // 추천·다음 리셋·갱신 시각은 빈 열에만 둔다.
-    if grid || llms.len() >= COLUMNS {
-        return p;
-    }
+    p
+}
+
+/// 4·5·10번에 서비스가 있어도 와이드에서는 같은 추천과 리셋 정보를 확인할 수 있다.
+pub fn summary(
+    llms: &[Llm],
+    now: i64,
+    updated_at: Option<i64>,
+    show_info: bool,
+) -> (Tiles, Option<Wide>) {
+    let mut tiles = services(llms, now, false);
+    let best = recommend(llms);
+    let reset = next_reset(llms, now).map(|(name, t)| (name, until(Some(t), now)));
+    let updated = updated_at
+        .and_then(|at| DateTime::from_timestamp(at, 0))
+        .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
+        .unwrap_or_else(|| "-".into());
     if llms.len() < COLUMNS - 1 {
-        if let Some((m, r)) = recommend(llms) {
-            p.insert(
+        if let Some((m, r)) = best {
+            tiles.insert(
                 3,
                 tile(
                     "지금 쓰기 좋은",
@@ -229,12 +245,31 @@ pub fn render(llms: &[Llm], now: i64, grid: bool) -> Tiles {
             );
         }
     }
-    if let Some((name, t)) = next_reset(llms, now) {
-        p.insert(4, tile("다음 리셋", until(Some(t), now), name, DIM));
+    if llms.len() < COLUMNS {
+        if let Some((name, left)) = &reset {
+            tiles.insert(4, tile("다음 리셋", left, *name, DIM));
+        }
+        tiles.insert(9, tile("갱신", &updated, "30초마다", DIM));
     }
-    let clock = DateTime::from_timestamp(now, 0)
-        .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
-        .unwrap_or_default();
-    p.insert(9, tile("갱신", clock, "30초마다", DIM));
-    p
+
+    let wide = show_info.then(|| {
+        let mut wide = Wide::default();
+        let best_text = best.map(|(m, r)| format!("{}  {}", m.name, percent(Some(r))));
+        let reset_text = reset.map(|(name, left)| format!("{name}  {left}"));
+        for (y, label, value, color) in [
+            (
+                42,
+                "추천",
+                best_text.as_deref().unwrap_or("-"),
+                best.map_or(DIM, |(m, _)| m.color),
+            ),
+            (98, "다음 리셋", reset_text.as_deref().unwrap_or("-"), WHITE),
+            (154, "갱신", updated.as_str(), WHITE),
+        ] {
+            wide.push(label, 22, y, 22., DIM, Align::Left);
+            wide.push(value, 436, y, 27., color, Align::Right);
+        }
+        wide
+    });
+    (tiles, wide)
 }

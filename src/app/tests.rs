@@ -92,14 +92,12 @@ fn duplicate_releases_never_launch_a_folder_app_and_up_restores_page_two() {
 fn clock_hold_goes_up_one_level() {
     let mut app = folder_app();
     app.press(0, Duration::ZERO);
-    for page in [Page::Summary, Page::Machines, Page::Limits] {
-        app.go(page);
-        app.press(13, LONG - Duration::from_millis(1));
-        assert_eq!(app.nav.page, page);
-        app.press(13, LONG);
-        assert_eq!(app.nav.page, Page::Home);
-        assert_eq!(app.nav.folder_path, [(0, 0)]);
-    }
+    app.go(Page::Limits);
+    app.press(13, LONG - Duration::from_millis(1));
+    assert_eq!(app.nav.page, Page::Limits);
+    app.press(13, LONG);
+    assert_eq!(app.nav.page, Page::Home);
+    assert_eq!(app.nav.folder_path, [(0, 0)]);
     app.handle(button(13, 1), false);
     app.presses.pressed.insert(13, Instant::now() - LONG);
     app.handle(button(13, 0), false);
@@ -124,7 +122,7 @@ fn wide_style_and_hold_leave_dedicated_panels_and_overrides_intact() {
             app.cfg["profiles"]["items"][0]["clock_style"] = json!(style);
             let wide = render(&app, 0).1;
             assert_eq!(original == wide, dedicated, "{style} on {page:?}");
-            if dedicated && page != Page::Stocks {
+            if page == Page::MachineDetail {
                 assert!(app.press(13, LONG).is_empty());
                 assert_eq!(app.nav.page, page);
             } else if page == Page::Summary {
@@ -259,23 +257,18 @@ fn market_retains_view_switching_and_has_an_escape() {
             [Intent::OpenHeatTab]
         ));
     }
+    for (held, next) in [(Duration::ZERO, 1), (LONG, 2)] {
+        app.handle(button(13, 1), false);
+        app.presses.pressed.insert(13, Instant::now() - held);
+        assert!(
+            matches!(app.handle(button(13, 0), false).as_slice(), [Intent::Refresh(Feed::Market(v))] if *v == next)
+        );
+        assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, next));
+    }
     app.handle(button(11, 1), false);
-    assert!(matches!(
-        app.handle(button(11, 0), false).as_slice(),
-        [Intent::Refresh(Feed::Market(1))]
-    ));
-    assert!(matches!(
-        app.press(13, LONG - Duration::from_millis(1)).as_slice(),
-        [Intent::Refresh(Feed::Market(2))]
-    ));
-    assert_eq!(app.nav.page, Page::Stocks);
-    app.handle(button(13, 1), false);
-    assert!(app.presses.pressed.contains_key(&13));
-    app.presses.pressed.insert(13, Instant::now() - LONG);
-    assert!(app.handle(button(13, 0), false).is_empty());
-    assert_eq!(app.nav.view, 2);
+    app.handle(button(11, 0), false);
     assert_eq!(app.nav.page, Page::Home);
-    assert_eq!(app.nav.folder_path, [(0, 0)]);
+    assert!(app.nav.folder_path.is_empty());
     app.cfg["profiles"]["items"][0]["assignments"]["btn:13"] = json!("volume_up");
     app.go(Page::Stocks);
     assert_eq!(app.fallback_home(), None);
@@ -284,7 +277,7 @@ fn market_retains_view_switching_and_has_an_escape() {
         app.handle(button(13, 0), false).as_slice(),
         [Intent::Refresh(Feed::Market(3))]
     ));
-    app.press(13, LONG);
+    app.press(11, LONG);
     assert!(matches!(
         app.handle(button(13, 1), false).as_slice(),
         [Intent::System(controls::Job::Volume(1))]
@@ -321,7 +314,7 @@ fn stock_wide_taps_cycle_once_on_release_and_ignore_notifications() {
 }
 
 #[test]
-fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
+fn feature_navigation_keeps_physical_page_keys_and_home_knob() {
     let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[{
         "id":"A","physical":{"phys:0":"page_prev","phys:1":"page_next","knob:2:press":"home"}
     }]}}));
@@ -329,10 +322,10 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
     app.go(Page::Stocks);
     app.set_extra_inputs(true);
     assert_eq!(app.fallback_home(), None);
-    for i in [15, 16] {
+    for (i, page) in [(15, Page::Machines), (16, Page::Stocks)] {
         for action in [1, 0] {
-            assert!(app.handle(button(i, action), true).is_empty());
-            assert_eq!(app.nav.page, Page::Stocks);
+            app.handle(button(i, action), true);
+            assert_eq!(app.nav.page, page);
         }
     }
     app.handle(
@@ -348,7 +341,7 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
     app.set_extra_inputs(false);
     app.go(Page::Stocks);
     assert_eq!(app.fallback_home(), None);
-    app.press(13, LONG);
+    app.press(11, LONG);
     assert_eq!(app.nav.page, Page::Home);
     app.cfg["profiles"]["items"][0]["assignments"] = json!({"btn:13":"none"});
     app.cfg["profiles"]["items"][0]["home_pages"] =
@@ -362,7 +355,6 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
         [Intent::OpenHeatTab]
     ));
     assert_eq!(app.nav.page, Page::Stocks);
-    app.cfg["feature_page_switching"] = json!(true);
     assert_eq!(app.fallback_home(), None);
 }
 
@@ -617,62 +609,92 @@ fn folder_keys_render_and_dispatch_only_the_selected_profile() {
 }
 
 #[test]
-fn summary_detail_respects_feature_switching_for_display_and_physical_keys() {
+fn summary_detail_has_only_wide_back_and_no_cross_feature_paging() {
     for extra in [false, true] {
         let mut app = folder_app();
-        app.cfg["feature_page_switching"] = json!(false);
         let profile = &mut app.cfg["profiles"]["items"][0];
         profile["physical"] = json!({"phys:0":"page_next","knob:0:press":"page_prev"});
-        profile["home_pages"][0][0] = json!("summary");
+        profile["assignments"]["btn:13"] = json!("volume_up");
         app.data.llms = limits::fixtures(&json!({"claude":{}, "codex":{}}));
-        let tap = |app: &mut App, index| {
-            for action in [1, 0] {
-                let event = Event {
-                    index,
-                    action,
-                    encoder: index == 17,
-                };
-                assert!(app.handle(event, extra).is_empty());
-            }
-        };
-        tap(&mut app, 0);
+        app.go(Page::Summary);
         for (slot, id) in [(0, ProviderId::CLAUDE), (1, ProviderId::CODEX)] {
-            assert_eq!(app.nav.page, Page::Summary);
-            tap(&mut app, slot);
+            app.press(slot, Duration::ZERO);
             let tiles = render(&app, 0).0;
-            for index in [12, 10, 15, 17] {
-                if !extra && index >= 15 {
-                    continue;
-                }
-                tap(&mut app, index);
-                assert_eq!(
-                    (app.nav.page, app.nav.limit_focus),
-                    (Page::Limits, Some(id))
-                );
+            for index in [4, 10, 12, 15, 17] {
                 if index < 14 {
                     assert_eq!(tiles[&index], deck::Tile::default());
                 }
+                for action in [1, 0] {
+                    assert!(app
+                        .handle(
+                            Event {
+                                index,
+                                action,
+                                encoder: index == 17
+                            },
+                            extra
+                        )
+                        .is_empty());
+                    assert_eq!(
+                        (app.nav.page, app.nav.limit_focus),
+                        (Page::Limits, Some(id))
+                    );
+                }
             }
-            assert_eq!(tiles[&4].sub, "Summary");
-            tap(&mut app, 4);
+            for action in [1, 0] {
+                assert!(app.handle(button(13, action), extra).is_empty());
+            }
+            assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
+            assert!(app.clock_visible());
         }
-        tap(&mut app, 0);
-        app.sync_view(true, 1);
-        let before = app.view().unwrap().view_id.clone();
-        let previous = app.cfg.clone();
-        app.cfg["feature_page_switching"] = json!(true);
-        app.apply_config(&previous);
-        app.sync_view(true, 2);
-        assert_ne!(app.view().unwrap().view_id, before);
-        let tiles = render(&app, 0).0;
-        assert_eq!(tiles[&10].title, "◀");
-        assert_eq!(tiles[&12].title, "▶");
-        tap(&mut app, 10);
-        assert_eq!(app.nav.page, Page::Summary);
-        tap(&mut app, 1);
-        tap(&mut app, 12);
-        assert_eq!(app.nav.page, Page::Machines);
     }
+}
+
+#[test]
+fn summary_wide_toggles_live_overview_without_selecting_a_provider() {
+    let now = 1_800_000_000;
+    let mut app = App::new(json!({"ui_lang":"ko"}));
+    let models = limits::fixtures(&json!({
+        "claude":{"rate_limits":{"five_hour":{"used_percentage":20,"resets_at":now+3600}}},
+        "codex":{"primary":{"used_percent":70,"resets_at":now+86400}}
+    }));
+    app.receive(Update::Limits(models, now - 120));
+    app.go(Page::Summary);
+    app.sync_view(true, 0);
+    let before = app.view().unwrap().view_id.clone();
+    let (tiles, clock) = render(&app, now);
+    for held in [Duration::ZERO, LONG] {
+        assert!(app.press(13, held).is_empty());
+        app.sync_view(true, 0);
+        assert_ne!(app.view().unwrap().view_id, before);
+        assert!(!app.clock_visible());
+        assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
+        let (same, info) = render(&app, now);
+        assert_eq!(same, tiles);
+        assert_eq!(info.0[1].0, format!("{}  80%", tiles[&3].title));
+        assert_eq!(
+            info.0[3].0,
+            format!("{}  {}", tiles[&4].sub, tiles[&4].title)
+        );
+        assert_eq!(info.0[5].0, tiles[&9].title);
+        assert_ne!(tiles[&9].title, "-");
+        assert_eq!(render(&app, now + 90).1 .0[5].0, tiles[&9].title);
+        app.press(13, held);
+        assert!(app.clock_visible());
+        assert_eq!(render(&app, now).1, clock);
+    }
+    app.press(13, Duration::ZERO);
+    app.press(0, Duration::ZERO);
+    app.press(13, Duration::ZERO);
+    assert!(app.clock_visible());
+    app.data.llms.clear();
+    app.press(13, Duration::ZERO);
+    let empty = render(&app, now).1;
+    assert_eq!(empty.0[1].0, "-");
+    assert_eq!(empty.0[3].0, "-");
+    app.step_page(1);
+    app.step_page(-1);
+    assert!(app.clock_visible());
 }
 
 #[test]
@@ -709,17 +731,17 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
     assert_eq!(wide.0[0].0, "AGY · 한도");
     assert!(tiles[&1].border.is_some());
     assert!(tiles[&2].border.is_none());
-    app.press(4, Duration::ZERO);
+    app.press(13, Duration::ZERO);
     assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
     app.press(2, Duration::ZERO);
     assert_eq!(app.nav.page, Page::Summary, "empty column");
     app.press(6, Duration::ZERO);
     assert_eq!(app.nav.limit_focus, Some(ProviderId::AGY));
-    app.handle(button(4, 1), false);
-    app.handle(button(4, 0), false);
+    app.handle(button(13, 1), false);
+    app.handle(button(13, 0), false);
     assert_eq!(app.nav.page, Page::Summary);
     assert!(app.step_page(1).is_empty());
-    assert_eq!(app.nav.page, Page::Summary);
+    assert_eq!(app.nav.page, Page::Machines);
 }
 
 #[test]
@@ -754,7 +776,7 @@ fn summary_uses_spare_columns_for_extra_services_and_keeps_detail_reachable() {
             assert_eq!(detail[&col].header, format!("{name} 5H"));
             assert_eq!(detail[&(5 + col)].header, format!("{name} 주간"));
             assert!(detail[&col].border.is_some());
-            app.press(if col == 4 { 10 } else { 4 }, Duration::ZERO);
+            app.press(13, Duration::ZERO);
             assert_eq!(app.nav.page, Page::Summary);
         }
     }
@@ -769,12 +791,7 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
     app.data.llms[0].login = true;
     app.press(0, Duration::ZERO);
     app.press(0, Duration::ZERO);
-    assert!(matches!(
-        app.press(0, LONG).as_slice(),
-        [Intent::Login(ProviderId::CLAUDE)]
-    ));
-    assert_eq!(app.nav.page, Page::Summary);
-    app.press(0, Duration::ZERO);
+    assert!(app.press(0, LONG).is_empty());
     assert_eq!(app.nav.page, Page::Limits);
     assert!(matches!(
         app.press(5, LONG).as_slice(),
@@ -782,17 +799,17 @@ fn limit_detail_preserves_folder_and_legacy_shortcuts() {
     ));
     let (_, wide) = render(&app, 0);
     assert_eq!(wide.0[0].0, "CLAUDE · Limits");
-    // 기능 화면의 뒤로 키와 시계 길게 누르기로 원래 폴더까지 돌아온다.
+    // 상세에서는 와이드로 요약에 돌아가고 상위 동작으로 원래 폴더에 돌아간다.
     for index in [10, 12] {
         app.handle(button(index, 1), false);
         app.handle(button(index, 0), false);
         assert_eq!(app.nav.page, Page::Limits);
         assert_eq!(app.nav.folder_path, [(0, 0)]);
     }
-    app.handle(button(4, 1), false);
-    app.handle(button(4, 0), false);
+    app.handle(button(13, 1), false);
+    app.handle(button(13, 0), false);
     assert_eq!(app.nav.page, Page::Summary);
-    app.press(13, LONG);
+    app.navigate(Action::Up);
     assert_eq!(app.nav.page, Page::Home);
     assert_eq!(app.nav.folder_path, [(0, 0)]);
     app.press(1, Duration::ZERO);
@@ -840,7 +857,7 @@ fn home_layout_moves_tiles_and_presses() {
 }
 
 #[test]
-fn page_six_tile_actions_and_center_wrap() {
+fn page_six_tile_actions_and_wide_rotation() {
     let mut app = App::new(json!({"ui_lang":"ko","market":{"enabled":true}}));
     assert!(matches!(
         app.go(Page::Stocks).as_slice(),
@@ -855,18 +872,14 @@ fn page_six_tile_actions_and_center_wrap() {
             ));
         }
         let (tiles, _) = render(&app, 1700000000);
-        assert_eq!(
-            tiles[&11].sub,
-            format!("→ {}", market::VIEWS[(view + 1) % 6].label())
-        );
+        assert_eq!(tiles[&11].title, "홈");
+        assert_eq!(tiles[&11].header, "3/3 페이지");
         assert!(
-            matches!(app.press(11,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==(view+1)%6)
+            matches!(app.press(13,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==(view+1)%6)
         );
     }
-    assert!(matches!(
-        app.press(11, LONG).as_slice(),
-        [Intent::Brightness(3)]
-    ));
+    app.press(11, LONG);
+    assert_eq!(app.nav.page, Page::Home);
     assert_eq!(app.nav.view, 0);
 }
 
@@ -882,9 +895,9 @@ fn legacy_display_actions_are_home_only_but_hardware_bindings_remain_active() {
         encoder,
         action,
     };
-    assert!(app.handle(ev(11, false, 1), false).is_empty());
+    assert!(app.handle(ev(13, false, 1), false).is_empty());
     assert!(matches!(
-        app.handle(ev(11, false, 0), false).as_slice(),
+        app.handle(ev(13, false, 0), false).as_slice(),
         [Intent::Refresh(Feed::Market(1))]
     ));
     populate_market(&mut app);
@@ -946,12 +959,12 @@ fn long_press_starts_at_exactly_800ms() {
     assert_eq!(LONG, Duration::from_millis(800));
     assert_eq!(ARM, Duration::from_secs(10));
     let mut app = App::new(json!({"ui_lang":"ko"}));
-    app.go(Page::Summary);
+    app.go(Page::Limits);
     assert!(matches!(
         app.press(11, LONG).as_slice(),
         [Intent::Brightness(_)]
     ));
-    assert_eq!(app.nav.page, Page::Summary);
+    assert_eq!(app.nav.page, Page::Limits);
     assert!(!matches!(
         app.press(11, short).as_slice(),
         [Intent::Brightness(_)]
@@ -972,160 +985,109 @@ fn long_press_starts_at_exactly_800ms() {
 }
 
 #[test]
-fn feature_switching_is_opt_in_and_keeps_the_launching_folder() {
-    let mut app = folder_app();
-    app.cfg["market"]["enabled"] = json!(true);
-    let profile = &mut app.cfg["profiles"]["items"][0];
-    profile["assignments"] = json!({});
-    profile["home_pages"][0][0]["pages"] = json!([
-        ["", "", "", "", "", "", "", "", "", ""],
-        ["summary", "", "", "", "", "", "", "", "", "up"]
-    ]);
-    let tap = |app: &mut App, i| {
-        let intents = app.handle(button(i, 1), false);
-        assert!(app.handle(button(i, 0), false).is_empty());
-        intents
-    };
-    tap(&mut app, 0);
-    tap(&mut app, 12);
-    assert_eq!(app.nav.layout_page, 1);
-    tap(&mut app, 0);
-    assert_eq!(app.nav.page, Page::Summary);
-    for page in [Page::Summary, Page::Machines] {
-        app.go(page);
-        for i in [10, 12] {
-            assert_eq!(render(&app, 0).0[&i], deck::Tile::default());
-            assert!(tap(&mut app, i).is_empty());
-            assert_eq!((app.nav.page, app.nav.layout_page), (page, 1));
-        }
-    }
-    app.go(Page::Stocks);
-    for (index, view) in [(10, 5), (12, 0)] {
-        assert!(
-            matches!(tap(&mut app,index).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v == view)
-        );
-        assert_eq!((app.nav.page, app.nav.layout_page), (Page::Stocks, 1));
-        assert_eq!(app.nav.folder_path, [(0, 0)]);
-    }
-    app.cfg["feature_page_switching"] = json!(true);
-    assert_eq!(render(&app, 0).0[&12].title, "▶");
-    tap(&mut app, 12);
-    assert_eq!(app.nav.page, Page::Summary);
-    tap(&mut app, 12);
-    assert_eq!(app.nav.page, Page::Machines);
-    assert!(matches!(
-        tap(&mut app, 12).as_slice(),
-        [Intent::Refresh(Feed::Market(0))]
-    ));
-    assert_eq!(app.nav.page, Page::Stocks);
-    tap(&mut app, 10);
-    assert_eq!(app.nav.page, Page::Machines);
-    app.press(13, LONG);
-    assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 1));
-    assert_eq!(app.nav.folder_path, [(0, 0)]);
-    tap(&mut app, 10);
-    assert_eq!(app.nav.layout_page, 0);
-}
-
-#[test]
-fn feature_switching_covers_physical_inputs_and_ignores_home_overrides() {
-    let mut app = folder_app();
-    let profile = &mut app.cfg["profiles"]["items"][0];
-    profile["home_pages"][0][1] = json!("page_next");
-    profile["assignments"]["btn:10"] = json!("page_prev");
-    profile["physical"]["phys:0"] = json!("page_next");
-    profile["physical"]["knob:0:press"] = json!("page_prev");
-    app.cfg["feature_page_switching"] = json!(false);
-    app.go(Page::Machines);
-    for index in [10, 12, 15, 17] {
-        if index < 14 {
-            assert_eq!(render(&app, 0).0[&index], deck::Tile::default());
-        }
-        for action in [1, 0] {
-            assert!(app
-                .handle(
-                    Event {
-                        index,
-                        action,
-                        encoder: index == 17
-                    },
-                    true
-                )
-                .is_empty());
-            assert_eq!(app.nav.page, Page::Machines);
-        }
-    }
-    app.cfg["feature_page_switching"] = json!(true);
-    app.handle(button(15, 1), true);
-    assert_eq!(app.nav.page, Page::Stocks);
-}
-
-#[test]
-fn page_table_pins_previous_next_and_up_for_every_page() {
-    // (페이지, 요약에서 연 상세인지, 이전, 다음, 상위)
-    let table = [
-        (Page::Home, false, Page::Stocks, Page::Summary, Page::Home),
-        (
-            Page::Summary,
-            false,
-            Page::Stocks,
-            Page::Machines,
-            Page::Home,
-        ),
-        (
-            Page::Limits,
-            false,
-            Page::Summary,
-            Page::Machines,
-            Page::Home,
-        ),
-        (
-            Page::Limits,
-            true,
-            Page::Summary,
-            Page::Machines,
-            Page::Summary,
-        ),
-        (
-            Page::Machines,
-            false,
-            Page::Summary,
-            Page::Stocks,
-            Page::Home,
-        ),
-        (
-            Page::Stocks,
-            false,
-            Page::Machines,
-            Page::Summary,
-            Page::Home,
-        ),
-        (
-            Page::MachineDetail,
-            false,
-            Page::Stocks,
-            Page::Summary,
-            Page::Machines,
-        ),
-    ];
-    for (page, focused, prev, next, up) in table {
-        let open = || {
-            let mut app = App::new(json!({"ui_lang":"ko","feature_page_switching":true}));
-            app.go(page);
-            if focused {
-                app.nav.limit_focus = Some(ProviderId::CLAUDE);
+fn feature_paging_stops_at_edges_and_keeps_the_launching_folder() {
+    for extra in [false, true] {
+        for legacy in [false, true] {
+            let mut app = folder_app();
+            app.cfg["feature_page_switching"] = json!(legacy);
+            app.cfg["market"]["enabled"] = json!(true);
+            let profile = &mut app.cfg["profiles"]["items"][0];
+            profile["home_pages"][0][0]["pages"] = json!([
+                ["", "", "", "", "", "", "", "", "", ""],
+                ["summary", "", "", "", "", "", "", "", "", "up"]
+            ]);
+            app.press(0, Duration::ZERO);
+            app.step_page(1);
+            app.press(0, Duration::ZERO);
+            for (key, page) in [
+                (10, Page::Summary),
+                (12, Page::Machines),
+                (12, Page::Stocks),
+                (12, Page::Stocks),
+                (10, Page::Machines),
+                (10, Page::Summary),
+            ] {
+                let previous = app.nav.page;
+                let tiles = render(&app, 0).0;
+                assert_eq!(tiles[&10].title, "◀");
+                assert_eq!(tiles[&12].title, "▶");
+                let intents = app.handle(button(key, 1), extra);
+                if page == Page::Stocks && page != previous {
+                    assert!(matches!(
+                        intents.as_slice(),
+                        [Intent::Refresh(Feed::Market(0))]
+                    ));
+                } else {
+                    assert!(intents.is_empty());
+                }
+                assert!(app.handle(button(key, 1), extra).is_empty());
+                assert!(app.handle(button(key, 0), extra).is_empty());
+                assert_eq!((app.nav.page, app.nav.layout_page), (page, 1));
+                assert_eq!(app.nav.folder_path, [(0, 0)]);
             }
-            app
-        };
-        let mut app = open();
-        app.navigate(Action::Next(-1));
-        assert_eq!(app.nav.page, prev, "prev from {page:?} {focused}");
-        let mut app = open();
-        app.navigate(Action::Next(1));
-        assert_eq!(app.nav.page, next, "next from {page:?} {focused}");
-        let mut app = open();
+            app.navigate(Action::Up);
+            assert_eq!((app.nav.page, app.nav.layout_page), (Page::Home, 1));
+            assert_eq!(render(&app, 0).0[&11].header, "2/2");
+        }
+    }
+}
+
+#[test]
+fn basic_feature_inputs_ignore_hold_duration_and_home_assignments() {
+    for extra in [false, true] {
+        for page in [Page::Summary, Page::Machines, Page::Stocks] {
+            for index in 0..14 {
+                let run = |duration| {
+                    let mut app = folder_app();
+                    app.cfg["profiles"]["items"][0]["assignments"][format!("btn:{index}")] =
+                        json!("volume_up");
+                    app.cfg["market"]["enabled"] = json!(true);
+                    app.data.llms = limits::fixtures(&json!({}));
+                    app.data.llms[0].login = true;
+                    app.go(page);
+                    populate_market(&mut app);
+                    let mut intents = app.handle(button(index, 1), extra);
+                    if let Some(start) = app.presses.pressed.get_mut(&index) {
+                        *start -= duration;
+                    }
+                    intents.extend(app.handle(button(index, 0), extra));
+                    assert!(!intents.iter().any(|i| matches!(
+                        i,
+                        Intent::System(_) | Intent::Brightness(_) | Intent::Login(_)
+                    )));
+                    (
+                        app.nav.page,
+                        app.nav.limit_focus,
+                        app.nav.view,
+                        app.nav.summary_info,
+                        intents
+                            .iter()
+                            .map(std::mem::discriminant)
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                assert_eq!(run(Duration::ZERO), run(LONG), "{page:?} key {index}");
+            }
+        }
+    }
+}
+
+#[test]
+fn detail_pages_use_parent_navigation_instead_of_feature_paging() {
+    for (page, focus, parent) in [
+        (Page::Limits, None, Page::Home),
+        (Page::Limits, Some(ProviderId::CLAUDE), Page::Summary),
+        (Page::MachineDetail, None, Page::Machines),
+    ] {
+        let mut app = folder_app();
+        app.go(page);
+        app.nav.limit_focus = focus;
+        for d in [-1, 1] {
+            app.navigate(Action::Next(d));
+            assert_eq!(app.nav.page, page);
+        }
         app.navigate(Action::Up);
-        assert_eq!(app.nav.page, up, "up from {page:?} {focused}");
+        assert_eq!(app.nav.page, parent);
     }
 }
 
@@ -1155,24 +1117,16 @@ fn machine_detail_center_key_says_home_in_both_languages() {
 #[test]
 fn page_table_pins_ids_feeds_and_page_count_text() {
     for parcels in [false, true] {
-        let total = if parcels { 8 } else { 7 };
-        let mut app = App::new(json!({"ui_lang":"ko","parcels":{"enabled":parcels}}));
-        app.cfg["market"]["enabled"] = json!(true);
+        let mut app = App::new(
+            json!({"ui_lang":"ko","parcels":{"enabled":parcels},"market":{"enabled":true}}),
+        );
         for (page, feed, header) in [
-            (Page::Home, None, format!("0/{total} 페이지")),
-            (Page::Summary, None, format!("1/{total} 페이지")),
-            (Page::Limits, None, format!("2/{total} 페이지")),
-            (Page::Machines, None, format!("4/{total} 페이지")),
-            (
-                Page::Stocks,
-                Some(Feed::Market(0)),
-                format!("6/{total} 페이지"),
-            ),
-            (
-                Page::MachineDetail,
-                Some(Feed::Machines(Some(0))),
-                "기기".to_string(),
-            ),
+            (Page::Home, None, "1/1"),
+            (Page::Summary, None, "1/3 페이지"),
+            (Page::Limits, None, "한도"),
+            (Page::Machines, None, "2/3 페이지"),
+            (Page::Stocks, Some(Feed::Market(0)), "3/3 페이지"),
+            (Page::MachineDetail, Some(Feed::Machines(Some(0))), "기기"),
         ] {
             let intents = app.go(page);
             assert_eq!(app.nav.page, page);
@@ -1180,13 +1134,12 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(intents.len(), usize::from(feed.is_some()));
             let tiles = crate::presentation::layout::page(&app, chrono::DateTime::UNIX_EPOCH).0;
             assert_eq!(tiles[&11].header, header, "{page:?}");
-            // 가운데 키는 짧게 누르면 홈, 길게 누르면 밝기다. 증시만 보기 전환이다.
-            if page != Page::Stocks {
-                assert_eq!(tiles[&11].title, "홈", "{page:?}");
-                assert!(tiles[&11].sub.starts_with("길게: 밝기 "), "{page:?}");
-            }
+            assert_eq!(tiles[&11].title, "홈", "{page:?}");
+            assert_eq!(
+                tiles[&11].sub.starts_with("길게: 밝기 "),
+                page.feature_position().is_none()
+            );
         }
-        // 지원하지 않는 번호는 무시한다.
         // 지원하지 않는 번호는 `page:N` 할당에서 무시한다. 홈의 0번 칸은 원래 요약을 연다.
         app.go(Page::Home);
         // 없앤 작업 현황(3)과 워크트리(16)도 같다.
@@ -1304,6 +1257,15 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
                 }
             }
         }
+        // 서비스가 다섯 열을 다 써도 추천과 리셋을 와이드에서 볼 수 있다.
+        app.press(13, Duration::ZERO);
+        let (same, wide) = render(&app, now);
+        assert_eq!(same, tiles);
+        assert_eq!(wide.0[1].0, "CLAUDE  80%");
+        assert!(wide.0[3]
+            .0
+            .starts_with(if n > 3 { "KIMI" } else { "CLAUDE" }));
+        app.press(13, Duration::ZERO);
         // 요약에는 작업 현황이 들어오지 않는다.
         assert!(tiles
             .values()
@@ -1327,11 +1289,10 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
                 assert_eq!(wide.0[0].0, format!("{name} · 한도"));
                 assert!(detail[&(col as u8)].border.is_some());
                 assert!(detail[&(col as u8 + 5)].border.is_some());
-                // 다섯 번째 열까지 차면 뒤로 키가 5번에서 11번으로 옮겨진다.
-                let back = if n == 5 { 10 } else { 4 };
-                assert_eq!(detail[&back].header, "뒤로");
+                assert_ne!(detail[&4].header, "뒤로");
+                assert_eq!(detail[&10], deck::Tile::default());
                 assert_eq!(detail[&12], deck::Tile::default());
-                app.press(back, Duration::ZERO);
+                app.press(13, Duration::ZERO);
                 assert_eq!(app.nav.page, Page::Summary);
                 app.press(slot, Duration::ZERO);
                 app.navigate(Action::Up);
@@ -1683,21 +1644,21 @@ fn market_rotation_remembers_position_and_only_resets_changed_data() {
         app.go(Page::Stocks).as_slice(),
         [Intent::Refresh(Feed::Market(3))]
     ));
-    assert_eq!(render(&app, 0).0[&11].sub, "→ 관심 업종");
+    assert!(render(&app, 0).1 .0.iter().any(|line| line.0 == "1/3"));
     app.sync_view(true, 1);
     let id = app.view().unwrap().view_id.clone();
     populate_market(&mut app);
     app.sync_view(true, 1);
     assert_eq!(app.view().unwrap().view_id, id);
-    for (index, expected) in [(11, 4), (13, 5), (11, 3), (13, 4)] {
+    for expected in [4, 5, 3, 4] {
         let previous = app.view().unwrap().view_id.clone();
         assert!(
-            matches!(app.press(index,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==expected)
+            matches!(app.press(13,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==expected)
         );
         app.sync_view(true, 1);
         assert_ne!(app.view().unwrap().view_id, previous);
     }
-    app.press(13, LONG);
+    app.press(11, Duration::ZERO);
     app.go(Page::Stocks);
     assert_eq!(app.nav.view, 4);
     populate_market(&mut app);
@@ -1705,7 +1666,7 @@ fn market_rotation_remembers_position_and_only_resets_changed_data() {
     app.cfg["market"]["views"] = json!(["macro", "sectors", "portfolio"]);
     app.apply_config(&old);
     assert_eq!(app.nav.view, 4);
-    assert_eq!(render(&app, 0).0[&11].sub, "→ 내 포트폴리오");
+    assert!(render(&app, 0).1 .0.iter().any(|line| line.0 == "2/3"));
     assert!(app.data.market[4].quotes.is_some());
     app.sync_view(true, 2);
     let id = app.view().unwrap().view_id.clone();
@@ -1732,7 +1693,7 @@ fn market_rotation_remembers_position_and_only_resets_changed_data() {
 }
 
 #[test]
-fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
+fn single_view_and_blank_mover_slots_are_inert() {
     let mut app = folder_app();
     let previous = app.cfg.clone();
     app.cfg["ui_lang"] = json!("ko");
@@ -1743,7 +1704,7 @@ fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
     assert!(app.press(0, Duration::ZERO).is_empty());
     populate_market(&mut app);
     let tiles = render(&app, 0).0;
-    assert_eq!(tiles[&11].sub, "업종 등락");
+    assert_eq!(tiles[&11].title, "홈");
     for i in 0..10 {
         let empty = matches!(i, 3 | 4 | 8 | 9);
         assert_eq!(tiles[&i] == deck::Tile::default(), empty);
@@ -1751,16 +1712,12 @@ fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
     }
     app.data.market[2].quotes.as_mut().unwrap()[0].unavailable = true;
     assert!(app.press(0, Duration::ZERO).is_empty());
-    for index in [11, 13] {
-        assert!(app.press(index, Duration::ZERO).is_empty());
+    for held in [Duration::ZERO, LONG] {
+        assert!(app.press(13, held).is_empty());
     }
     assert!(app.data.market[2].quotes.is_some());
-    assert!(matches!(
-        app.press(11, LONG).as_slice(),
-        [Intent::Brightness(_)]
-    ));
-    app.press(13, LONG);
-    assert_eq!(app.nav.folder_path, [(0, 0)]);
+    app.press(11, LONG);
+    assert!(app.nav.folder_path.is_empty());
     assert_eq!(app.nav.page, Page::Home);
     let old = app.cfg.clone();
     app.cfg["market"]["enabled"] = json!(false);
@@ -1772,110 +1729,39 @@ fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
         .any(|i| matches!(i, Intent::Refresh(Feed::Market(_)))));
     assert_eq!(render(&app, 0).0[&0].sub, "설정에서 증시 켜기");
     assert!(app.press(13, Duration::ZERO).is_empty());
-    app.press(13, LONG);
+    assert_eq!(app.nav.page, Page::Stocks);
+    app.press(11, LONG);
     assert_eq!(app.nav.page, Page::Home);
 }
 
 #[test]
-fn stock_arrows_follow_saved_order_once_per_press_and_change_with_the_switch() {
+fn stock_view_number_follows_saved_order_separately_from_feature_position() {
     for extra in [false, true] {
-        let mut app = App::new(json!({
-            "ui_lang":"ko", "feature_page_switching":false,
-            "market":{"enabled":true,"views":["portfolio","sectors","macro"]}
-        }));
+        let mut app = App::new(
+            json!({"ui_lang":"en","market":{"enabled":true,"views":["portfolio","macro","sectors"]}}),
+        );
         app.go(Page::Stocks);
+        for (label, view) in [("1/3", 3), ("2/3", 5), ("3/3", 4), ("1/3", 3)] {
+            let (tiles, wide) = render(&app, 0);
+            assert_eq!(app.nav.view, view);
+            assert_eq!(tiles[&11].title, "Home");
+            assert_eq!(tiles[&11].header, "Page 3/3");
+            assert_eq!(tiles[&10].sub, "Machines");
+            assert!(tiles[&12].sub.is_empty());
+            assert!(wide.0.iter().any(|line| line.0 == label));
+            for action in [1, 1, 0] {
+                app.handle(button(13, action), extra);
+            }
+        }
         app.sync_view(true, 1);
-        for (key, expected) in [(10, 5), (12, 3), (12, 4), (10, 3)] {
-            let tile = render(&app, 0).0[&key].clone();
-            assert_eq!(
-                tile.header,
-                if key == 10 {
-                    "이전 보기"
-                } else {
-                    "다음 보기"
-                }
-            );
-            assert_eq!(tile.sub, market::VIEWS[expected].label());
-            let old_id = app.view().unwrap().view_id.clone();
-            let intents = app.handle(button(key, 1), extra);
-            assert!(
-                matches!(intents.as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==expected)
-            );
-            assert!(app.handle(button(key, 1), extra).is_empty());
-            assert!(app.handle(button(key, 0), extra).is_empty());
-            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, expected));
-            app.sync_view(true, 1);
-            assert_ne!(app.view().unwrap().view_id, old_id);
-        }
-        let old_id = app.view().unwrap().view_id.clone();
-        let previous = app.cfg.clone();
-        app.cfg["feature_page_switching"] = json!(true);
-        app.apply_config(&previous);
+        let before = app.view().unwrap().view_id.clone();
+        let old = app.cfg.clone();
+        app.cfg["market"]["views"] = json!(["macro", "sectors", "portfolio"]);
+        app.apply_config(&old);
         app.sync_view(true, 2);
-        assert_ne!(app.view().unwrap().view_id, old_id);
-        let tiles = render(&app, 0).0;
-        assert_eq!(tiles[&10].header, "이전");
-        assert_eq!(tiles[&12].header, "다음");
-        assert_eq!(tiles[&10].sub, "머신");
-        assert_eq!(tiles[&12].sub, "요약");
-        for (key, page) in [(10, Page::Machines), (12, Page::Summary)] {
-            app.go(Page::Stocks);
-            app.handle(button(key, 1), extra);
-            app.handle(button(key, 0), extra);
-            assert_eq!((app.nav.page, app.nav.view), (page, 3));
-        }
-        app.go(Page::Stocks);
-        for (key, expected) in [(11, 4), (13, 5)] {
-            app.handle(button(key, 1), extra);
-            app.handle(button(key, 0), extra);
-            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, expected));
-        }
+        assert_ne!(app.view().unwrap().view_id, before);
+        assert!(render(&app, 0).1 .0.iter().any(|line| line.0 == "1/3"));
+        app.press(11, Duration::ZERO);
+        assert_eq!(app.nav.page, Page::Home);
     }
-}
-
-#[test]
-fn stock_arrows_are_inert_without_another_view_but_page_switching_still_works() {
-    for config in [
-        json!({"enabled":false}),
-        json!({"enabled":true,"views":["macro"]}),
-    ] {
-        let mut app = App::new(json!({"ui_lang":"ko","market":config}));
-        app.go(Page::Stocks);
-        let view = app.nav.view;
-        for key in [10, 12] {
-            assert_eq!(render(&app, 0).0[&key], deck::Tile::default());
-            assert!(app.handle(button(key, 1), false).is_empty());
-            assert!(app.handle(button(key, 0), false).is_empty());
-            assert_eq!((app.nav.page, app.nav.view), (Page::Stocks, view));
-        }
-        app.cfg["feature_page_switching"] = json!(true);
-        for (key, dest) in [(10, Page::Machines), (12, Page::Summary)] {
-            app.go(Page::Stocks);
-            assert_ne!(render(&app, 0).0[&key], deck::Tile::default());
-            app.press(key, Duration::ZERO);
-            assert_eq!(app.nav.page, dest);
-        }
-    }
-}
-
-#[test]
-fn stock_previous_label_tracks_order_changes_even_when_next_stays_the_same() {
-    let mut app = App::new(
-        json!({"ui_lang":"en","market":{"enabled":true,"views":["top","macro","portfolio","sectors"]}}),
-    );
-    app.go(Page::Stocks);
-    app.sync_view(true, 1);
-    let id = app.view().unwrap().view_id.clone();
-    let before = render(&app, 0).0;
-    assert_eq!(before[&10].header, "Prev view");
-    assert_eq!(before[&12].header, "Next view");
-    let previous = app.cfg.clone();
-    app.cfg["market"]["views"] = json!(["top", "macro", "sectors", "portfolio"]);
-    app.apply_config(&previous);
-    app.sync_view(true, 2);
-    let after = render(&app, 0).0;
-    assert_ne!(id, app.view().unwrap().view_id);
-    assert_ne!(before[&10].sub, after[&10].sub);
-    assert_eq!(after[&10].sub, "My portfolio");
-    assert_eq!(before[&12].sub, after[&12].sub);
 }

@@ -24,18 +24,12 @@ pub enum Binding<'a> {
 }
 
 impl App {
-    /// 서비스가 다섯 열을 모두 쓰면 5번 대신 11번이 상세의 뒤로 키다.
-    pub(crate) fn needs_summary_back_key(&self) -> bool {
-        self.nav.page == Page::Limits
-            && self.nav.limit_focus.is_some()
-            && !usage::has_back_key(self.data.llms.len())
-    }
-
     /// Applies only after explicit bindings and the fallback Home key have had priority.
     pub(crate) fn clock_visible(&self) -> bool {
         self.toast().is_none()
             && match self.nav.page {
-                Page::Home | Page::Summary | Page::Machines => true,
+                Page::Home | Page::Machines => true,
+                Page::Summary => !self.nav.summary_info,
                 Page::Limits => self.nav.limit_focus.is_none(),
                 Page::Stocks | Page::MachineDetail => false,
             }
@@ -47,8 +41,13 @@ impl App {
         self.presses.pressed.contains_key(&13) || self.presses.consumed.contains(&13)
     }
 
-    fn wide_hold_goes_up(&self) -> bool {
-        self.clock_visible() || (self.nav.page == Page::Stocks && self.toast().is_none())
+    fn wide_active(&self) -> bool {
+        self.toast().is_none()
+            && match self.nav.page {
+                Page::Home => self.clock_visible(),
+                Page::Summary | Page::Limits | Page::Stocks => true,
+                Page::Machines | Page::MachineDetail => false,
+            }
     }
 
     /// 기능 화면은 14칸 모두 자체 동작을 쓴다. 홈의 프로필 할당만 여기서 결정한다.
@@ -190,7 +189,7 @@ impl App {
                 self.presses.consumed.insert(e.index);
                 return vec![];
             }
-            if e.index == 13 && !self.wide_hold_goes_up() {
+            if e.index == 13 && !self.wide_active() {
                 self.presses.consumed.insert(e.index);
                 return vec![];
             }
@@ -212,16 +211,25 @@ impl App {
     }
 
     pub(in crate::app) fn press(&mut self, i: u8, held: Duration) -> Vec<Intent> {
+        // 기본 기능 화면의 14칸은 누른 시간과 프로필 할당에 관계없이 한 가지 동작만 한다.
+        let held = if self.nav.page.feature_position().is_some() {
+            Duration::ZERO
+        } else {
+            held
+        };
         match (self.nav.page, i) {
-            (_, 13) if !self.wide_hold_goes_up() => vec![],
+            (_, 13) if !self.wide_active() => vec![],
+            (Page::Summary, 13) => {
+                self.nav.summary_info = !self.nav.summary_info;
+                vec![]
+            }
+            (Page::Stocks, 13) => self.next_market_view(),
+            (Page::Limits, 13) if self.nav.limit_focus.is_some() => self.navigate(Action::Up),
             (_, 13) if held >= LONG => self.navigate(Action::Up),
+            (_, 13) => vec![],
             (_, 11) if held >= LONG => {
                 vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
             }
-            (Page::Stocks, 11 | 13) => self.step_market(1),
-            (Page::Stocks, 10) if !self.paging_enabled() => self.step_market(-1),
-            (Page::Stocks, 12) if !self.paging_enabled() => self.step_market(1),
-            (Page::Limits, 10) if self.needs_summary_back_key() => self.navigate(Action::Up),
             (_, 11) => {
                 self.reset_home();
                 self.refreshes()
@@ -348,12 +356,6 @@ impl App {
                 } else {
                     vec![Intent::Login(id)]
                 }
-            }
-            4 if self.nav.page == Page::Limits
-                && self.nav.limit_focus.is_some()
-                && usage::has_back_key(self.data.llms.len()) =>
-            {
-                self.go(Page::Summary)
             }
             0..=9 if held < LONG => {
                 let Some(id) = service.map(|m| m.id) else {

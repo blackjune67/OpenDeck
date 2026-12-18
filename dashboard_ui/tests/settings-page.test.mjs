@@ -68,7 +68,7 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("general").props["aria-selected"], true);
   assert.equal(s.tab("device").props.tabIndex, -1);
   await s.click(s.tab("device"));
-  assert.deepEqual(s.rowPaths(), ["device_brightness", "feature_page_switching"]);
+  assert.deepEqual(s.rowPaths(), ["device_brightness"]);
   assert.equal(store["opendeck.settingsTab"], "device");
   await s.key(s.tab("device"), "ArrowDown");
   assert.equal(s.tab("dashboard").props["aria-selected"], true);
@@ -76,21 +76,6 @@ test("only one tab shows at a time; a new visitor starts on General and the last
   assert.equal(s.tab("integrations").props["aria-selected"], true);
   await s.key(s.tab("integrations"), "Home");
   assert.equal(s.tab("general").props["aria-selected"], true);
-});
-
-test("feature switching is opt-in and saves only its device setting", async (t) => {
-  store["opendeck.settingsTab"] = "device";
-  const s = await setup(t);
-  const toggle = s.control("feature_page_switching");
-  assert.equal(toggle.props.role, "switch");
-  assert.equal(toggle.props.checked, false);
-  await s.change(toggle, true);
-  s.answers.push({ body: settings({ feature_page_switching: true }) });
-  await s.click(s.save());
-  assert.deepEqual(s.requests, [
-    { url: "api/settings", method: "PUT", body: { values: { feature_page_switching: true } } },
-  ]);
-  assert.equal(s.control("feature_page_switching").props.checked, true);
 });
 
 test("Claude usage is searchable, requires confirmation and never saves a settings draft", async (t) => {
@@ -363,7 +348,9 @@ test("an outside change during an edit warns instead of replacing the start valu
   await s.server(settings({ device_brightness: 20 }));
   const level = () => s.control("device_brightness").findAll((n) => n.props.role === "radio" && n.props["aria-checked"] === true).map((n) => n.props["data-value"]);
   assert.deepEqual(level(), [20], "without a draft the screen follows the server");
-  await s.change(s.control("feature_page_switching"), true);
+  await s.click(s.tab("general"));
+  await s.change(s.control("ui_lang"), "ko");
+  await s.click(s.tab("device"));
   await s.server(settings({ device_brightness: 50 }));
   assert.deepEqual(level(), [20]);
   assert.ok(s.button("Load new values (drop my changes)"));
@@ -431,8 +418,8 @@ test("macOS update preferences stay out of HTTP settings and draft changes reach
   assert.equal(toggle("downloads").props.checked, true);
   assert.equal(s.dirty(), false);
   assert.equal(s.requests.length, 0);
-  await s.click(s.tab("device"));
-  await s.change(s.control("feature_page_switching"), true);
+  await s.click(s.tab("general"));
+  await s.change(s.control("ui_lang"), "ko");
   assert.ok(messages.some(m => m.action === "draft" && m.value));
 });
 

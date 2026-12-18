@@ -2,7 +2,6 @@
   "ui_lang": "auto",
   "log_level": "INFO",
   "device_brightness": 80,
-  "feature_page_switching": false,
   "device": {"vid": 8711, "pid": 25, "interface": 0},
   "dashboard_web": {"enabled": true, "port": 8765},
   "machines": [

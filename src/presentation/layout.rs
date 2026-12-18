@@ -13,11 +13,6 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
     let now = wall.timestamp();
     let nav = app.nav();
     let data = &app.data;
-    let stocks = (nav.page == Page::Stocks).then(|| market::Settings::read(&app.cfg["market"]));
-    let neighbors = stocks
-        .as_ref()
-        .and_then(|settings| settings.neighbors(nav.view));
-    let paging = app.paging_enabled();
     let en = app.en();
     let clock = || super::clock::face(app, wall);
     let (mut tiles, mut wide) = match nav.page {
@@ -49,15 +44,21 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
             }
             (p, clock())
         }
-        Page::Summary => (usage::render(&data.llms, now, false), clock()),
+        Page::Summary => {
+            let (tiles, info) =
+                usage::summary(&data.llms, now, data.usage_updated_at, nav.summary_info);
+            (tiles, info.unwrap_or_else(clock))
+        }
         Page::Limits => match nav.limit_focus {
             Some(id) => usage::detail(&data.llms, now, id),
-            None => (usage::render(&data.llms, now, true), clock()),
+            None => (usage::grid(&data.llms, now), clock()),
         },
         Page::Machines => (machines::render(&data.machines, &app.cfg), clock()),
-        Page::Stocks => {
-            super::market::render(nav.view, &data.market[nav.view], stocks.as_ref().unwrap())
-        }
+        Page::Stocks => super::market::render(
+            nav.view,
+            &data.market[nav.view],
+            &market::Settings::read(&app.cfg["market"]),
+        ),
         Page::MachineDetail => {
             let m = data.machines.get(nav.device_idx);
             (
@@ -78,79 +79,50 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
         wide = Wide::message(title, lines);
     }
     let brightness = format!("길게: 밝기 {}", LEVELS[app.bright_idx()]);
-    let total = if app.cfg["parcels"]["enabled"] == true {
-        8
-    } else {
-        7
-    };
     let (left, center, right) = match nav.page {
-        Page::Limits if nav.limit_focus.is_some() => (
-            ("뒤로", "◀", "요약"),
+        Page::Home => {
+            let count = util::list(app.layout_pages()).len().max(1);
+            let header = format!("{}/{}", nav.layout_page + 1, count);
+            (
+                tile("이전", "◀", "", DIM),
+                tile(header, "홈", &brightness, DIM),
+                tile("다음", "▶", "", DIM),
+            )
+        }
+        Page::Limits => (
+            Default::default(),
             tile("한도", "홈", &brightness, DIM),
-            ("다음", "▶", ""),
+            Default::default(),
         ),
-        // 짧게 누르면 다른 기능 화면처럼 홈으로 간다(app/input.rs press).
         Page::MachineDetail => (
-            ("뒤로", "◀", "머신"),
+            tile("뒤로", "◀", "머신", DIM),
             tile("기기", "홈", &brightness, DIM),
-            ("다음", "▶", "다음 기기"),
+            tile("다음", "▶", "다음 기기", DIM),
         ),
-        page => {
-            let header = if page == Page::Home && app.layout_pages().is_array() {
-                format!(
-                    "{}/{}",
-                    nav.layout_page + 1,
-                    util::list(app.layout_pages()).len()
-                )
-            } else {
-                format!("{}/{total} 페이지", page.id())
+        page @ (Page::Summary | Page::Machines | Page::Stocks) => {
+            let (position, total) = page.feature_position().unwrap();
+            let arrow = |direction, label, symbol| {
+                let target = page.adjacent(direction);
+                let name = HOME_ITEMS
+                    .iter()
+                    .find(|item| Some(item.1) == target)
+                    .map_or("", |item| item.2);
+                let mut key = tile(label, symbol, name, DIM);
+                if target.is_none() {
+                    key.fg = "#62677a";
+                    key.accent = "#62677a";
+                }
+                key
             };
-            let middle = if let Some(settings) = stocks {
-                let hint = if !settings.enabled {
-                    "증시 꺼짐".to_owned()
-                } else {
-                    neighbors.map_or_else(
-                        || market::VIEWS[nav.view].label().to_owned(),
-                        |(_, id)| format!("→ {}", market::VIEWS[id].label()),
-                    )
-                };
-                tile(header, "보기", hint, DIM)
-            } else {
-                tile(header, "홈", &brightness, DIM)
-            };
-            if let Some((previous, next)) = neighbors.filter(|_| !paging) {
-                (
-                    ("이전 보기", "◀", market::VIEWS[previous].label()),
-                    middle,
-                    ("다음 보기", "▶", market::VIEWS[next].label()),
-                )
-            } else if page == Page::Stocks && paging {
-                let destination = |direction| {
-                    let target = page.step(direction);
-                    HOME_ITEMS
-                        .iter()
-                        .find(|item| item.1 == target)
-                        .map_or("", |item| item.2)
-                };
-                (
-                    ("이전", "◀", destination(-1)),
-                    middle,
-                    ("다음", "▶", destination(1)),
-                )
-            } else {
-                (("이전", "◀", ""), middle, ("다음", "▶", ""))
-            }
+            (
+                arrow(-1, "이전", "◀"),
+                tile(format!("{position}/{total} 페이지"), "홈", "", DIM),
+                arrow(1, "다음", "▶"),
+            )
         }
     };
-    for (i, mut t) in [
-        (10, tile(left.0, left.1, left.2, DIM)),
-        (11, center),
-        (12, tile(right.0, right.1, right.2, DIM)),
-    ] {
-        let local_key = i == 11 || neighbors.is_some() || (i == 10 && app.needs_summary_back_key());
-        if !paging && !local_key {
-            t = Default::default();
-        } else {
+    for (i, mut t) in [(10, left), (11, center), (12, right)] {
+        if !t.title.is_empty() {
             t.bg = "#24283b".into();
         }
         tiles.insert(i, t);
