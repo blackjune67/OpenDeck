@@ -1,21 +1,21 @@
 //! Profile media folders (the wide-key GIF), shared by the web thread and the runtime.
 use crate::dashboard::application::ports::ProfileMedia;
 use crate::integrations::wide_gif::store::Store;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{collections::HashMap, sync::Mutex};
 
-/// Where GIFs are kept, and a count of uploads so the runtime reloads a replaced file.
-/// Without a store (tests that need none) nothing is read or written.
+/// Where GIFs are kept, and per profile a count of changes so the runtime reloads only a
+/// replaced file. Without a store (tests that need none) nothing is read or written.
 #[derive(Debug, Default)]
 pub struct MediaFiles {
     store: Option<Store>,
-    generation: AtomicU64,
+    generations: Mutex<HashMap<String, u64>>,
 }
 
 impl MediaFiles {
     pub fn new(store: Store) -> Self {
         Self {
             store: Some(store),
-            generation: AtomicU64::new(0),
+            generations: Mutex::default(),
         }
     }
 
@@ -23,13 +23,15 @@ impl MediaFiles {
         self.store.as_ref()
     }
 
-    /// Changes whenever the dashboard replaces a file.
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+    /// Changes whenever the dashboard replaces, copies over or removes this profile's files.
+    pub fn generation(&self, id: &str) -> u64 {
+        let generations = self.generations.lock().unwrap_or_else(|e| e.into_inner());
+        generations.get(id).copied().unwrap_or(0)
     }
 
-    pub(crate) fn replaced(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
+    pub(crate) fn replaced(&self, id: &str) {
+        let mut generations = self.generations.lock().unwrap_or_else(|e| e.into_inner());
+        *generations.entry(id.to_owned()).or_default() += 1;
     }
 }
 
@@ -42,7 +44,7 @@ impl ProfileMedia for Folders<'_> {
             return Ok(());
         };
         store.copy(from, to).map_err(|err| err.to_string())?;
-        self.0.replaced();
+        self.0.replaced(to);
         Ok(())
     }
 
@@ -51,7 +53,7 @@ impl ProfileMedia for Folders<'_> {
             return Ok(());
         };
         store.remove(id).map_err(|err| err.to_string())?;
-        self.0.replaced();
+        self.0.replaced(id);
         Ok(())
     }
 }

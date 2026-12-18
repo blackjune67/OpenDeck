@@ -61,6 +61,7 @@ impl Output {
             self.advance_gif(animation, now);
             return;
         }
+        self.gif_timer = None;
         let Some(frame) = &mut self.wanted else {
             return;
         };

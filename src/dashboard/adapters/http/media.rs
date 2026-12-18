@@ -19,8 +19,9 @@ use tiny_http::Method;
 
 const PREFIX: &str = "/api/media/wide-gif/";
 
-/// One conversion at a time: each can hold a large GIF and a second of CPU.
-static BUSY: Mutex<()> = Mutex::new(());
+/// One conversion at a time: each can hold a large GIF and a second of CPU. A read waits its
+/// turn; an upload that finds another conversion running answers 409 `busy`.
+static CONVERTING: Mutex<()> = Mutex::new(());
 
 pub fn is_media(path: &str) -> bool {
     path.starts_with("/api/media/")
@@ -36,21 +37,24 @@ pub fn handle(method: &Method, path: &str, body: &mut dyn Read, media: &MediaFil
     let Some(store) = media.store() else {
         return Reply::json(503, json!({"error": "unavailable"}));
     };
-    let Ok(_one) = BUSY.try_lock() else {
-        return Reply::json(409, json!({"error": "busy"}));
-    };
     match method {
         Method::Get => match store.read(id, rules::FILE) {
-            Ok(bytes) => match convert(&bytes) {
-                Ok(converted) => Reply::json(200, describe(&converted)),
-                Err(violation) => refuse(&violation),
-            },
+            Ok(bytes) => {
+                let _turn = CONVERTING.lock().unwrap_or_else(|e| e.into_inner());
+                match convert(&bytes) {
+                    Ok(converted) => Reply::json(200, describe(&converted)),
+                    Err(violation) => refuse(&violation),
+                }
+            }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 Reply::json(404, json!({"error": "missing", "limits": limits()}))
             }
             Err(_) => Reply::json(500, json!({"error": "unreadable"})),
         },
         Method::Post => {
+            let Ok(_turn) = CONVERTING.try_lock() else {
+                return Reply::json(409, json!({"error": "busy"}));
+            };
             let mut bytes = Vec::new();
             if body
                 .take(MAX_FILE_BYTES as u64 + 1)
@@ -72,7 +76,7 @@ pub fn handle(method: &Method, path: &str, body: &mut dyn Read, media: &MediaFil
                     json!({"error": "save_failed", "message": err.to_string()}),
                 );
             }
-            media.replaced();
+            media.replaced(id);
             Reply::json(200, describe(&converted))
         }
         _ => Reply::not_found(),

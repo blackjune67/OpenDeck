@@ -99,9 +99,16 @@ fn attached_deck_plays_a_wide_gif() {
     let mut output = crate::system::screen::Output::start(device, 80).unwrap();
     output.update(&app, chrono::Utc::now());
     let end = Instant::now() + Duration::from_secs(seconds);
+    let mut tick = None;
+    // The runtime's gate: the clock's 15 fps tick, or a GIF frame that is due.
     while Instant::now() < end {
-        output.animate_clock(&app, chrono::Utc::now(), Instant::now());
+        let wall = chrono::Utc::now();
+        let frame = wall.timestamp_millis() * presentation::clock::DEVICE_FPS / 1000;
+        if tick.replace(frame) != Some(frame) || output.gif_frame_due(Instant::now()) {
+            output.animate_clock(&app, wall, Instant::now());
+        }
         output.poll(Instant::now()).unwrap();
-        std::thread::sleep(Duration::from_millis(5));
+        // The runtime waits up to 16 ms for input between rounds.
+        std::thread::sleep(Duration::from_millis(16));
     }
 }

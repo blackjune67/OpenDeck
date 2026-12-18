@@ -277,9 +277,17 @@ fn wide_gif_loads_in_the_background_and_reloads_after_an_upload() {
     }
     assert_eq!(app.data.wide_gif.as_ref().unwrap().state(), "missing");
     // ...but a copy or upload through the dashboard counts as a change.
-    rt.dashboard.live.media.replaced();
+    rt.dashboard.live.media.replaced("A");
     wait(&mut rt, &mut app, "ok");
     assert_eq!(app.wide_gif().unwrap().len(), 2);
+    // Another profile's files changing does not reload (and restart) this one.
+    let playing = app.wide_gif().unwrap().clone();
+    rt.dashboard.live.media.replaced("B");
+    for _ in 0..5 {
+        rt.media.sync(&mut app);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(std::sync::Arc::ptr_eq(app.wide_gif().unwrap(), &playing));
 
     // Another face frees the frames.
     app.cfg["profiles"]["items"][0]["clock_style"] = json!("classic");

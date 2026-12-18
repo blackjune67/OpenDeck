@@ -223,7 +223,7 @@ impl Runtime {
             output.trace_frame(debug(&app.cfg).then_some(start));
             *dirty = false;
             redraw.drawn(tick, now / 60);
-        } else if clock_due {
+        } else if clock_due || output.gif_frame_due(Instant::now()) {
             output.animate_clock(app, wall, Instant::now());
         }
         match output.poll(Instant::now()) {

@@ -36,7 +36,6 @@ impl Media {
 
     /// 끝난 결과를 반영하고, 원하는 GIF가 바뀌었으면 다시 불러온다. 다시 그려야 하면 `true`.
     pub(super) fn sync(&mut self, app: &mut App) -> bool {
-        let generation = self.files.generation();
         let mut dirty = false;
         while let Ok(loaded) = self.recv.try_recv() {
             let (profile, file, number) = key(&loaded);
@@ -47,7 +46,9 @@ impl Media {
             {
                 self.pending = None;
             }
-            if app.wide_gif_wanted() == Some((profile, file)) && number == generation {
+            if app.wide_gif_wanted() == Some((profile, file))
+                && number == self.files.generation(profile)
+            {
                 if let Err(failure) = &loaded.result {
                     eprintln!(
                         "warning: wide key GIF of profile {profile} unavailable ({failure:?}); showing the clock"
@@ -61,6 +62,7 @@ impl Media {
             // Free the frames once no profile shows them.
             return app.data.wide_gif.take().is_some() || dirty;
         };
+        let generation = self.files.generation(profile);
         let wanted = (profile, file, generation);
         let loaded = app.data.wide_gif.as_ref().is_some_and(|l| key(l) == wanted);
         let pending = self

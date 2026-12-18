@@ -14,6 +14,12 @@ pub(super) fn size_allowance(picture: &Picture) -> Duration {
 }
 
 impl Output {
+    /// Whether a GIF frame has had its delay. The runtime then advances it without waiting
+    /// for the clock's next 15 fps tick, so a 70 ms frame lasts 70 ms, not two ticks.
+    pub fn gif_frame_due(&self, now: Instant) -> bool {
+        self.gif_timer.is_some() && now >= self.gif_due
+    }
+
     /// The frame now playing, when `frame` redraws the same place with the same GIF.
     pub(super) fn playing_gif(&self, frame: &Frame) -> Option<crate::deck::Wide> {
         let id = frame.wide.picture_frame()?.id;
@@ -52,6 +58,14 @@ impl Output {
         let next = (current + 1) % animation.len();
         Arc::make_mut(frame).wide = presentation::clock::gif_frame(animation, next);
         self.gif_timer = Some((animation.id, next));
-        self.gif_due = now + Duration::from_millis(animation.delay(next).into());
+        // Keep the GIF's own rhythm by counting from when this frame was due, unless a slow
+        // transfer has put it a whole delay behind.
+        let delay = Duration::from_millis(animation.delay(next).into());
+        let base = if now.duration_since(self.gif_due) < delay {
+            self.gif_due
+        } else {
+            now
+        };
+        self.gif_due = base + delay;
     }
 }

@@ -771,12 +771,16 @@ fn arrows_navigate_on_press_once_even_with_overlapping_releases() {
 
 /// Profile A shows a loaded GIF of `count` frames, each `bytes` long and 100 ms.
 fn gif_app(count: usize, bytes: usize) -> App {
+    gif_app_every(count, bytes, 100)
+}
+
+fn gif_app_every(count: usize, bytes: usize, delay: u32) -> App {
     use crate::features::wide_gif::{Animation, Loaded};
     let mut app = App::new(json!({"profiles":{"active":"A","items":[
         {"id":"A","clock_style":"gif"}
     ]}}));
     let frames = (0..count).map(|i| vec![i as u8; bytes]).collect();
-    let animation = Animation::new(77, frames, vec![100; count]).unwrap();
+    let animation = Animation::new(77, frames, vec![delay; count]).unwrap();
     app.data.wide_gif = Some(Loaded {
         profile: "A".into(),
         file: "wide.gif".into(),
@@ -897,4 +901,39 @@ fn large_gif_frames_are_not_mistaken_for_a_slow_device() {
         out.poll(Instant::now()).unwrap();
         assert_eq!(out.pacing.rate != pacing::Rate::Normal, slowed);
     }
+}
+
+/// Frames sent in two seconds when the loop runs as the runtime does: a round every 16 ms,
+/// animating on the clock's 15 fps tick or when a GIF frame is due.
+fn frames_in_two_seconds(delay: u32) -> usize {
+    let wall = chrono::DateTime::UNIX_EPOCH;
+    let (mut out, commands, results) = ready();
+    let app = gif_app_every(4, 10, delay);
+    out.update(&app, wall);
+    out.sent = out.wanted.clone();
+    let start = Instant::now();
+    let (mut tick, mut sent) = (None, 0);
+    for round in 0..=125u64 {
+        let elapsed = round * 16;
+        let now = start + Duration::from_millis(elapsed);
+        let frame = elapsed as i64 * presentation::clock::DEVICE_FPS / 1000;
+        if tick.replace(frame) != Some(frame) || out.gif_frame_due(now) {
+            out.animate_clock(&app, wall, now);
+        }
+        out.poll(now).unwrap();
+        if let Ok(Command::Wide(frame)) = commands.try_recv() {
+            sent += 1;
+            results.send(fast(Done::Animation(frame))).unwrap();
+            out.poll(now).unwrap();
+        }
+    }
+    sent
+}
+
+#[test]
+fn gif_frames_keep_their_own_delay_instead_of_the_clock_tick() {
+    // 70 ms is the plan's test GIF: about 14 frames a second, not 7.5 (every other tick).
+    assert!((26..=29).contains(&frames_in_two_seconds(70)));
+    assert!((18..=20).contains(&frames_in_two_seconds(100)));
+    assert!((28..=30).contains(&frames_in_two_seconds(66)));
 }
