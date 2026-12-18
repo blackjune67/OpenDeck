@@ -487,6 +487,13 @@ pub struct Event {
     pub encoder: bool,
     pub action: u8,
 }
+/// A repeated release in the same HID read must not activate the key in
+/// the folder just opened. Keep the first release for release-only devices,
+/// all encoder steps and every new press.
+pub(crate) fn dedup_releases(events: &mut Vec<Event>) {
+    events.dedup_by(|a, b| !a.encoder && a.index < 14 && a.action == 0 && a == b);
+}
+
 pub fn parse(bytes: &[u8]) -> Option<Event> {
     if bytes.get(..4)? != [0x7c, 0x7c, 1, 1]
         || u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) < 4
@@ -619,6 +626,7 @@ impl Device {
             out.extend(parse(&buf[..n]));
             wait = 0;
         }
+        dedup_releases(&mut out);
         Ok(out)
     }
 }
