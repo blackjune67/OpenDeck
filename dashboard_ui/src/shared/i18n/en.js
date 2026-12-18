@@ -31,6 +31,7 @@ export const MESSAGES = {
   "change.trash": "‘{name}’ folder → trash. Its {folders} subfolders and {buttons} buttons go to the trash with it and can be restored from there.",
   "change.purge": "‘{name}’ folder is deleted for good, with its {folders} subfolders and {buttons} buttons. This can’t be undone.",
   "home.openFolder": "Open {name}",
+  "home.openHint": "Double-click to open ‘{name}’",
   "home.function": "What this slot does",
   "home.folderName": "Folder name",
   "home.look": "Appearance",

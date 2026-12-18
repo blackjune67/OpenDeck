@@ -31,6 +31,7 @@ export const MESSAGES = {
   "change.trash": "‘{name}’ 폴더 → 휴지통. 안의 하위 폴더 {folders}개와 버튼 {buttons}개도 함께 휴지통에 보관되고, 휴지통에서 되살릴 수 있어요.",
   "change.purge": "‘{name}’ 폴더를 영구 삭제해요. 안의 하위 폴더 {folders}개와 버튼 {buttons}개도 함께 지워지고 되살릴 수 없어요.",
   "home.openFolder": "{name} 열기",
+  "home.openHint": "두 번 클릭하면 ‘{name}’ 안으로 들어가요",
   "home.function": "이 칸의 기능",
   "home.folderName": "폴더 이름",
   "home.look": "모양",

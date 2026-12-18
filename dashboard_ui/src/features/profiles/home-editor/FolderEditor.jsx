@@ -131,6 +131,7 @@ export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin
     select(focus);
   };
   const child = i => ({ path: [...path, [page, i]] });
+  const open = i => navigate([...path, [page, i]], 0);
   const canDrop = (from, i) => from && (i === undefined ||
     (!reserved(i) && (from.page !== page || from.slot !== i)));
   const dropTarget = (to, i, id) => ({
@@ -239,7 +240,10 @@ export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin
                   }}
                   onDragEnd={() => { dragged.current = null; setOver(null); onInteraction?.(false); }}
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
-                  onClick={() => select(i)}>
+                  onClick={() => select(i)}
+                  // A double click opens a folder, as its Open button does; a click only selects.
+                  onDoubleClick={() => { if (folder(item)) open(i); }}
+                  title={folder(item) ? t("home.openHint", { name: item.name }) : undefined}>
                   <span className="key-num">{i + 1}</span>
                   <SlotFace item={item} t={t} missing={missing.includes(item?.path)} actionLabel={actionLabel}
                             reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />
@@ -261,14 +265,14 @@ export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin
           {reserved(slot) ? <div className="page-default">
             <p>{t("home.reservedTitle", { label: assignmentLabel?.(slot) || t("action.keyOff") })}</p>
             {hiddenText(key, t) && <p className="hidden-under"><Icon name="alert" />{hiddenText(key, t)}</p>}
-            {folder(key) && <button type="button" className="btn btn-sm folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
+            {folder(key) && <button type="button" className="btn btn-sm folder-open" onClick={() => open(slot)}>
               <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
             </button>}
             <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
             {slotActions?.(slot)}
           </div> : <>
             {folder(key)
-              ? <button type="button" className="btn btn-primary folder-open" onClick={() => navigate([...path, [page, slot]], 0)}>
+              ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
                   <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
                 </button>
               : <Field label={t("home.function")} htmlFor={ids + "fn"}
