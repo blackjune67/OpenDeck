@@ -25,6 +25,7 @@ final class SettingsWindow: NSWindow, WKNavigationDelegate, WKUIDelegate {
         contentView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        UploadPanel.install(in: webView)
         updates.attach(to: webView, dashboard: url)
         webView.load(URLRequest(url: dashboard))
     }
@@ -85,11 +86,11 @@ final class SettingsWindow: NSWindow, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.allowedContentTypes = [.png, .jpeg, .webP]
-        panel.beginSheetModal(for: self) { result in
-            completionHandler(result == .OK ? panel.urls : nil)
+        UploadPanel.make(in: webView, frame: frame, parameters: parameters) { [weak self] panel in
+            guard let self, let panel else { completionHandler(nil); return }
+            panel.beginSheetModal(for: self) { result in
+                completionHandler(result == .OK ? panel.urls : nil)
+            }
         }
     }
 }

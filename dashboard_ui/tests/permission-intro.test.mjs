@@ -48,7 +48,7 @@ async function render(t, initial = {}) {
   });
   await settle();
   return {
-    calls, answers, shown: () => shown, dialog: () => ui.root.findAllByType("dialog")[0],
+    client, calls, answers, shown: () => shown, dialog: () => ui.root.findAllByType("dialog")[0],
     async click(label) {
       const button = ui.root.findAllByType("button").find(n => n.children.join("") === label);
       assert.ok(button, label);
@@ -75,35 +75,58 @@ test("Not now dismisses the guide without requesting permission or opening setti
   assert.deepEqual(s.calls, ["check"]);
 });
 
-test("a pending request opens Settings automatically once and users can reopen it", async (t) => {
+test("a successful Settings handoff dismisses the intro even while permission is pending", async (t) => {
   const s = await render(t);
-  s.answers.push({ ok: false }, { granted: false }, { granted: false }, { granted: true });
+  s.answers.push({ granted: false }, { granted: false });
   await s.click("Request access");
-  assert.ok(s.dialog().findByProps({ role: "alert" }));
-  await s.click("Request access");
-  assert.deepEqual(s.calls, ["check", "request", "request", "settings"]);
-  assert.match(s.dialog().findByProps({ role: "status" }).children.join(""), /System & App Protection Override/);
-  await s.click("Open System Settings");
-  await s.click("Done");
   assert.equal(s.dialog(), undefined);
-  assert.deepEqual(s.calls, ["check", "request", "request", "settings", "settings"]);
+  // Returning to OpenDeck can briefly deliver a stale denial before approval.
+  for (const granted of [false, true, false]) {
+    await act(async () => s.client.setQueryData(["control-permission"], { granted, packaged: true }));
+    assert.equal(s.dialog(), undefined);
+  }
+  assert.deepEqual(s.calls, ["check", "request", "settings"]);
   assert.equal(s.shown(), 1);
 });
 
-test("immediate approval never opens System Settings", async (t) => {
+test("immediate approval dismisses the intro without opening System Settings or asking for Done", async (t) => {
   const s = await render(t);
   s.answers.push({ granted: true });
   await s.click("Request access");
-  await s.click("Done");
+  assert.equal(s.dialog(), undefined);
   assert.deepEqual(s.calls, ["check", "request"]);
 });
 
-test("if opening Settings fails, retry the shortcut without repeating the permission request", async (t) => {
+test("a failed request can be retried and approval dismisses the same dialog", async (t) => {
+  const s = await render(t);
+  s.answers.push({ ok: false }, { granted: true });
+  await s.click("Request access");
+  assert.ok(s.dialog().findByProps({ role: "alert" }));
+  await s.click("Request access");
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.shown(), 1);
+  assert.deepEqual(s.calls, ["check", "request", "request"]);
+});
+
+test("if opening Settings fails, retry only the shortcut and close after handoff", async (t) => {
+  const s = await render(t);
+  s.answers.push({ granted: false }, { ok: false }, { granted: false });
+  await s.click("Request access");
+  assert.ok(s.dialog().findByProps({ role: "alert" }));
+  assert.match(s.dialog().findByProps({ role: "status" }).children.join(""), /System & App Protection Override/);
+  await s.click("Open System Settings");
+  assert.equal(s.dialog(), undefined);
+  assert.deepEqual(s.calls, ["check", "request", "settings", "settings"]);
+});
+
+test("approval on return dismisses even a failed Settings shortcut without another request", async (t) => {
   const s = await render(t);
   s.answers.push({ granted: false }, { ok: false });
   await s.click("Request access");
   assert.ok(s.dialog().findByProps({ role: "alert" }));
-  await s.click("Open System Settings");
-  await s.click("Not now");
-  assert.deepEqual(s.calls, ["check", "request", "settings", "settings"]);
+  s.answers.push({ granted: true });
+  await act(async () => s.client.refetchQueries({ queryKey: ["control-permission"] }));
+  await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  assert.equal(s.dialog(), undefined);
+  assert.deepEqual(s.calls, ["check", "request", "settings", "check"]);
 });

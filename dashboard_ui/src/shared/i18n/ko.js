@@ -31,8 +31,6 @@ export const MESSAGES = {
   "permission.intro.body": "덱으로 음량이나 화면 밝기를 바꿀 때 macOS 기본 표시를 보려면 OpenDeck이 키 입력을 보낼 수 있도록 허용해 주세요.",
   "permission.intro.hint": "지금 건너뛰어도 덱을 사용할 수 있어요. 나중에 설정 → 기기에서 허용할 수 있습니다.",
   "permission.intro.later": "나중에",
-  "permission.intro.done": "완료",
-  "permission.intro.allowed": "macOS 제어 권한이 허용됐습니다.",
   "permission.title": "macOS 제어 권한",
   "permission.help": "음량과 화면 밝기를 조절할 때 macOS 기본 표시를 사용합니다.",
   "permission.checking": "확인 중",
