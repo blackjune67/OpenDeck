@@ -74,7 +74,7 @@ function movesFolders(start, edit) {
   const original = new Map((start.trash || []).map(e => [e.id, e]));
   for (const entry of edit.trash) {
     const old = original.get(entry.id);
-    if (!old || old.page !== entry.page || old.pageRemoved !== entry.pageRemoved) return true;
+    if (!old || old.parentId !== entry.parentId || old.page !== entry.page || old.pageRemoved !== entry.pageRemoved) return true;
   }
   const after = new Set(edit.trash.map(e => e.id));
   const inLayout = restoreIds(edit.pages);
@@ -130,7 +130,16 @@ export function reapply(origin, latest, draft, picked) {
       else target[slot] = v;
     } else if (kind === "clock") next.clockStyle = edit.clockStyle;
     else if (kind === "home") next.pages = edit.pages;
-    else if (kind === "trash") { next.trash = edit.trash; next.pages ??= latest.home_pages; }
+    else if (kind === "trash") {
+      // A coordinate adjustment must not bring back an entry purged elsewhere.
+      // Keep local additions and any actual restores that our layout supersedes.
+      const original = new Set(start.trash.map(entry => entry.id));
+      const remaining = new Set((latest.folder_trash || []).map(entry => entry.id));
+      const restored = restoreIds(latest.home_pages);
+      next.trash = edit.trash.filter(entry => !original.has(entry.id) || remaining.has(entry.id) ||
+        restored.has(entry.folder?.restoreId));
+      next.pages ??= latest.home_pages;
+    }
   }
   return next;
 }

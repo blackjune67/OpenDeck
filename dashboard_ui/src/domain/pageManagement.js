@@ -25,19 +25,21 @@ export function removePage({ pages, assignments = {}, trash = [], quickPages }, 
   if (pageRemovalBlock(pages, assignments, path, page)) return null;
   const next = structuredClone(pages);
   const parent = parentAt(next, path);
-  parent.pages.splice(page, 1);
+  const [removed] = parent.pages.splice(page, 1);
   const change = { pages: next };
   if (!path.length && quickPages) {
     change.quickPages = quickPages.filter(item => item.page !== page).map(item => shift(item, page));
   }
   // The next page can occupy exactly the same coordinates as a deleted page.
   // Remember that the original no longer exists, even if a new page is added later.
-  const affected = item => item.parentId === parent.restoreId && !item.pageRemoved && item.page >= page;
-  if (parent.restoreId !== undefined && trash.some(affected)) {
-    change.trash = trash.map(item => {
-      if (!affected(item)) return item;
-      return item.page === page ? { ...item, pageRemoved: true } : shift(item, page);
-    });
-  }
+  // Only top-level folders can own trashed children. When their page goes
+  // away, keep those children restorable at the first free home slot.
+  const removedParents = new Set(removed.map(key => key?.restoreId).filter(Boolean));
+  const adjusted = trash.map(item => {
+    if (removedParents.has(item.parentId)) return { ...item, parentId: null, pageRemoved: true };
+    if (parent.restoreId === undefined || item.parentId !== parent.restoreId || item.pageRemoved) return item;
+    return item.page === page ? { ...item, pageRemoved: true } : shift(item, page);
+  });
+  if (adjusted.some((item, i) => item !== trash[i])) change.trash = adjusted;
   return { change, page: Math.min(page, parent.pages.length - 1) };
 }

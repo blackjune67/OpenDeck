@@ -13,12 +13,17 @@ const same = (a, b) => String(a) === String(b);
 // It follows the select-only combobox pattern: Enter, Space or the arrows open it; arrows,
 // Home, End and typing move; Enter or a click commits; Escape and a click elsewhere close it
 // unchanged; Tab moves on unchanged.
-export function Select({ id, value, options, onChange, label, labelledBy, describedBy, invalid, disabled, className = "" }) {
+export function Select({ id, value, options, onChange, onInteraction, label, labelledBy, describedBy, invalid, disabled, className = "" }) {
   const field = React.useRef(null);
   const panel = React.useRef(null);
   const listId = React.useId();
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(-1);
+  React.useEffect(() => {
+    if (!open || !onInteraction) return;
+    onInteraction(true);
+    return () => onInteraction(false);
+  }, [open]);
   const typed = React.useRef({ text: "", at: 0 });
   const current = options.findIndex((o) => same(o.value, value));
   const enabled = (i) => i >= 0 && i < options.length && !options[i].disabled;

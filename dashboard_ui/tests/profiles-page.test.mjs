@@ -1042,6 +1042,13 @@ test("deleting an occupied middle page confirms the exact target, selects its su
   await s.click(s.cls("transfer-page")[1]);
   await s.click(s.one("is-remove"));
   assert.match(s.dialog().props["aria-label"], /Home page 2/);
+  let focused;
+  const buttons = [0, 1].map(i => ({ focus: () => { focused = i; } }));
+  for (const shiftKey of [true, false]) {
+    s.dialog().props.onKeyDown({ key: "Tab", shiftKey, target: buttons[shiftKey ? 0 : 1],
+      currentTarget: { querySelectorAll: () => buttons }, preventDefault() {} });
+    assert.equal(focused, shiftKey ? 1 : 0);
+  }
   assert.match(text(s.dialog()), /Folders.*× 1.*buttons × 2/);
   await act(async () => s.dialog().props.onKeyDown({ key: "Escape" }));
   assert.equal(s.dirty(), false);

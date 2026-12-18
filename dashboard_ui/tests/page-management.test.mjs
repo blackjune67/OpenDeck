@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pageRemovalScope, removePage } from "../src/domain/pageManagement.js";
-import { conflict } from "../src/domain/draftConflict.js";
-import { restorePlan } from "../src/domain/folderTrash.js";
+import { conflict, reapply } from "../src/domain/draftConflict.js";
+import { restoreFolder, restorePlan } from "../src/domain/folderTrash.js";
 import { blockedFolder } from "../src/domain/navigation.js";
 import { withHold } from "../src/domain/pressActions.js";
 import { blankPage } from "../src/domain/quickSetup.js";
@@ -66,4 +66,32 @@ test("deleting a folder page leaves its siblings unchanged and still checks the 
   assert.deepEqual(change.pages[1], pages[1]);
   assert.equal(change.pages[0][0], "stocks");
   assert.deepEqual(blockedFolder(change.pages, assignments, {}, false), { name: "Dev", page: 1 });
+});
+
+test("deleting the parent page keeps previously trashed children restorable on home", () => {
+  const child = { name: "Child", pages: [row("up")] };
+  const entry = { id: "child", folder: child, parentId: "dev", page: 0, slot: 1, pageRemoved: true };
+  const pages = [row("summary"), row(folder)];
+  const { change } = removePage({ pages, trash: [entry] }, [], 1);
+  const [saved] = change.trash;
+  assert.equal(saved.parentId, null);
+  assert.equal(entry.parentId, "dev");
+  assert.equal(restorePlan(change.pages, {}, saved).alternate, true);
+  const restored = restoreFolder(change.pages, change.trash, {}, saved, []);
+  assert.deepEqual(restored.pages, [row("summary", child)]);
+  const before = { home_pages: pages, folder_trash: [entry] };
+  assert.deepEqual(conflict(before, before, change).linked, [["home", "trash"]]);
+});
+
+test("reapplying page deletion cannot resurrect an entry purged in another window", () => {
+  const pages = [row(), row(), row("summary")];
+  const entry = { id: "old", parentId: null, page: 2, slot: 1, folder };
+  const before = { home_pages: pages, folder_trash: [entry] };
+  const { change } = removePage({ pages, trash: [entry] }, [], 1);
+  const latest = { ...before, folder_trash: [] };
+  assert.deepEqual(reapply(before, latest, change, ["home"]).trash, []);
+  assert.equal(reapply(before, before, change, ["home"]).trash[0].page, 1);
+  const added = { ...entry, id: "local", folder: { name: "New", pages: [row()] } };
+  const draft = { ...change, trash: [...change.trash, added] };
+  assert.deepEqual(reapply(before, latest, draft, ["home"]).trash, [added]);
 });

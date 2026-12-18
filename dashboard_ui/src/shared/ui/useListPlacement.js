@@ -38,6 +38,8 @@ export function useListPlacement(open, anchor, panel, options, onLost) {
     window.addEventListener("scroll", moved, true);
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     watch?.observe(field);
+    // App results can replace a short loading row while the list opens upwards.
+    watch?.observe(list);
     return () => {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", moved, true);

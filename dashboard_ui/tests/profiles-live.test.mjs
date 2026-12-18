@@ -510,3 +510,18 @@ test("a live deck move during page confirmation cannot redirect a folder deletio
   await s.move(at("feature", [], 0, 6));
   assert.equal(s.cls("is-remove").length, 0);
 });
+
+test("an open transfer list holds the folder until dismissed without moving anything", async t => {
+  const s = await setup(t);
+  const dev = at("dev-list", [[0, 0]]);
+  s.server.deck = withHome(deckState(dev), devAndMedia());
+  await s.move(dev);
+  const destination = () => s.cls("transfer-destination")[0].findByProps({ role: "combobox" });
+  await s.click(destination());
+  await s.move(at("media-list", [[0, 1]]));
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(destination().props["aria-expanded"], true);
+  await act(async () => destination().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }));
+  assert.match(s.text(s.cls("home-key")[0]), /이전|Previous|prev/i);
+  assert.equal(s.server.puts.length, 0);
+});

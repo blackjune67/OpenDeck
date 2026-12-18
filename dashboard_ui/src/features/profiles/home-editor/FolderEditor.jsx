@@ -110,6 +110,12 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
   // which closes it and forgets the destination even when a swap left a new folder here.
   const [manageAt, setManageAt] = React.useState(null);
   const [moved, setMoved] = React.useState(0);
+  const grid = React.useRef(null);
+  const focusAfterTransfer = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (focusAfterTransfer.current) grid.current?.querySelector('[aria-pressed="true"]')?.focus();
+    focusAfterTransfer.current = false;
+  }, [moved]);
   const placeKey = JSON.stringify([path, page, slot]);
   React.useEffect(() => setManageAt(null), [placeKey]);
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
@@ -146,6 +152,9 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
     const result = transferTo(pages, from, to, duplicate, assignments);
     if (!result) return;
     if (result.error) return setError(t(result.error));
+    // A successful move can unmount the focused transfer button.
+    focusAfterTransfer.current = typeof document !== "undefined" &&
+      !!document.activeElement?.closest?.(".transfer-controls");
     setMoved(n => n + 1);
     onChange(result.pages);
     select(focus);
@@ -258,7 +267,7 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
           {path.length > 0 && !extraInputs && (wideHoldUp ?? !assignments?.["btn:13"]) &&
             <p className="home-wide-hint"><Icon name="arrowUp" />{t("home.wideHoldUp")}</p>}
           <div className="home-screen">
-            <div className="folder-slots">
+            <div ref={grid} className="folder-slots">
               {keys.map((entry, i) => {
                 const item = tapOf(entry);
                 const held = holdLabel?.(entry?.long_press);
@@ -333,7 +342,7 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
                   appIcon={<AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
                     onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />}
                   hold={editHold}
-                  transfer={<TransferControls key={manageKey} {...{ pages, assignments, path, page, slot, transfer, onBegin }} />}
+                  transfer={<TransferControls key={manageKey} {...{ pages, assignments, path, page, slot, transfer, onBegin, onInteraction }} />}
                   manage={manageAt === manageKey} onManage={isOpen => setManageAt(isOpen ? manageKey : null)}
                   scope={deletionScope(key)}
                   onTrash={() => { setManageAt(null); onTrash(trashFolder(pages, trash, path, page, slot, newId)); select(slot); }} />
@@ -353,7 +362,7 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
 
             {keys[slot] && !folder(key) && <Field label={t("home.moveTitle")}>
               <TransferControls key={placeKey}
-                {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
+                {...{ pages, assignments, path, page, slot, transfer, onBegin, onInteraction }} />
             </Field>}
 
           </>}
