@@ -435,7 +435,6 @@ export const MESSAGES = {
   "settings.portBody": "저장해도 지금 주소는 그대로예요. OpenDeck을 다시 시작하면 {url} 에서 열려요.",
   "settings.portSaved": "OpenDeck을 다시 시작한 뒤 새 주소로 접속하세요:",
   "settings.offSaved": "OpenDeck을 다시 시작하면 웹 대시보드가 꺼져요.",
-  "settings.inactive": "지금 버전의 OpenDeck에서는 저장만 되고 동작에는 아직 반영되지 않아요.",
   "settings.fixFirst": "고칠 항목 보기",
 };
 
@@ -473,7 +472,6 @@ export const GROUPS = {
   server: "서버",
   machines: "머신",
   market: "증시",
-  sound: "소리",
   extras: "기타",
 };
 
@@ -481,9 +479,6 @@ export const SETTINGS = {
   ui_lang: "기기 화면 언어",
   home_layout: "홈 화면 배치",
   log_level: "로그 수준",
-  screensaver_min: "화면 보호기 대기 시간",
-  screensaver_scene: "화면 보호기 장면",
-  aquarium_fish: "수족관 물고기 수",
   device_brightness: "기기 밝기",
   device_model: "기기 모델",
   feature_page_switching: "이전·다음으로 기능 화면 전환",
@@ -502,12 +497,8 @@ export const SETTINGS = {
   "market.enabled": "증시",
   "market.portfolio": "보유 종목",
   "market.sectors": "관심 업종",
-  "sound.enabled": "효과음",
-  "sound.volume": "효과음 음량",
   "codex.enabled": "Codex 사용량",
   "parcels.enabled": "택배 조회",
-  "flow.enabled": "Flow",
-  "higgsfield.enabled": "Higgsfield",
 };
 
 // object_list 안의 칸 이름 (부모 경로.칸)
@@ -522,7 +513,6 @@ export const FIELDS = {
 export const OPTIONS = {
   model_source: { auto: "자동 감지", manual: "수동 설정", default: "기본값" },
   ui_lang: { auto: "자동", ko: "한국어", en: "English" },
-  screensaver_scene: { aqua: "수족관", fire: "모닥불", rain: "비", beach: "해변", alternate: "번갈아" },
   log_level: { DEBUG: "DEBUG (입력 진단)", INFO: "INFO", WARNING: "WARNING", ERROR: "ERROR" },
 };
 
@@ -567,21 +557,17 @@ export const ERRORS = [
 
 // 설정 화면의 탭 이름과 한 줄 설명
 export const TABS = {
-  general: ["일반", "기기 화면 언어와 화면 보호기"],
+  general: ["일반", "기기 화면 언어"],
   device: ["기기", "덱 밝기와 모델, 연결 방식"],
   dashboard: ["웹 대시보드", "이 대시보드를 여는 주소"],
   machines: ["머신", "머신 화면에 보여 줄 Mac과 외장 드라이브"],
   market: ["증시", "증시 화면의 종목과 업종"],
-  sound: ["소리", "덱 효과음"],
   integrations: ["연동 서비스", "서비스별 사용량과 택배 조회 설정"],
 };
 
 // 설정마다 한 줄 도움말
 export const HELP = {
   ui_lang: "덱 키에 쓰는 언어예요. 자동은 Mac 언어를 따라가요.",
-  screensaver_min: "아무 입력이 없을 때 화면 보호기가 켜지기까지 기다리는 시간이에요.",
-  screensaver_scene: "화면 보호기에 보여 줄 장면이에요.",
-  aquarium_fish: "수족관 장면에 나오는 물고기 수예요.",
   device_brightness: "덱 화면 밝기예요.",
   device_model: "덱 모델이에요. 보통은 자동 감지로 충분해요.",
   feature_page_switching: "켜면 홈을 거치지 않고 요약·머신·주식 화면을 오갈 수 있어요. 홈과 폴더에서는 항상 페이지를 넘길 수 있어요.",
@@ -601,10 +587,6 @@ export const HELP = {
   "market.enabled": "증시 화면을 켜요.",
   "market.portfolio": "보유 종목 코드 6자리예요 (예: 005930).",
   "market.sectors": "관심 업종 이름이에요 (예: 반도체와반도체장비).",
-  "sound.enabled": "덱 효과음을 켜요.",
-  "sound.volume": "효과음 크기예요.",
   "codex.enabled": "이 Mac의 코덱스 로그인 정보로 한도를 조회해요. 조회가 안 되면 최근 세션 기록을 사용해요.",
   "parcels.enabled": "기기에 표시되는 전체 페이지 수만 바뀌어요. 배송 조회는 아직 지원하지 않아요.",
-  "flow.enabled": "연동 설정만 저장돼요. 사용량 조회는 아직 지원하지 않아요.",
-  "higgsfield.enabled": "연동 설정만 저장돼요. 사용량 조회는 아직 지원하지 않아요.",
 };

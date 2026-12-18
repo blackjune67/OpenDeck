@@ -156,6 +156,24 @@ fn missing_config_uses_defaults() {
 }
 
 #[test]
+fn settings_removed_for_doing_nothing_are_ignored() {
+    let s = Sandbox::new();
+    let old = s.file(
+        "old.json",
+        r#"{"screensaver_min":10,"screensaver_scene":"fire","aquarium_fish":14,
+            "sound":{"enabled":true,"volume":0.6},"flow":{"enabled":true},"higgsfield":{"enabled":true}}"#,
+    );
+    let empty = s.file("empty.json", "{}");
+    for page in ["0", "4"] {
+        assert_eq!(
+            s.snapshot(&["--config", path(&old), "--snapshot", page]),
+            s.snapshot(&["--config", path(&empty), "--snapshot", page]),
+            "page {page}"
+        );
+    }
+}
+
+#[test]
 fn all_ten_quotes_survive_home_assignments_and_navigation_shortcuts() {
     let s = Sandbox::new();
     let quotes: Vec<_> = (1..=10)

@@ -435,7 +435,6 @@ export const MESSAGES = {
   "settings.portBody": "The current address keeps working for now. After OpenDeck restarts, the dashboard opens at {url}.",
   "settings.portSaved": "After restarting OpenDeck, open the new address:",
   "settings.offSaved": "The web dashboard turns off when OpenDeck restarts.",
-  "settings.inactive": "This version of OpenDeck saves this value but does not use it yet.",
   "settings.fixFirst": "Show what to fix",
 };
 
@@ -447,9 +446,6 @@ export const SETTINGS = {
   ui_lang: "Device language",
   home_layout: "Home screen layout",
   log_level: "Log level",
-  screensaver_min: "Screensaver delay",
-  screensaver_scene: "Screensaver scene",
-  aquarium_fish: "Aquarium fish",
   device_brightness: "Device brightness",
   device_model: "Device model",
   feature_page_switching: "Switch screens with Previous and Next",
@@ -468,12 +464,8 @@ export const SETTINGS = {
   "market.enabled": "Market",
   "market.portfolio": "Holdings",
   "market.sectors": "Sectors",
-  "sound.enabled": "Sound effects",
-  "sound.volume": "Sound volume",
   "codex.enabled": "Codex usage",
   "parcels.enabled": "Parcel tracking",
-  "flow.enabled": "Flow",
-  "higgsfield.enabled": "Higgsfield",
 };
 
 export const FIELDS = {
@@ -487,27 +479,22 @@ export const FIELDS = {
 export const OPTIONS = {
   model_source: { auto: "Auto-detected", manual: "Set manually", default: "Default" },
   ui_lang: { auto: "Auto", ko: "한국어", en: "English" },
-  screensaver_scene: { aqua: "Aquarium", fire: "Campfire", rain: "Rain", beach: "Beach", alternate: "Alternate" },
   log_level: { DEBUG: "DEBUG (input diagnostics)", INFO: "INFO", WARNING: "WARNING", ERROR: "ERROR" },
 };
 
 // Settings screen tabs: [name, one-line description]
 export const TABS = {
-  general: ["General", "Device language and screensaver"],
+  general: ["General", "Device language"],
   device: ["Device", "Deck brightness, model and connection"],
   dashboard: ["Web dashboard", "The address this dashboard opens at"],
   machines: ["Machines", "Macs and external drives on the machines page"],
   market: ["Market", "Stocks and sectors on the market page"],
-  sound: ["Sound", "Deck sound effects"],
   integrations: ["Integrations", "Service usage and parcel tracking settings"],
 };
 
 // One line of help per setting
 export const HELP = {
   ui_lang: "Language on the deck keys. Auto follows macOS.",
-  screensaver_min: "How long the deck waits without input before the screensaver starts.",
-  screensaver_scene: "What the screensaver shows.",
-  aquarium_fish: "How many fish swim in the aquarium scene.",
   device_brightness: "Deck screen brightness.",
   device_model: "The deck model. Auto-detect is usually enough.",
   feature_page_switching: "Move between Summary, Machines and Stocks without returning to Home. Previous and Next always work on Home and inside folders.",
@@ -527,10 +514,6 @@ export const HELP = {
   "market.enabled": "Turns on the market page.",
   "market.portfolio": "Six-digit stock codes you hold (e.g. 005930).",
   "market.sectors": "Sector names to follow.",
-  "sound.enabled": "Turns on deck sound effects.",
-  "sound.volume": "Sound effect volume.",
   "codex.enabled": "Checks limits using your Codex sign-in on this Mac and falls back to local session records.",
   "parcels.enabled": "Only the page count on the device changes. Shipment tracking is not yet supported.",
-  "flow.enabled": "OpenDeck only saves this setting. Usage tracking is not yet supported.",
-  "higgsfield.enabled": "OpenDeck only saves this setting. Usage tracking is not yet supported.",
 };

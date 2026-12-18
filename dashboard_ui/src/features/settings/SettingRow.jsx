@@ -14,7 +14,7 @@ export function SettingRow({ spec, value, changed, error, blocker, disabled, sho
   const id = controlId(spec.path);
   const name = t.setting(spec.path);
   const help = t.help(spec.path);
-  const ids = [help && `${id}-help`, blocker && `${id}-blocked`, meta.restart && `${id}-restart`, meta.inactive && `${id}-inactive`, error && `${id}-error`].filter(Boolean);
+  const ids = [help && `${id}-help`, blocker && `${id}-blocked`, meta.restart && `${id}-restart`, error && `${id}-error`].filter(Boolean);
   const off = disabled || !!blocker;
   // Only for values with a meaningful default: on a switch it is the toggle itself, and on a
   // list or text it would mean "clear everything".
@@ -35,7 +35,6 @@ export function SettingRow({ spec, value, changed, error, blocker, disabled, sho
         </span>
         {help && <span className="row-help" id={`${id}-help`}>{help}</span>}
         {meta.restart && <span className="row-note" id={`${id}-restart`}><Icon name="rotateCw" />{t("settings.restart")}</span>}
-        {meta.inactive && <span className="row-note" id={`${id}-inactive`}><Icon name="alert" />{t("settings.inactive")}</span>}
         {blocker && <span className="row-note" id={`${id}-blocked`}><Icon name="lock" />{t("settings.needs", { name: t.setting(blocker) })}</span>}
         {showPath && <code className="row-path">{spec.path}</code>}
       </span>

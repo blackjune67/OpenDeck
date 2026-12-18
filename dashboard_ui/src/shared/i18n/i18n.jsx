@@ -36,7 +36,7 @@ function translateError(msg, lang) {
 
 const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`)) : s);
 
-// "screensaver_min" -> "Screensaver min"
+// "dashboard_web.port" -> "Dashboard web port"
 export const readable = (key) => {
   const s = String(key).replace(/[._]+/g, " ").trim();
   return s.charAt(0).toUpperCase() + s.slice(1);

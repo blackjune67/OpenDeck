@@ -14,7 +14,6 @@ export const TABS = [
   { id: "dashboard", icon: "activity", groups: ["server"] },
   { id: "machines", icon: "layers", groups: ["machines"] },
   { id: "market", icon: "hash", groups: ["market"] },
-  { id: "sound", icon: "zap", groups: ["sound"] },
   { id: "integrations", icon: "plus", groups: ["extras"] },
 ];
 
@@ -24,14 +23,10 @@ export const TABS = [
 //   widget: a control other than the type's default
 //   unit: a unit shown after a number
 //   restart: takes effect the next time OpenDeck starts
-//   inactive: saved but not used by OpenDeck yet (README "Known limitations")
 //   d200xOnly: about the D200X's physical buttons and knobs; hidden unless the deck has them
 //              (extra_inputs). Hiding never changes the saved value.
 export const META = {
   ui_lang: { tab: "general" },
-  screensaver_min: { tab: "general", unit: "min", inactive: true },
-  screensaver_scene: { tab: "general", inactive: true },
-  aquarium_fish: { tab: "general", inactive: true },
 
   device_brightness: { tab: "device", widget: "segmented" },
   device_model: { tab: "device" },
@@ -54,14 +49,9 @@ export const META = {
   "market.portfolio": { tab: "market", widget: "chips", dependsOn: "market.enabled" },
   "market.sectors": { tab: "market", widget: "chips", dependsOn: "market.enabled" },
 
-  "sound.enabled": { tab: "sound", inactive: true },
-  "sound.volume": { tab: "sound", widget: "percent", dependsOn: "sound.enabled", inactive: true },
-
   "codex.enabled": { tab: "integrations", connection: "usage" },
   "agy.enabled": { tab: "integrations", connection: "usage" },
   "agy.host": { tab: "integrations", connection: "agyHost" },
-  "flow.enabled": { tab: "integrations", connection: "usage", inactive: true },
-  "higgsfield.enabled": { tab: "integrations", connection: "usage", inactive: true },
   "parcels.enabled": { tab: "integrations", connection: "parcels" },
 };
 
