@@ -3,6 +3,7 @@ import { details, effective, move, toggle } from "../../../domain/marketSettings
 import { validate } from "../../../domain/settingsForm.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 import { Switch } from "../Field.jsx";
 import { controlId } from "../SettingRow.jsx";
 import { Reorder } from "./Choices.jsx";
@@ -18,13 +19,14 @@ function Detail({ view, spec, value, disabled, setValue, server, names }) {
   if (view === "portfolio") return <Portfolio {...props} names={names} />;
   if (view === "macro") return <IndicatorPicker {...props} />;
   if (view === "sectors") return <SectorPicker {...props} saved={server[spec.path]} enabled={server["market.enabled"] === true} />;
-  return <label className="market-add">{t.setting(spec.path)}
-    <select className="control" id={id} disabled={disabled} value={value} onChange={(e) => onChange(Number(e.target.value))}>
-      {Array.from({ length: spec.max - spec.min + 1 }, (_, i) => i + spec.min).map((n) => (
-        <option key={n} value={n}>{t("market.count", { n })}</option>
-      ))}
-    </select>
-  </label>;
+  // A count between the schema's bounds, sent as a number. Off (disabled) it does not open.
+  return <div className="market-add">
+    <span id={`${id}-label`}>{t.setting(spec.path)}</span>
+    <span className="market-count">
+      <Select id={id} labelledBy={`${id}-label`} disabled={disabled} value={value} onChange={(v) => onChange(Number(v))}
+              options={Array.from({ length: spec.max - spec.min + 1 }, (_, i) => i + spec.min).map((n) => ({ value: n, label: t("market.count", { n }) }))} />
+    </span>
+  </div>;
 }
 
 export default function MarketSettings({ specs, values, server, names, draft, errors, setValue, saving, focusPath }) {

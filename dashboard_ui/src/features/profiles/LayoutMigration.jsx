@@ -2,6 +2,7 @@ import React from "react";
 import { sendJson } from "../../shared/api/client.js";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
+import { Select } from "../../shared/ui/Select.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import { actionName } from "../../shared/deck/slotLabels.js";
 import { tapOf } from "../../domain/pressActions.js";
@@ -23,6 +24,7 @@ const spot = (to, t) => t(to.new_page ? "migration.newPageSlot" : "migration.slo
 
 function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
   const t = useT();
+  const toId = React.useId();
   const n = entry.slot + 1;
   const assigned = valueName(entry.assigned, deck, t);
   const held = actionName(entry.item?.long_press, deck, t);
@@ -61,13 +63,14 @@ function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
         ))}
       </div>
       {c.keep && c.keep !== "show" && (
-        <label className="migration-to">
-          <span>{t("migration.moveTo", { value: c.keep === "item" ? assigned : item })}</span>
-          <select value={c.to ? `${c.to.page}:${c.to.slot}` : ""}
-                  onChange={(e) => setChoices(moveTo(choices, entry.key, options.find((o) => `${o.page}:${o.slot}` === e.target.value)))}>
-            {options.map((o) => <option key={`${o.page}:${o.slot}`} value={`${o.page}:${o.slot}`}>{spot(o, t)}</option>)}
-          </select>
-        </label>
+        <div className="migration-to">
+          <span id={toId}>{t("migration.moveTo", { value: c.keep === "item" ? assigned : item })}</span>
+          <span className="migration-target">
+            <Select labelledBy={toId} value={c.to ? `${c.to.page}:${c.to.slot}` : ""}
+                    options={options.map((o) => ({ value: `${o.page}:${o.slot}`, label: spot(o, t) }))}
+                    onChange={(v) => setChoices(moveTo(choices, entry.key, options.find((o) => `${o.page}:${o.slot}` === v)))} />
+          </span>
+        </div>
       )}
     </li>
   );

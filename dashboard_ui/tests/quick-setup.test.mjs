@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
+const text = n => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
 import { EMPTY_FOLDER, addSetup, blankPage, createdSlot, featureSetups, newFolder, planSetup, presets, uniqueName } from "../src/domain/quickSetup.js";
 import { createElement as h, useState } from "react";
 import { act, create } from "react-test-renderer";
@@ -74,9 +76,9 @@ test("dashboard previews each placement, retains full-home notices and opens dup
   const assignments = { "btn:0": "page:3" };
   let ui;
   t.after(() => act(() => ui.unmount()));
-  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
+  const button = label => ui.root.findAllByType("button").find(b => (b.props["aria-label"] ?? text(b)) === label);
   const click = label => act(() => button(label).props.onClick());
-  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(text);
 
   for (const [name, defaults] of Object.entries(expected)) {
     for (const full of [false, true]) {
@@ -100,10 +102,10 @@ test("dashboard previews each placement, retains full-home notices and opens dup
       assert.ok(statuses().includes(notice));
       assert.equal(changes.length, 0);
       {
-        assert.equal(button("+ " + name).props.disabled, true);
+        assert.equal(button("Add " + name).props.disabled, true);
         act(() => ui.root.findAllByType(Picker)[0].props.onPick(app));
       }
-      click("+ " + name);
+      click("Add " + name);
       assert.equal(changes.length, 1);
       const [[pages, created]] = changes;
       const wanted = structuredClone(before);
@@ -128,7 +130,7 @@ test("dashboard previews each placement, retains full-home notices and opens dup
     }))));
     click(name);
     assert.match(statuses().join(""), /already exists/);
-    assert.equal(button("+ " + name), undefined);
+    assert.equal(button("Add " + name), undefined);
     click("Open existing folder");
     const crumbs = ui.root.findAllByType("span").filter(s => s.children[0] === " / ");
     assert.deepEqual(crumbs.map(s => s.children[1]), ["Custom", name]);
@@ -170,18 +172,18 @@ test("the chips come in two groups and a feature key is placed, or its home page
   const groups = ui.root.findAll(n => n.props.className === "quick-group");
   assert.deepEqual(groups.map(g => g.findAllByType("button").map(b => b.children.join(""))),
     [["Summary", "Stocks", "Machines"], ["개발", "미디어", "New folder"]]);
-  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
-  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+  const button = label => ui.root.findAllByType("button").find(b => (b.props["aria-label"] ?? text(b)) === label);
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(text);
   act(() => button("Stocks").props.onClick());
   assert.ok(statuses().includes("Add the Stocks key to Home page 2, slot 7."));
   assert.equal(ui.root.findAll(n => n.props.className === "setup-preview").length, 0, "no folder contents preview");
-  act(() => button("+ Stocks").props.onClick());
+  act(() => button("Add Stocks").props.onClick());
   const [[pages]] = changes;
   assert.equal(pages[1][6], "stocks");
   render(pages);
   act(() => button("Stocks").props.onClick());
   assert.ok(statuses().includes("The Stocks key is already on Home page 2, slot 7."));
-  assert.equal(button("+ Stocks"), undefined);
+  assert.equal(button("Add Stocks"), undefined);
   act(() => button("Open that page").props.onClick());
   assert.equal(ui.root.findAll(n => n.props["aria-current"] === "page")[0].children.join(""), "2");
 });
@@ -224,15 +226,15 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
     if (!ui) ui = create(h(QueryClientProvider, { client }, h(Host)));
   });
   t.after(() => act(() => ui.unmount()));
-  const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
-  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
+  const button = label => ui.root.findAllByType("button").find(b => (b.props["aria-label"] ?? text(b)) === label);
+  const statuses = () => ui.root.findAllByProps({ role: "status" }).map(text);
   const title = () => ui.root.findAll(n => n.props.className === "inspector-title")[0].children.join("");
   const crumbs = () => ui.root.findAllByType("span").filter(s => s.children[0] === " / ").map(s => s.children[1]);
   render();
 
   // A feature key: placed, and selected on its page.
   act(() => button("Stocks").props.onClick());
-  act(() => button("+ Stocks").props.onClick());
+  act(() => button("Add Stocks").props.onClick());
   render();
   assert.equal(pages[0][3], "stocks");
   assert.equal(title(), "Slot 4");
@@ -243,10 +245,11 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
 
   // An empty folder: no app needed; it opens with its first slot selected.
   act(() => button("New folder").props.onClick());
-  assert.ok(statuses().includes("Add the folder ‘New folder’ to Home page 2, slot 1."));
+  assert.ok(statuses().includes("Will be added to Home page 2, slot 1."));
+  assert.ok(ui.root.findAll(n => n.type === "input" && n.props.placeholder === "New folder")[0], "the default name is in the field");
   assert.equal(ui.root.findAllByType(Picker).length, 0, "no app picker");
-  assert.equal(button("+ New folder").props.disabled, false);
-  act(() => button("+ New folder").props.onClick());
+  assert.equal(button("Add New folder").props.disabled, false);
+  act(() => button("Add New folder").props.onClick());
   render();
   assert.deepEqual(pages[1][0], { name: "New folder", pages: [blankPage()] });
   assert.deepEqual(crumbs(), ["New folder"]);
@@ -255,26 +258,29 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
   // 미디어: the four media keys and the app, then its first empty slot is selected.
   act(() => button("미디어").props.onClick());
   act(() => ui.root.findAllByType(Picker)[0].props.onPick(app));
-  act(() => button("+ 미디어").props.onClick());
+  act(() => button("Add 미디어").props.onClick());
   render();
   assert.deepEqual(crumbs(), ["미디어"]);
   assert.equal(title(), "Slot 6");
   // A second empty folder gets its own name.
   act(() => button("New folder").props.onClick());
-  assert.ok(statuses().includes("Add the folder ‘New folder 1’ to Home page 2, slot 3."));
+  assert.ok(statuses().includes("Will be added to Home page 2, slot 3."));
   const field = () => ui.root.findAll(n => n.type === "input" && n.props.placeholder === "New folder 1")[0];
   assert.ok(field(), "the name field shows the default name");
   const alerts = () => ui.root.findAllByProps({ role: "alert" }).filter(n => n.type === "p");
-  // A typed name is used as it is, and the note shows it.
+  // A typed name is used as it is; the note keeps saying only where it goes.
   act(() => field().props.onChange({ target: { value: "  Work  " } }));
-  assert.ok(statuses().includes("Add the folder ‘Work’ to Home page 2, slot 3."));
+  assert.ok(statuses().includes("Will be added to Home page 2, slot 3."));
+  assert.equal(field().props["aria-describedby"], ui.root.findAllByProps({ role: "status" }).at(-1).props.id);
   // A name a folder already uses is refused, as renaming refuses it.
   act(() => field().props.onChange({ target: { value: "미디어" } }));
   assert.equal(alerts().length, 1);
-  assert.equal(button("+ New folder").props.disabled, true);
+  assert.equal(field().props["aria-invalid"], true);
+  assert.equal(field().props["aria-describedby"], alerts()[0].props.id, "the error is where the note was");
+  assert.equal(button("Add New folder").props.disabled, true);
   act(() => field().props.onChange({ target: { value: "Work" } }));
   assert.equal(alerts().length, 0);
-  act(() => button("+ New folder").props.onClick());
+  act(() => button("Add New folder").props.onClick());
   render();
   assert.deepEqual(pages[1][2], { name: "Work", pages: [blankPage()] });
   assert.deepEqual(crumbs(), ["Work"]);

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { choices, choose, isSelect } from "./select.mjs";
 import { blankPage, newFolder } from "../src/domain/quickSetup.js";
 
 // This fixture predates empty new folders: it keeps an Up key in slot 10 of each folder.
@@ -30,22 +31,22 @@ test("editor supports destination copies, Up and breadcrumb drops and cross-page
   const buttons = () => ui.root.findAllByType("button");
   const slot = i => buttons().filter(b => b.props.onDragStart)[i];
   const control = name => buttons().find(b => b.props.className?.split(" ").includes(name));
-  const destinations = () => ui.root.findAllByType("optgroup").map(group => group.props.label);
+  const destinationField = () => ui.root.findByProps({ className: "transfer-destination" }).findAll(isSelect)[0];
+  const destinations = () => [...new Set(ui.root.findAll(n => n.props?.className === "select-group" && typeof n.type === "string")
+    .filter(g => g.props.id.startsWith(destinationField().props["aria-controls"])).map(g => g.children.join("")))];
   assert.ok(destinations().includes("Other"));
   assert.ok(destinations().every(label => !/Work|Child/.test(label)));
   assert.ok(buttons().every(button => !/into Other/.test(button.children.join(""))));
   act(() => control("folder-open").props.onClick());
-  const limitsOptions = () => ui.root.findAllByType("option").filter(o => o.props.value === "limits");
+  const limitsOptions = () => ui.root.findAll(n => n.props?.role === "option" && typeof n.type === "string" && n.props["data-value"] === "limits");
   assert.equal(limitsOptions().length, 0);
   assert.ok(ui.root.findAllByType("p").some(n => n.children.join("").includes("5-hour and weekly limits")));
   act(() => slot(4).props.onClick());
   assert.equal(limitsOptions().length, 1, "a saved Limits shortcut remains editable");
   act(() => slot(0).props.onClick());
   assert.ok(destinations().includes("Work / Child"));
-  const selector = ui.root.findByProps({ className: "transfer-destination" }).findByType("select");
-  const other = selector.findAllByType("option").find(o => o.children.join("").includes("Other") &&
-    JSON.parse(o.props.value).page === 0);
-  act(() => selector.props.onChange({ target: { value: other.props.value } }));
+  const other = choices(destinationField(), ui.root).find(o => o.label.includes("Other") && JSON.parse(o.value).page === 0);
+  await choose(destinationField(), other.value, ui.root);
   act(() => control("transfer-copy").props.onClick());
   assert.equal(draft[0][2].pages[0][0], "summary");
   assert.equal(draft[0][0].pages[0][0], "summary");
@@ -125,12 +126,13 @@ test("a folder's move and duplicate controls fold away per place", async t => {
   const details = () => ui.root.findAllByType("details")[0];
   const slot = i => ui.root.findAllByType("button").filter(b => b.props.onDragStart)[i];
   const toggle = open => act(() => details().props.onToggle({ currentTarget: { open } }));
-  const selector = () => details().findByType("select");
+  const selector = () => details().findAll(isSelect)[0];
   const pick = label => {
-    const option = selector().findAllByType("option").find(o => o.children.join("").startsWith(label) &&
-      JSON.parse(o.props.value).page === undefined);
-    act(() => selector().props.onChange({ target: { value: option.props.value } }));
+    const option = choices(selector(), ui.root).find(o => o.label.startsWith(label) && JSON.parse(o.value).page === undefined);
+    act(() => selector().props.onClick());
+    act(() => ui.root.findAll(n => n.props?.role === "option" && n.props["data-value"] === option.value && typeof n.type === "string")[0].props.onClick());
   };
+
   const button = name => details().findAllByType("button").find(b => b.props.className.includes(name));
 
   assert.equal(ui.root.findAllByType("details").length, 1, "only the folder has one");

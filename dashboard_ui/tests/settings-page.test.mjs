@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { choices, choose, isSelect } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -60,7 +61,11 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
     tab: (id) => all((p) => p.id === `settings-tab-${id}`)[0],
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
     async key(node, key) { await act(async () => { node.props.onKeyDown({ key, preventDefault() {} }); }); },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value, checked: value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return choose(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value, checked: value } }); });
+    },
     async server(state) { await act(async () => { client.setQueryData(["settings"], state); await new Promise((r) => setTimeout(r, 5)); }); },
     save: () => all((p) => p.className === "btn btn-primary")[0],
     dirty: () => all((p) => p.className?.startsWith("action-bar"))[0].props.className.includes("is-dirty"),
@@ -576,4 +581,31 @@ test("macOS access is searchable on D200 and a failed read can be retried withou
   await settle();
   assert.match(s.text(s.ui.root), /terminal app.*Accessibility/);
   assert.equal(s.dirty(), false);
+});
+
+test("single choices keep their types: language as text, the sector count as a number; off, the count does not open", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings({ "market.enabled": true, "market.views": ["top", "movers"] }));
+  const lang = s.control("ui_lang");
+  assert.equal(lang.props.role, "combobox");
+  assert.ok(lang.props["aria-describedby"], "help stays tied to the field");
+  // Opening and closing changes nothing.
+  await act(async () => { lang.props.onClick(); });
+  await act(async () => { s.control("ui_lang").props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }); });
+  assert.equal(s.save().props.disabled, true, "nothing to save after only looking");
+  await s.change(s.control("ui_lang"), "en");
+  await s.click(s.tab("market"));
+  await s.click(s.button("Sector movers"));
+  const count = () => s.control("market.movers_count");
+  assert.deepEqual(choices(count(), s.ui.root).map((c) => c.label), [1, 2, 3, 4, 5].map((n) => `Top and bottom ${n}`));
+  await s.change(count(), 3);
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body, { values: { ui_lang: "en", "market.movers_count": 3 } });
+  // With the market off the count cannot be edited, and its list does not open.
+  await s.change(s.control("market.enabled"), false);
+  if (count()) {
+    assert.equal(count().props.disabled, true);
+    await act(async () => { count().props.onClick(); });
+    assert.equal(count().props["aria-expanded"], false);
+  }
 });

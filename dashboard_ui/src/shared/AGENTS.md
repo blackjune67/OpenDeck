@@ -24,6 +24,7 @@ shared/
 | Screen icon URLs, revision and rendering | `deck/ScreenPreview.jsx` |
 | Shared slot labels and model hints | `deck/slotLabels.js`, `deck/DevicePicker.jsx` |
 | English/Korean strings and language preference | `i18n/{en,ko}.js`, `i18n/i18n.jsx` |
+| A single-choice field and where its list opens | `ui/Select.jsx`, `ui/listPlacement.js` (pure), `ui/useListPlacement.js`; feature code owns the choices and their values |
 
 ## CONVENTIONS
 - Follow the relative `api/...` paths used by the dashboard entry.
@@ -34,3 +35,4 @@ shared/
 ## ANTI-PATTERNS
 - Don't infer whether USB is connected from whether the SSE connection is healthy.
 - Don't import page-specific feature components or editor state into shared infrastructure.
+- Don't add a native `<select>` for a single choice; use `ui/Select.jsx` so every list opens under its field.

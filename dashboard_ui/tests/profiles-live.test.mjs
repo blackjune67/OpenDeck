@@ -2,6 +2,7 @@
 // stream (LiveProvider) separately from the deck and screen reads, which lag behind it.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { choices, choose, isSelect } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -75,7 +76,11 @@ async function setup(t, { extra = false } = {}) {
       await this.state(view);
       await this.settle();
     },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return choose(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value } }); });
+    },
     all: (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props)),
     async settle() { await act(async () => { await tick(); await tick(); }); },
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
@@ -163,7 +168,7 @@ const withHome = (state, home_pages, token = "t1", extra = {}) => ({
     base_tokens: { A: token },
   },
 });
-const functionSelect = (s) => s.all((p) => p.className === "home-inspector")[0].findAll((n) => n.type === "select")[0];
+const functionSelect = (s) => s.all((p) => p.className === "home-inspector")[0].findAll((n) => isSelect(n))[0];
 const saveButton = (s) => s.cls("action-bar")[0].findAll((n) => n.type === "button")[1];
 const dialogButtons = (s) => s.all((p) => p.role === "dialog")[0]?.findAll((n) => n.type === "button") || [];
 

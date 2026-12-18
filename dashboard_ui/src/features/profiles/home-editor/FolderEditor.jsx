@@ -9,6 +9,7 @@ import AppPicker, { fallbackIcon, useMissingApps } from "../app-picker/AppPicker
 import React from "react";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 
 import PageActions from "./PageActions.jsx";
 import QuickSetup from "./QuickSetup.jsx";
@@ -339,12 +340,12 @@ export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, 
               : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
                        hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
                   {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
-                    <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
-                      {key?.type === "app" && <option value="app">{key.name}</option>}
-                      {actionLabel?.(key) && <option value={key}>{actionLabel(key)}</option>}
-                      <option value="">{t("home.emptyOption")}</option>
-                      {homeOptions.map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
-                    </select>
+                    <Select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={replace} options={[
+                      ...(key?.type === "app" ? [{ value: "app", label: key.name }] : []),
+                      ...(actionLabel?.(key) ? [{ value: key, label: actionLabel(key) }] : []),
+                      { value: "", label: t("home.emptyOption") },
+                      ...homeOptions.map(id => ({ value: id, label: t("home." + id) })),
+                    ]} />
                   </span>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}

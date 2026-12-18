@@ -3,6 +3,7 @@ import { addChip, splitChips } from "../../domain/settingsForm.js";
 import MachineConnection from "./MachineConnection.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
+import { Select } from "../../shared/ui/Select.jsx";
 
 // One control per setting type. `id` names the control so its label, help and error can
 // point at it; `describedBy` lists those ids. Every control takes `disabled`.
@@ -36,13 +37,10 @@ function EnumSelect({ id, spec, value, onChange, disabled, describedBy, label })
   const t = useT();
   const kind = spec.type;
   return (
-    <select id={id} className="control" value={value ?? ""} disabled={disabled} aria-describedby={describedBy} aria-label={label}
-            onChange={(e) => {
-              const v = e.target.value;
-              onChange(kind === "enum_int" ? Number(v) : v);
-            }}>
-      {spec.options.map((o) => <option key={o} value={o}>{t.option(spec.path, o)}</option>)}
-    </select>
+    <Select id={id} value={value ?? ""} disabled={disabled} describedBy={describedBy} label={label}
+            options={spec.options.map((o) => ({ value: o, label: t.option(spec.path, o) }))}
+            // The schema's values: text for enum, numbers for enum_int.
+            onChange={(v) => onChange(kind === "enum_int" ? Number(v) : v)} />
   );
 }
 
