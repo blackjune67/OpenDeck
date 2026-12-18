@@ -271,6 +271,7 @@ select.control,
   color: var(--text-2);
   font: inherit;
   font-size: 13px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: border-color var(--t-fast) var(--ease);
@@ -313,6 +314,13 @@ select.control,
 
 .select-field.is-open > .icon {
   transform: rotate(180deg);
+}
+
+.migration-target,
+.market-count {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 340px;
 }
 
 /* The list: in the top layer, placed by useListPlacement; looks like the app menu. */

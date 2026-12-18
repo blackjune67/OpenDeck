@@ -169,7 +169,7 @@ test("format 1: the move is offered, blocked while there are unsaved changes, pr
   // D200: the dialog is about keys 1–10 only; no buttons or knobs anywhere.
   assert.equal(s.cls("phys").length + s.cls("knob").length, 0);
   assert.doesNotMatch(text(dialog), /B1|B2|knob|노브|버튼 1/);
-  const apply = dialog.findAll((n) => n.type === "button")[0];
+  const apply = dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0];
   assert.equal(apply.props.disabled, false);
   const after = state(2, { backup: "/cfg/config.json.backups/config-before.json" });
   s.answers.push({ body: after });
@@ -187,7 +187,7 @@ test("format 1: a value that cannot move blocks the apply and says how to fix it
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
-  assert.equal(dialog.findAll((n) => n.type === "button")[0].props.disabled, true);
+  assert.equal(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0].props.disabled, true);
   assert.ok(s.cls("is-held").length === 1);
 });
 
@@ -215,7 +215,7 @@ test("a trashed profile's dead reference is shown as removed and does not block 
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
-  assert.equal(dialog.findAll((n) => n.type === "button")[0].props.disabled, false);
+  assert.equal(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0].props.disabled, false);
   assert.equal(s.cls("is-held").length, 0);
   const dropped = s.cls("is-dropped");
   assert.equal(dropped.length, 1);
@@ -247,7 +247,7 @@ test("format 2: keys an older version wrote back are offered to move again, with
   assert.equal(radios.filter((r) => /as the deck is now/.test(label(r))).length, 1);
   assert.match(text(dialog), /The deck shows Summary now/);
   s.answers.push({ body: { ...state(2), backup: "/x/config.json.backups/c.json" } });
-  await s.click(dialog.findAll((n) => n.type === "button")[0]);
+  await s.click(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0]);
   const post = s.requests.find((r) => r.method === "POST");
   assert.deepEqual(post.body, { basis: "b2", resolutions: { "items:A:0": { keep: "item", to: { page: 0, slot: 7 } } } });
 });

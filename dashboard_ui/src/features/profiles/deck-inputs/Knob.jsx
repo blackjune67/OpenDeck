@@ -2,6 +2,7 @@ import React from "react";
 import { NONE, currentRotation, rotationFunctions } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 import { actionName, rotationLabel, rotationName, slotName } from "../../../shared/deck/slotLabels.js";
 import { Cap } from "./Cap.jsx";
 
@@ -18,13 +19,12 @@ export function RotatePicker({ k, view, deck, onChangeMany }) {
   };
   return (
     <span className="picker">
-      <select aria-label={slotName(`knob:${k}:rotate`, t)} value={value} onChange={(e) => pick(e.target.value)}>
-        <option value="none">{t("profiles.none")}</option>
-        {fns.map((f) => <option key={f.id} value={f.id}>{rotationLabel(f, deck, t)}</option>)}
-        {cur.kind === "custom" && (
-          <option value="custom">{t("rotate.custom", { left: none(cur.left), right: none(cur.right) })}</option>
-        )}
-      </select>
+      <Select label={slotName(`knob:${k}:rotate`, t)} value={value} onChange={pick} options={[
+        { value: "none", label: t("profiles.none") },
+        ...fns.map((f) => ({ value: f.id, label: rotationLabel(f, deck, t) })),
+        // Shown, never chosen over: a custom pair stays until another turn is picked.
+        ...(cur.kind === "custom" ? [{ value: "custom", label: t("rotate.custom", { left: none(cur.left), right: none(cur.right) }) }] : []),
+      ]} />
     </span>
   );
 }

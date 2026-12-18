@@ -28,7 +28,7 @@ test("new folders start empty, leave by the wide key's hold, and the picker offe
     const html = renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() },
       h(Editor, { pages: [blank()], assignments: {} })));
     for (const action of ["page_prev", "page_next", "up", "home"])
-      assert.ok(html.includes(`<option value="${action}">`));
+      assert.ok(html.includes(`role="option" data-value="${action}"`));
   } finally {
     await vite.close();
   }

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { requestJson } from "../../../shared/api/client.js";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { useListPlacement } from "../../../shared/ui/useListPlacement.js";
 
 const request = (endpoint, body) =>
   requestJson("api/apps" + endpoint, body === undefined ? {} : { method: "POST", body });
@@ -81,6 +82,8 @@ export default function AppPicker({ app, onPick, pages, label, onInteraction }) 
   const [query, setQuery] = React.useState("");
   const [active, setActive] = React.useState(0);
   const anchor = React.useRef(null);
+  const button = React.useRef(null);
+  const menu = React.useRef(null);
   const listId = React.useId();
   const close = (refocus = false) => {
     setOpen(false);
@@ -89,6 +92,7 @@ export default function AppPicker({ app, onPick, pages, label, onInteraction }) 
     setTab("mine");
     if (refocus) anchor.current?.querySelector("button")?.focus();
   };
+  useListPlacement(open, button, menu, { width: 300, minHeight: 130 }, () => close());
   // Click outside closes the list.
   React.useEffect(() => {
     if (!open) return;
@@ -119,11 +123,13 @@ export default function AppPicker({ app, onPick, pages, label, onInteraction }) 
   };
   return <span className="app-picker">
     <span className="app-picker-anchor" ref={anchor}>
-      <button type="button" className={"btn btn-sm" + (open ? " is-open" : "")} disabled={busy}
+      <button ref={button} type="button" className={"btn btn-sm" + (open ? " is-open" : "")} disabled={busy}
               aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         <Icon name="layers" />{busy ? "…" : label || t(app ? "apps.repick" : "apps.pick")}
       </button>
-      {open && <span className="app-menu">
+      {/* In the top layer, 4px under the button like every list; the search box and tabs plus
+          one row must fit below before it opens above. */}
+      {open && <span ref={menu} className="app-menu" popover="manual">
         <span className="app-menu-search">
           <Icon name="search" />
           <input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls={listId}

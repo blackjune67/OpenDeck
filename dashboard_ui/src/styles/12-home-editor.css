@@ -711,14 +711,19 @@
 }
 
 /* The list opens directly under its button (a native select popup can't be placed). */
+/* Placed by useListPlacement (shared with every single-choice list): fixed in the top layer,
+   4px under the button, 300px wide or the button's width, kept 8px inside the window. */
 .app-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
   z-index: 45;
   display: flex;
   flex-direction: column;
-  width: min(300px, calc(100vw - 32px));
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  color: var(--text);
   overflow: hidden;
   background: var(--card);
   border: 1px solid var(--hair-strong);
@@ -794,6 +799,8 @@
 }
 
 .app-menu-list {
+  flex: 1 1 auto;
+  min-height: 0;
   max-height: 264px;
   margin: 0;
   padding: 4px;
