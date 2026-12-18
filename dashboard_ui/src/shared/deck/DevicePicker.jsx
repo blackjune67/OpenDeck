@@ -21,9 +21,11 @@ export function DevicePicker({ live, connected }) {
   const disabled = busy || !connected;
 
   function positionMenu(event) {
-    const { bottom, right } = event.currentTarget.getBoundingClientRect();
-    menu.current.style.setProperty("--menu-top", `${bottom + 6}px`);
-    menu.current.style.setProperty("--menu-right", `${window.innerWidth - right}px`);
+    // Without anchor positioning: the menu opens 4px under the button, from its left edge.
+    const { bottom, left, width } = event.currentTarget.getBoundingClientRect();
+    menu.current.style.setProperty("--menu-top", `${bottom + 4}px`);
+    menu.current.style.setProperty("--menu-left", `${left}px`);
+    menu.current.style.setProperty("--menu-width", `${width}px`);
   }
 
   async function change(value) {
