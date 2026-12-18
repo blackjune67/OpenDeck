@@ -440,6 +440,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stalled_subscriber_is_retired_while_other_screens_keep_flowing() {
+        let live = Live::default();
+        let stalled = live.subscribe();
+        let active = live.subscribe();
+        active.rx.try_recv().unwrap();
+        for _ in 0..100 {
+            live.screen_changed();
+            assert!(active.rx.try_recv().unwrap().starts_with("event: screen"));
+        }
+        assert_eq!(live.bus.lock().unwrap().listeners.len(), 1);
+        drop(stalled);
+        drop(active);
+        assert!(live.bus.lock().unwrap().listeners.is_empty());
+        assert!(live
+            .subscribe()
+            .rx
+            .try_recv()
+            .unwrap()
+            .starts_with("event: state"));
+    }
+
+    #[test]
     fn default_dashboard_is_enabled_on_port_8765() {
         assert_eq!(options(&json!({})), Ok(Some(8765)));
         assert_eq!(options(&json!({"dashboard_web": {}})), Ok(Some(8765)));

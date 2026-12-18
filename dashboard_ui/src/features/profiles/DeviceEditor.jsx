@@ -1,4 +1,5 @@
 import React from "react";
+import { useDisplayTiming } from "../../shared/deck/useDisplayTiming.js";
 import { NONE, WIDE_KEY } from "../../domain/deckSlots.js";
 import { LAYOUT_FORMAT, crossScope, isLayoutAction, layoutFormat, offersActions, offersLayoutActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
 import { coveredSlots, draftBase, setSlot, setSlots } from "../../domain/profileDraft.js";
@@ -67,6 +68,7 @@ export default function DeviceEditor({
   const base = () => draftBase(draft, profile);
   const editing = display.mode === "home" || display.mode === "location";
   const screen = display.screen;
+  const timing = useDisplayTiming(editing && place.follow ? screen : null);
 
   const swap = (a, b) => {
     const next = swapShared(base(), a, b);
@@ -171,7 +173,7 @@ export default function DeviceEditor({
   if (editing) {
     const homeSlot = scope.kind === "slot" ? Number(sel.split(":")[1]) : null;
     return (
-      <FolderEditor pages={pages} assignments={view.assignments} extraInputs={extra}
+      <FolderEditor timing={timing} pages={pages} assignments={view.assignments} extraInputs={extra}
                     place={{ path: place.path, page: place.page, slot: homeSlot }}
                     onPlace={onPlace} onBegin={onBegin} onInteraction={onInteraction} onInspect={onSelect}
                     assignmentLabel={(i) => actionName(view.assignments[`btn:${i}`], deck, t)}

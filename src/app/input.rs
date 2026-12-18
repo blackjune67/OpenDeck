@@ -35,6 +35,10 @@ impl App {
             && self.fallback_home() != Some(13)
     }
 
+    pub(crate) fn wide_pressed(&self) -> bool {
+        self.presses.pressed.contains_key(&13) || self.presses.consumed.contains(&13)
+    }
+
     fn wide_hold_goes_up(&self) -> bool {
         self.clock_visible() || (self.nav.page == Page::Stocks && self.toast().is_none())
     }

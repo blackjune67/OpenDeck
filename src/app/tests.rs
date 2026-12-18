@@ -16,6 +16,13 @@ fn button(index: u8, action: u8) -> Event {
     }
 }
 
+impl App {
+    /// Advance a real down event to the long-press threshold without sleeping.
+    pub(crate) fn elapse_wide_hold(&mut self) {
+        *self.presses.pressed.get_mut(&13).expect("wide key down") -= LONG;
+    }
+}
+
 fn folder_app() -> App {
     let blank = json!(vec![""; 10]);
     let mut pages = json!([blank]);
@@ -43,6 +50,40 @@ fn folder_opens_on_down_and_does_not_trigger_the_same_slot_inside() {
         app.reset_home();
         app.handle(button(0, 0), extra);
         assert_eq!(app.nav.folder_path, [(0, 0)]);
+    }
+}
+
+#[test]
+fn duplicate_releases_never_launch_a_folder_app_and_up_restores_page_two() {
+    for extra_inputs in [false, true] {
+        for format in [1, 2] {
+            let blank = json!(vec![""; 10]);
+            let mut child = blank.clone();
+            child[4] = json!({"type":"app","name":"Example","path":"/synthetic/Example.app"});
+            let mut home = blank.clone();
+            home[4] = json!({"name":"Dev","pages":[child]});
+            let mut app = App::new(
+                json!({"layout_format":format,"profiles":{"active":"A","items":[
+                    {"id":"A","home_pages":[blank,home]}
+                ]}}),
+            );
+            app.press(12, Duration::ZERO);
+            assert_eq!(app.nav.layout_page, 1);
+            let mut events = vec![button(4, 1), button(4, 1), button(4, 0), button(4, 0)];
+            crate::deck::dedup_releases(&mut events);
+            for event in events {
+                assert!(app.handle(event, extra_inputs).is_empty());
+            }
+            assert_eq!(app.nav.folder_path, [(1, 4)]);
+            app.press(13, LONG - Duration::from_millis(1));
+            assert_eq!(app.nav.folder_path, [(1, 4)]);
+            app.handle(button(13, 1), extra_inputs);
+            app.presses.pressed.insert(13, Instant::now() - LONG);
+            app.handle(button(13, 1), extra_inputs);
+            app.handle(button(13, 0), extra_inputs);
+            assert!(app.nav.folder_path.is_empty());
+            assert_eq!(app.nav.layout_page, 1);
+        }
     }
 }
 

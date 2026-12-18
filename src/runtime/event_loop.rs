@@ -45,11 +45,14 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let mut schedule = Schedule::new(start);
     let mut redraw = Redraw::new();
     let mut dirty = true;
+    let mut previous_read = start;
 
     loop {
         dirty |= link.ensure(&mut rt, &mut app, Instant::now())?;
 
         let requests = take_requests(&incoming, rt.deck.is_some());
+        let count = requests.len();
+        let web_start = Instant::now();
         let mut replies = Vec::new();
         let mut device_error = None;
         if schedule.config_due(Instant::now(), !requests.is_empty()) {
@@ -61,6 +64,16 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
 
         app.set_extra_inputs(controls::model(&link.product, &app.cfg));
         if device_error.is_none() {
+            let now = Instant::now();
+            let gap = now.duration_since(previous_read);
+            previous_read = now;
+            if debug(&app.cfg) && (count > 0 || gap > Duration::from_millis(50)) {
+                eprintln!(
+                    "deck-loop requests={count} web_us={} read_gap_us={}",
+                    now.duration_since(web_start).as_micros(),
+                    gap.as_micros()
+                );
+            }
             device_error = rt.read_input(&mut app, &link.product, start, &mut dirty);
         }
 
@@ -137,6 +150,8 @@ impl Runtime {
             if device_error.is_some() {
                 break;
             }
+            let input = Instant::now();
+            let previous = debug(&app.cfg).then(|| app.view().cloned());
             let extra = controls::model(product, &app.cfg);
             if debug(&app.cfg) {
                 let slot = controls::decode(e, extra, &app.cfg);
@@ -157,6 +172,17 @@ impl Runtime {
             // Preserve each location change, but publish only once after draw
             // has handed the latest screen to the device output scheduler.
             self.dashboard.sync_view(app, true);
+            if let (Some(previous), Some(view)) = (previous, app.view()) {
+                if previous.as_ref() != Some(view) {
+                    eprintln!(
+                        "deck-input view={} t0_us={} key={} action={}",
+                        view.view_id,
+                        input.duration_since(start).as_micros(),
+                        e.index,
+                        e.action
+                    );
+                }
+            }
             *dirty = true;
         }
         device_error
@@ -186,29 +212,23 @@ impl Runtime {
         let clock_due = redraw.clock_due(wall);
         if *dirty {
             output.update(app, wall);
+            output.trace_frame(debug(&app.cfg).then_some(start));
             *dirty = false;
             redraw.drawn(tick, now / 60);
         } else if clock_due {
-            output.animate_clock(app, wall);
+            output.animate_clock(app, wall, Instant::now());
         }
         match output.poll(Instant::now()) {
             Ok(Some(screen::Sent {
                 frame,
                 mut icons,
                 preview,
+                trace_id,
             })) => {
-                if debug(&app.cfg) {
-                    eprintln!(
-                        "screen t={}ms page={} keys={} sent",
-                        start.elapsed().as_millis(),
-                        frame.page.id(),
-                        icons.len()
-                    );
-                }
                 if let Some(still) = preview {
                     icons.insert(13, still);
                 }
-                self.dashboard.screen.publish(
+                let rev = self.dashboard.screen.publish(
                     frame.page,
                     frame.view.as_ref(),
                     frame.en,
@@ -217,6 +237,15 @@ impl Runtime {
                     icons,
                 );
                 self.dashboard.live.screen_changed();
+                if debug(&app.cfg) {
+                    let view = frame.view.as_ref().map_or("-", |v| v.view_id.as_str());
+                    eprintln!(
+                        "deck-publish view={view} frame={} rev={rev} t5_us={} t5_unix_ms={}",
+                        trace_id.unwrap_or_default(),
+                        start.elapsed().as_micros(),
+                        chrono::Utc::now().timestamp_millis()
+                    );
+                }
                 None
             }
             Ok(None) => None,

@@ -53,7 +53,6 @@ pub(super) struct Pacing {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Transfer {
     Wide,
-    FullAnimation,
     Keepalive,
     Other,
 }
@@ -97,7 +96,7 @@ impl Pacing {
             let required = match (self.rate, kind) {
                 (Rate::Paused, Transfer::Keepalive) => HEALTHY_PROBES,
                 (Rate::Paused, _) => return,
-                (_, Transfer::Wide | Transfer::FullAnimation) => HEALTHY_FRAMES,
+                (_, Transfer::Wide) => HEALTHY_FRAMES,
                 _ => return,
             };
             if kind != Transfer::Keepalive && latency > FAST {
@@ -194,15 +193,10 @@ mod tests {
             longest_write: Duration::from_millis(3),
         };
         pacing.observe(Transfer::Other, large);
-        pacing.observe(Transfer::FullAnimation, large);
         assert_eq!(pacing.rate, Rate::Normal);
         pacing.observe(Transfer::Wide, large);
         assert_eq!(pacing.rate, Rate::Paused);
-        for kind in [
-            Transfer::Other,
-            Transfer::Keepalive,
-            Transfer::FullAnimation,
-        ] {
+        for kind in [Transfer::Other, Transfer::Keepalive] {
             let mut pacing = Pacing::default();
             pacing.observe(kind, timing(1000));
             assert!(pacing.waiting_for_probe());

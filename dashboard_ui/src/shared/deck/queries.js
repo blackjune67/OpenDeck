@@ -22,12 +22,22 @@ const RETRIES = 4;
 export function useSyncedScreen(live) {
   const qc = useQueryClient();
   const { data: screen } = useDeckScreen();
-  const { data: deck } = useDeck();
+  const { data: deck, isFetching: readingLayout } = useDeck();
   const target = live?.connected !== false ? live?.view : null;
-  const matched = !!target && sameView(target, screen?.view) && sameView(target, deck?.live?.view);
+  const pictureReady = sameView(target, screen?.view);
+  const matched = pictureReady && sameView(target, deck?.live?.view);
   const [tries, setTries] = React.useState(0);
   const id = target?.view_id;
   React.useEffect(() => setTries(0), [id]);
+  // A slow USB transfer can outlast all retries. A screen event then only
+  // refreshes the picture. Recover its layout once, without polling or
+  // interrupting a request that's still in flight.
+  const recovered = React.useRef(null);
+  React.useEffect(() => {
+    if (!pictureReady || matched || readingLayout || tries < RETRIES || recovered.current === id) return;
+    recovered.current = id;
+    qc.invalidateQueries({ queryKey: DECK_KEY });
+  }, [id, pictureReady, matched, readingLayout, tries, qc]);
   const refetch = React.useCallback(() => {
     qc.invalidateQueries({ queryKey: SCREEN_KEY });
     qc.invalidateQueries({ queryKey: DECK_KEY });
