@@ -30,14 +30,29 @@ final class DeckService {
         directory = home.appendingPathComponent("Library/Application Support/OpenDeck", isDirectory: true)
     }
 
-    func start(helper: URL) throws {
+    // Keep a pending first launch across failed binds. Existing installations already
+    // have a config and must not see the introduction as part of an update.
+    private var pendingIntro: URL { directory.appendingPathComponent(".permission-intro-pending") }
+
+    func prepareConfiguration() throws {
         let files = FileManager.default
         try files.createDirectory(at: directory, withIntermediateDirectories: true,
                                   attributes: [.posixPermissions: 0o700])
         // An empty config uses OpenDeck's own defaults, without example SSH hosts.
         if !files.fileExists(atPath: config.path) {
+            try Data().write(to: pendingIntro, options: .atomic)
             try Data("{}\n".utf8).write(to: config, options: .withoutOverwriting)
         }
+    }
+
+    func initialWindowURL(_ url: URL) -> URL {
+        guard FileManager.default.fileExists(atPath: pendingIntro.path) else { return url }
+        try? FileManager.default.removeItem(at: pendingIntro)
+        return url.appending(queryItems: [URLQueryItem(name: "firstLaunch", value: "1")])
+    }
+
+    func start(helper: URL) throws {
+        try prepareConfiguration()
         var env = ProcessInfo.processInfo.environment
         env["OPENDECK_REQUIRE_DASHBOARD"] = "1"
         env["HOME"] = home.path

@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [package.metadata.macos]
-build-number = 126
+build-number = 128
 
 [dependencies]
 anyhow = "1"

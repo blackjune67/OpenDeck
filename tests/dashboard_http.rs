@@ -2351,3 +2351,28 @@ fn market_settings_use_shared_defaults_and_apply_complete_patches_atomically() {
         legacy["market"]["portfolio"]
     );
 }
+
+#[test]
+fn control_permission_check_is_read_only_and_actions_are_explicit() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let before = deck.disk();
+    let path = "/api/control-permission";
+    let status = get(port, path);
+    assert!(status["granted"].is_boolean());
+    assert_eq!(status["packaged"], false);
+    assert!(matches!(
+        status["pane"].as_str(),
+        Some("accessibility" | "override" | "deviceControl" | "privacy")
+    ));
+    for invalid in [
+        json!({}),
+        json!({"action":"allow"}),
+        json!({"action":"settings","url":"other"}),
+    ] {
+        api(port, "PUT", path, invalid, 400);
+    }
+    request(port, "POST", path, None, 404);
+    assert_eq!(deck.disk(), before);
+}

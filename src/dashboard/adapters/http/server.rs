@@ -394,6 +394,7 @@ fn serve(
                 }
             }
             match api_route(&method, path) {
+                ApiRoute::ControlPermission => control_permission(&method, &body),
                 ApiRoute::Claude => {
                     let action = if method == tiny_http::Method::Put {
                         match body["action"].as_str() {
@@ -438,6 +439,29 @@ fn serve(
         }
     };
     send(req, reply)
+}
+
+fn control_permission(method: &tiny_http::Method, body: &Value) -> Reply {
+    use crate::system::control_permission as permission;
+    if *method == tiny_http::Method::Put {
+        if body == &json!({"action":"request"}) {
+            permission::request();
+        } else if body == &json!({"action":"settings"}) {
+            if !permission::open_settings() {
+                return Reply::json(503, json!({"error":"System Settings unavailable"}));
+            }
+        } else {
+            return Reply::json(400, json!({"error":"invalid action"}));
+        }
+    }
+    Reply::json(
+        200,
+        json!({
+            "granted": permission::granted(),
+            "pane": permission::pane(),
+            "packaged": permission::packaged(),
+        }),
+    )
 }
 
 /// SSH checks, host trust and the one-time key install, one at a time. The password is taken

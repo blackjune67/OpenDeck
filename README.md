@@ -45,6 +45,8 @@ If the installed version has no update menu, install the new version manually on
 
 Open **OpenDeck** from Applications once. If macOS blocks the launch because it cannot verify the developer, check the source and proceed only if you trust the download. Go to **System Settings → Privacy & Security → Security → Open Anyway**. Confirm that the app is OpenDeck. Do not override malware or damaged-file alerts. [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445)
 
+On a fresh installation, OpenDeck explains the optional permission for macOS volume and brightness overlays. Choose **Request access** to ask macOS. System Settings opens automatically if access is still missing. Choose **Not now** to skip this step. You can revisit this under **Settings → Device → macOS control permission**.
+
 Closing the settings window leaves the deck running. Choose **Settings…** from the menu bar grid icon to reopen it.
 
 The app uses `~/Library/Application Support/OpenDeck/config.json`. It starts with default settings and never imports the CLI file automatically. To reuse a CLI layout, quit both versions, back up the app’s config, then copy your CLI config into that folder as `config.json`. If Claude Code is linked to the CLI, disconnect it there before switching and reconnect it from the installed app.
@@ -127,7 +129,7 @@ In **Profiles & inputs**, create up to five profiles. Use **Quick setup** to add
 
 ### Permissions
 
-Brightness and volume keys work best with **Accessibility** permission, which also shows the macOS overlay. If you start OpenDeck from a terminal, allow that terminal in **System Settings → Privacy & Security → Accessibility**, then restart OpenDeck. Without the permission, brightness and volume still change, but the overlay does not appear.
+For the macOS volume and display brightness overlays, choose **Settings → Device → macOS control permission → Request access**. System Settings opens if access is still missing. Choose **Open System Settings** to return to it later. Look for OpenDeck or, for command-line launches, your terminal app. OpenDeck checks permission on the next input. Direct control without the overlay remains available on supported hardware. Deck brightness needs no macOS permission.
 
 ## Settings and troubleshooting
 

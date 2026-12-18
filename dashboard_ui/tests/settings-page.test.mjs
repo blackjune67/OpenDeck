@@ -34,7 +34,13 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
   client.setQueryData(["deck"], { model }); // the deck model decides whether D200X-only settings show
   const requests = [];
   const answers = [];
+  const permissionRequests = [], permissionAnswers = [];
   globalThis.fetch = async (url, init = {}) => {
+    if (url === "api/control-permission") {
+      permissionRequests.push({ method: init.method, body: init.body && JSON.parse(init.body) });
+      const { status = 200, body = { granted: false, pane: "override", packaged: true } } = permissionAnswers.shift() || {};
+      return { ok: status < 300, status, json: async () => body };
+    }
     requests.push({ url, method: init.method || "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
     const { status = 200, body = data } = answers.shift() || {};
     return { ok: status < 300, status, json: async () => body };
@@ -49,7 +55,7 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
   const control = (path) => all((p) => p.id === `setting-${path.replace(/[^a-zA-Z0-9_-]/g, "-")}`)[0];
   const button = (label) => all((p) => p.type === "button" || p.role === "tab").find((n) => text(n).includes(label) || n.props["aria-label"] === label);
   return {
-    ui, client, requests, answers, all, text, rowPaths, control, button,
+    ui, client, requests, answers, permissionRequests, permissionAnswers, all, text, rowPaths, control, button,
     service: (name) => all((p) => p.role === "switch" && p["aria-label"] === name)[0],
     tab: (id) => all((p) => p.id === `settings-tab-${id}`)[0],
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
@@ -510,4 +516,64 @@ test("an indicator can move first without editing an existing invalid portfolio"
   await s.click(s.button("Move WTI up"));
   await s.click(s.save());
   assert.deepEqual(s.requests.at(-1).body.values, { "market.macro": ["wti", "gold"] });
+});
+
+test("device permission is opt-in, picked up on focus and independent of the settings draft", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t);
+  const settle = () => act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  const oldWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  t.after(() => { globalThis.window = oldWindow; });
+  assert.equal(s.permissionRequests.length, 0);
+  await s.click(s.tab("device"));
+  await settle();
+  assert.deepEqual(s.permissionRequests, [{ method: "GET", body: undefined }]);
+  assert.match(s.text(s.ui.root), /Not allowed/);
+  await s.click(s.button("Request access"));
+  await settle();
+  assert.match(s.text(s.ui.root), /System & App Protection Override/);
+  assert.deepEqual(s.permissionRequests.slice(1), [
+    { method: "PUT", body: { action: "request" } },
+    { method: "PUT", body: { action: "settings" } },
+  ]);
+  const focus = async (granted) => {
+    s.permissionAnswers.push({ body: { granted, pane: "override", packaged: true } });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+  };
+  await focus(true);
+  assert.match(s.text(s.ui.root), /Allowed/);
+  assert.equal(s.button("Request access"), undefined);
+  await focus(false);
+  assert.ok(s.button("Request access"));
+  await s.click(s.tab("general"));
+  const count = s.permissionRequests.length;
+  await focus(true);
+  assert.equal(s.permissionRequests.length, count);
+  assert.equal(s.dirty(), false);
+  assert.deepEqual(s.requests, []);
+});
+
+test("macOS access is searchable on D200 and a failed read can be retried without prompting", async (t) => {
+  store["opendeck.settingsTab"] = "general";
+  const s = await setup(t, settings(), { model: "D200", extra_inputs: false });
+  const settle = () => act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  s.permissionAnswers.push({ status: 503 });
+  await s.change(s.all((p) => p.type === "search")[0], "손쉬운 사용");
+  await settle();
+  assert.match(s.text(s.ui.root), /Status unavailable/);
+  assert.equal(s.button("Request access"), undefined);
+  await s.click(s.button("Retry"));
+  await settle();
+  assert.deepEqual(s.permissionRequests.map(r => r.method), ["GET", "GET"]);
+  s.permissionAnswers.push({ status: 503 });
+  await s.click(s.button("Open System Settings"));
+  assert.match(s.text(s.ui.root), /Could not complete/);
+  const cli = { body: { granted: false, pane: "accessibility", packaged: false } };
+  s.permissionAnswers.push(cli, cli);
+  await s.click(s.button("Request access"));
+  await settle();
+  assert.match(s.text(s.ui.root), /terminal app.*Accessibility/);
+  assert.equal(s.dirty(), false);
 });

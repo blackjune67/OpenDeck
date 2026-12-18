@@ -10,7 +10,7 @@ use std::{
     ffi::{c_char, c_void},
     process::Command,
     sync::{Arc, Condvar, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub const LEVELS: [u8; 4] = [20, 50, 80, 100];
@@ -392,53 +392,6 @@ impl System {
     }
 }
 
-#[link(name = "ApplicationServices", kind = "framework")]
-extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
-    static kAXTrustedCheckOptionPrompt: *const c_void;
-}
-#[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
-    static kCFBooleanTrue: *const c_void;
-    static kCFTypeDictionaryKeyCallBacks: u8;
-    static kCFTypeDictionaryValueCallBacks: u8;
-    fn CFDictionaryCreate(
-        allocator: *const c_void,
-        keys: *const *const c_void,
-        values: *const *const c_void,
-        count: isize,
-        key_callbacks: *const c_void,
-        value_callbacks: *const c_void,
-    ) -> *const c_void;
-    fn CFRelease(object: *const c_void);
-}
-
-/// Asks macOS to show its Accessibility permission dialog. A process started from a terminal
-/// is judged by that terminal app, so that is the app the dialog names.
-fn request_accessibility() {
-    unsafe {
-        let keys = [kAXTrustedCheckOptionPrompt];
-        let values = [kCFBooleanTrue];
-        let options = CFDictionaryCreate(
-            std::ptr::null(),
-            keys.as_ptr(),
-            values.as_ptr(),
-            1,
-            (&raw const kCFTypeDictionaryKeyCallBacks).cast(),
-            (&raw const kCFTypeDictionaryValueCallBacks).cast(),
-        );
-        if !options.is_null() {
-            AXIsProcessTrustedWithOptions(options);
-            CFRelease(options);
-        }
-    }
-}
-
-const NO_OVERLAY_WARNING: &str = "warning: Accessibility permission is missing, so volume and \
-brightness change without the macOS overlay. Allow the app that starts opendeck (your \
-terminal, or opendeck itself) in System Settings > Privacy & Security > Accessibility, then \
-restart opendeck.";
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGMainDisplayID() -> u32;
@@ -697,24 +650,12 @@ fn send_media(
 
 #[derive(Default)]
 struct Mac {
-    trust: Option<(Instant, bool)>,
-    // Whether the missing-permission warning was given; once per run.
-    warned: bool,
     level: Option<f64>,
     display: Option<Option<libloading::Library>>,
 }
 impl Mac {
-    fn trusted(&mut self) -> bool {
-        if self
-            .trust
-            .is_none_or(|(t, _)| t.elapsed() >= Duration::from_secs(5))
-        {
-            self.trust = Some((Instant::now(), unsafe { AXIsProcessTrusted() }));
-        }
-        self.trust.unwrap().1
-    }
     fn perform(&mut self, job: Job) {
-        let trusted = self.trusted();
+        let trusted = super::control_permission::granted();
         let (steps, key, audio) = match job {
             Job::Volume(n) => (n, if n > 0 { 0 } else { 1 }, true),
             Job::Brightness(n) => (n, if n > 0 { 2 } else { 3 }, false),
@@ -728,7 +669,7 @@ impl Mac {
                     |k| {
                         if k == MUTE_KEY {
                             toggle_mute()
-                        } else {
+                        } else if trusted {
                             script_key(k)
                         }
                     },
@@ -736,11 +677,6 @@ impl Mac {
                 return;
             }
         };
-        if !trusted && !self.warned {
-            self.warned = true;
-            eprintln!("{NO_OVERLAY_WARNING}");
-            request_accessibility();
-        }
         let remaining = direct_step_count(steps, key, trusted, native_key, || {
             std::thread::sleep(Duration::from_millis(20))
         });
@@ -780,6 +716,7 @@ impl Mac {
                 .as_ref()
                 .and_then(|d| brightness(d, (delta / 16.) as f32))
                 .unwrap_or(false)
+                && trusted
             {
                 for _ in 0..remaining.unsigned_abs() {
                     script_key(key);

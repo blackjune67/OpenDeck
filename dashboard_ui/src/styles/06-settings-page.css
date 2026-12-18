@@ -782,3 +782,10 @@
 .machine-alert > span {
   flex: 1;
 }
+
+.permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

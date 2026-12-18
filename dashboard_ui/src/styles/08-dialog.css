@@ -51,3 +51,24 @@
     opacity: 0;
   }
 }
+
+.permission-intro {
+  margin: auto;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.permission-intro:not([open]) {
+  display: none;
+}
+
+.permission-intro::backdrop {
+  background: var(--overlay);
+  backdrop-filter: blur(4px);
+}
+
+.permission-intro h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
