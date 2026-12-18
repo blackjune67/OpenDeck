@@ -529,7 +529,7 @@ test("quick setup follows while browsing, holds unfinished input and releases on
   const button = (label) => s.one("quick-setup").findAll((n) => n.type === "button" && text(n) === label)[0];
   const work = place(0, [[0, 6]], 0, "work");
   await s.screen(0);
-  await s.click(button("Empty folder"));
+  await s.click(button("New folder"));
   await s.screen(0, work);
   assert.equal(s.cls("transfer-up").length, 1);
   await s.change(s.one("setup-name").findByType("input"), "Dev");
@@ -543,9 +543,9 @@ test("quick setup follows while browsing, holds unfinished input and releases on
   assert.equal(s.cls("transfer-up").length, 0);
   assert.equal(s.dirty(), false);
 
-  await s.click(button("Empty folder"));
+  await s.click(button("New folder"));
   await s.change(s.one("setup-name").findByType("input"), "Dev");
-  await s.click(button("+ Empty folder"));
+  await s.click(button("+ New folder"));
   await s.screen(0, work);
   assert.match(text(s.one("home-path")), /Dev/, "adding and navigating in one click keeps the draft");
   assert.equal(s.dirty(), true);
@@ -571,7 +571,7 @@ test("a picker opened while browsing resumes the deck when cancelled after a mov
 test("after a save ends the session, the first edit from an open quick setup is kept", async (t) => {
   const s = await setup(t);
   // The quick setup choice is open before the save.
-  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "New folder")[0];
   await s.click(chip);
   // A save ends the edit session; nothing is pinned until the next interaction.
   await s.click(s.shared()[0]);
@@ -580,7 +580,7 @@ test("after a save ends the session, the first edit from an open quick setup is 
   await s.save();
   assert.equal(s.dirty(), false);
   // No focus event (as in Safari): the add itself must start the session and keep the folder.
-  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ New folder")[0];
   await s.click(add);
   assert.equal(s.dirty(), true, "the new folder is in the draft");
   assert.ok(s.ui.root.findAll((n) => n.type === "span" && text(n) === " / New folder").length > 0, "its folder opened");
@@ -594,10 +594,10 @@ test("after going back to the deck's screen, the first add is kept", async (t) =
   await s.click(s.one("folder-open"));
   const toDeck = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Go to deck screen")[0];
   assert.ok(toDeck, "the go-back button");
-  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "Empty folder")[0];
+  const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "New folder")[0];
   await s.click(chip);
   await s.click(toDeck);
-  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ Empty folder")[0];
+  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ New folder")[0];
   await s.click(add);
   assert.equal(s.dirty(), true, "the new folder is in the draft");
 });

@@ -169,7 +169,7 @@ test("the chips come in two groups and a feature key is placed, or its home page
   render(home);
   const groups = ui.root.findAll(n => n.props.className === "quick-group");
   assert.deepEqual(groups.map(g => g.findAllByType("button").map(b => b.children.join(""))),
-    [["Summary", "Stocks", "Machines"], ["개발", "미디어", "Empty folder"]]);
+    [["Summary", "Stocks", "Machines"], ["개발", "미디어", "New folder"]]);
   const button = label => ui.root.findAllByType("button").find(b => b.children.join("") === label);
   const statuses = () => ui.root.findAllByProps({ role: "status" }).map(s => s.children.join(""));
   act(() => button("Stocks").props.onClick());
@@ -242,11 +242,11 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
   assert.equal(title(), "Slot 4");
 
   // An empty folder: no app needed; it opens with its first slot selected.
-  act(() => button("Empty folder").props.onClick());
-  assert.ok(statuses().includes("Add an empty folder ‘New folder’ to Home page 2, slot 1."));
+  act(() => button("New folder").props.onClick());
+  assert.ok(statuses().includes("Add the folder ‘New folder’ to Home page 2, slot 1."));
   assert.equal(ui.root.findAllByType(Picker).length, 0, "no app picker");
-  assert.equal(button("+ Empty folder").props.disabled, false);
-  act(() => button("+ Empty folder").props.onClick());
+  assert.equal(button("+ New folder").props.disabled, false);
+  act(() => button("+ New folder").props.onClick());
   render();
   assert.deepEqual(pages[1][0], { name: "New folder", pages: [blankPage()] });
   assert.deepEqual(crumbs(), ["New folder"]);
@@ -260,25 +260,25 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
   assert.deepEqual(crumbs(), ["미디어"]);
   assert.equal(title(), "Slot 6");
   // A second empty folder gets its own name.
-  act(() => button("Empty folder").props.onClick());
-  assert.ok(statuses().includes("Add an empty folder ‘New folder 1’ to Home page 2, slot 3."));
+  act(() => button("New folder").props.onClick());
+  assert.ok(statuses().includes("Add the folder ‘New folder 1’ to Home page 2, slot 3."));
   const field = () => ui.root.findAll(n => n.type === "input" && n.props.placeholder === "New folder 1")[0];
   assert.ok(field(), "the name field shows the default name");
   const alerts = () => ui.root.findAllByProps({ role: "alert" }).filter(n => n.type === "p");
   // A typed name is used as it is, and the note shows it.
   act(() => field().props.onChange({ target: { value: "  Work  " } }));
-  assert.ok(statuses().includes("Add an empty folder ‘Work’ to Home page 2, slot 3."));
+  assert.ok(statuses().includes("Add the folder ‘Work’ to Home page 2, slot 3."));
   // A name a folder already uses is refused, as renaming refuses it.
   act(() => field().props.onChange({ target: { value: "미디어" } }));
   assert.equal(alerts().length, 1);
-  assert.equal(button("+ Empty folder").props.disabled, true);
+  assert.equal(button("+ New folder").props.disabled, true);
   act(() => field().props.onChange({ target: { value: "Work" } }));
   assert.equal(alerts().length, 0);
-  act(() => button("+ Empty folder").props.onClick());
+  act(() => button("+ New folder").props.onClick());
   render();
   assert.deepEqual(pages[1][2], { name: "Work", pages: [blankPage()] });
   assert.deepEqual(crumbs(), ["Work"]);
   // Opening the chip again starts with an empty field.
-  act(() => button("Empty folder").props.onClick());
+  act(() => button("New folder").props.onClick());
   assert.equal(field().props.value, "");
 });
