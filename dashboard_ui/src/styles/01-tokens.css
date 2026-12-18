@@ -87,6 +87,8 @@
   --t: 220ms;
 
   --topbar: 56px;
+  --page-width: 1200px; /* the page body and the top bar's contents */
+  --page-pad: 32px;
 }
 
 :root[data-theme="light"] {

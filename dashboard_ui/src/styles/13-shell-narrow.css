@@ -1,18 +1,21 @@
 /* Narrow screens: the top bar scrolls sideways instead of wrapping, so no control is cut off. */
 @media (max-width: 980px) {
-  .topbar {
+  :root {
+    --page-pad: 16px;
+  }
+
+  .topbar-inner {
     gap: 14px;
-    padding: 0 16px;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
-  .topbar::-webkit-scrollbar {
+  .topbar-inner::-webkit-scrollbar {
     display: none;
   }
 
   .content-inner {
-    padding: 20px 16px 120px;
+    padding-top: 20px;
   }
 }
 

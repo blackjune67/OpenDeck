@@ -16,6 +16,8 @@ export default function Layout() {
   return (
     <div className="shell">
       <header className="topbar">
+        {/* The bar spans the window; its contents line up with the page body (.content-inner). */}
+        <div className="topbar-inner">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /><span /><span /></span>
           <span className="brand-name">OpenDeck</span>
@@ -41,6 +43,7 @@ export default function Layout() {
           </span>
           <ThemeSwitch />
           <LangSwitch />
+        </div>
         </div>
       </header>
       <main className="content">
