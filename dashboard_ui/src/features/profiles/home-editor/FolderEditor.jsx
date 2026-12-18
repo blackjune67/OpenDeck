@@ -321,7 +321,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                   transfer={<TransferControls key={manageKey} {...{ pages, assignments, path, page, slot, transfer, onBegin }} />}
                   manage={manageAt === manageKey} onManage={isOpen => setManageAt(isOpen ? manageKey : null)}
                   scope={deletionScope(key)}
-                  onTrash={() => { onTrash(trashFolder(pages, trash, path, page, slot, newId)); select(slot); }} />
+                  onTrash={() => { setManageAt(null); onTrash(trashFolder(pages, trash, path, page, slot, newId)); select(slot); }} />
               : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
                        hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
                   {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
@@ -337,7 +337,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
             {!folder(key) && editHold}
 
             {keys[slot] && !folder(key) && <Field label={t("home.moveTitle")}>
-              <TransferControls key={manageKey}
+              <TransferControls key={placeKey}
                 {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
             </Field>}
 

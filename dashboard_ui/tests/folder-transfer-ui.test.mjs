@@ -118,7 +118,7 @@ test("a folder's move and duplicate controls fold away per place", async t => {
   let pages = [[newFolder("Work"), newFolder("Spare"), full, "machines", ...Array(6).fill("")]];
   let ui;
   const render = () => h(QueryClientProvider, { client }, h(Editor, {
-    pages, assignments: {}, onChange: next => { pages = next; ui.update(render()); },
+    pages, assignments: {}, onChange: next => { pages = next; ui.update(render()); }, onTrash: next => { pages = next.pages; },
   }));
   act(() => { ui = create(render()); });
   t.after(() => act(() => ui.unmount()));
@@ -162,6 +162,14 @@ test("a folder's move and duplicate controls fold away per place", async t => {
   assert.equal(details().props.open, false);
   toggle(true);
   assert.doesNotMatch(selector().props.value, /\[0,1\]/, "the old destination is gone");
+  // Moving it to the trash closes it: a folder restored into this slot starts closed.
+  toggle(true);
+  const trashed = ui.root.findAll(n => n.type === "button" && n.props.className?.includes("btn-danger"))[0];
+  act(() => trashed.props.onClick());
+  pages = structuredClone(pages);
+  pages[0][0] = newFolder("Back");
+  act(() => ui.update(render()));
+  assert.equal(details().props.open, false);
   // Non-folders keep the open controls.
   act(() => slot(3).props.onClick());
   assert.equal(ui.root.findAllByType("details").length, 0);
