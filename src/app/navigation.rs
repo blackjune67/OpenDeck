@@ -188,9 +188,9 @@ impl App {
                 self.reset_home();
             }
         }
-        if self.nav.layout_page >= util::list(self.layout_pages()).len() {
-            self.nav.layout_page = 0;
-        }
+        // 마지막 페이지를 삭제하면 편집기와 같이 바로 앞 페이지를 표시한다.
+        let last = util::list(self.layout_pages()).len().saturating_sub(1);
+        self.nav.layout_page = self.nav.layout_page.min(last);
     }
 }
 

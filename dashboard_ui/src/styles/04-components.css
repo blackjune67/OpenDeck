@@ -434,6 +434,15 @@ select.control,
   min-width: 0;
 }
 
+/* An undo must not change the draft under a confirmation dialog. */
+body:has([aria-modal="true"]) .toast:has(.toast-action) {
+  visibility: hidden;
+}
+
+.toast-action {
+  flex: none;
+}
+
 .toast-close {
   display: grid;
   place-items: center;

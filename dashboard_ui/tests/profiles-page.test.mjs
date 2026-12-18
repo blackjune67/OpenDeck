@@ -32,7 +32,7 @@ globalThis.sessionStorage = { store: {}, getItem(k) { return this.store[k] ?? nu
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, getElementById() { return null; } };
 
-async function setup(t) {
+async function setup(t, { toasts = false } = {}) {
   live = null;
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
   t.after(() => vite.close());
@@ -57,7 +57,12 @@ async function setup(t) {
     return { ok: status < 300, status, json: async () => body };
   };
   let ui;
-  await act(async () => { ui = create(h(QueryClientProvider, { client }, h(Page))); });
+  const { ToastProvider } = await vite.ssrLoadModule("/src/shared/ui/Toast.jsx");
+  if (toasts) {
+    window.setTimeout = (...args) => setTimeout(...args).unref();
+    window.clearTimeout = clearTimeout;
+  }
+  await act(async () => { ui = create(h(QueryClientProvider, { client }, toasts ? h(ToastProvider, null, h(Page)) : h(Page))); });
   t.after(() => act(() => ui.unmount()));
   const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
   const cls = (name) => all((p) => p.className?.split(" ").includes(name));
@@ -1003,4 +1008,65 @@ test("feature screens and details never offer a hold picker", async t => {
     assert.equal(s.cls("preview-key").length, 14);
     assert.equal(s.cls("press-hold").length, 0);
   }
+});
+
+test("empty page removal is local, suppresses double clicks and undo restores the earlier draft", async t => {
+  const s = await setup(t, { toasts: true });
+  assert.equal(s.one("is-remove").props.disabled, true);
+  await s.click(s.select("Add page"));
+  await s.click(s.select("Add page"));
+  await s.click(s.one("is-remove"));
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.cls("transfer-page").length, 4);
+  assert.equal(s.cls("transfer-page")[1].props["aria-current"], "page");
+  await s.click(s.one("is-remove")); // rapid repeat
+  assert.equal(s.cls("transfer-page").length, 4);
+  await s.click(s.one("toast-action"));
+  assert.equal(s.cls("transfer-page")[2].props["aria-current"], "page");
+  assert.ok(s.dirty());
+  assert.equal(s.requests.length, 0);
+  await s.click(s.discardButton());
+  assert.equal(s.one("is-remove").props.disabled, true);
+  assert.equal(s.one("toast-action"), undefined);
+});
+
+test("deleting an occupied middle page confirms the exact target, selects its successor and saves only the layout", async t => {
+  const s = await setup(t, { toasts: true });
+  const a = profile("A", { assignments: { "btn:12": "page:3" }, home_pages: [row("summary"), row(folder), row("stocks")] });
+  await s.serverUpdate(deckState([a]));
+  await s.click(s.cls("transfer-page")[1]);
+  await s.click(s.one("is-remove"));
+  assert.match(s.dialog().props["aria-label"], /Home page 2/);
+  assert.match(text(s.dialog()), /Folders.*× 1.*buttons × 2/);
+  await act(async () => s.dialog().props.onKeyDown({ key: "Escape" }));
+  assert.equal(s.dirty(), false);
+  await s.click(s.one("is-remove"));
+  await s.click(s.dialog().findAllByType("button")[0]);
+  assert.ok(s.one("toast-action"));
+  assert.match(text(s.homeKeys()[0]), /Stocks/);
+  assert.equal(s.cls("transfer-page")[1].props["aria-current"], "page");
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ status: 422, body: { error: "failed" } });
+  await s.save();
+  assert.equal(s.one("toast-action"), undefined);
+  assert.ok(s.dirty());
+  assert.deepEqual(s.requests[0].body, {
+    profile_id: "A", home_pages: [row("summary"), row("stocks")], global_assignments: {},
+  });
+});
+
+test("a changed base invalidates the page dialog, and editing after removal expires undo", async t => {
+  const s = await setup(t, { toasts: true });
+  const a = profile("A", { assignments: {}, home_pages: [row("summary"), row("stocks")] });
+  await s.serverUpdate(deckState([a]));
+  await s.click(s.one("is-remove"));
+  assert.ok(s.dialog());
+  await s.serverUpdate(deckState([{ ...a, home_pages: [row("machines"), row("stocks")] }]));
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.dirty(), false);
+  await s.click(s.select("Add page"));
+  await s.click(s.one("is-remove"));
+  assert.ok(s.one("toast-action"));
+  await s.click(s.select("Add page"));
+  assert.equal(s.one("toast-action"), undefined);
 });

@@ -10,6 +10,7 @@ import React from "react";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 
+import PageActions from "./PageActions.jsx";
 import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
@@ -91,9 +92,10 @@ function Field({ label, htmlFor, children, hint }) {
 // selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
 // writes a layout value into it). `actionLabel(item)` names a device action held by a layout
 // slot (format 2), and is null for anything else.
-export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
+export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
   const t = useT();
   const dragged = React.useRef(null);
+  const [dragging, setDragging] = React.useState(false);
   const ids = React.useId();
   const [inner, setInner] = React.useState({ path: [], page: 0, slot: 0 });
   const here = place ? { ...place, slot: place.slot === undefined ? 0 : place.slot } : inner;
@@ -165,6 +167,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
       setOver(null);
       const from = dragged.current;
       dragged.current = null;
+      setDragging(false);
       if (!canDrop(from, i)) return;
       const target = i !== undefined && e.shiftKey ? { path, page, slot: i } : to;
       transfer(target, false, from, i ?? slot);
@@ -233,11 +236,21 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                 onClick={() => navigate(path, p)}
                 onDragEnter={() => { if (dragged.current && p !== page) navigate(path, p); }}
                 {...dropTarget({ path, page: p }, undefined, "page" + p)}>{p + 1}</button>)}
-              <button type="button" className="transfer-page is-add" aria-label={t("home.addPage")} title={t("home.addPage")}
-                onClick={() => {
+              <PageActions {...{ pages, assignments, trash, quickPages, path, page, slot, dragging, onInteraction }}
+                row={keys} folderName={names.at(-1)}
+                edit={pageEdit ?? {
+                  apply: change => onTrash ? onTrash(change) : onChange(change.pages),
+                  undo: () => onTrash ? onTrash({ pages, trash, quickPages }) : onChange(pages),
+                }}
+                onAdd={() => {
                   update(list => list.push(blankPage()));
                   navigate(path, current.length);
-                }}><Icon name="plus" /></button>
+                }}
+                onNavigate={(at, index, selection) => {
+                  setMoved(n => n + 1);
+                  setManageAt(null);
+                  navigate(at, index, selection);
+                }} />
             </div>
           </div>
           {/* D200 has no hardware Up: tell how the unassigned wide key leaves a folder. D200X has buttons and knobs. */}
@@ -256,11 +269,12 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                   draggable={!!entry && !locked}
                   onDragStart={e => {
                     onInteraction?.(true);
+                    setDragging(true);
                     dragged.current = { path, page, slot: i };
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(i));
                   }}
-                  onDragEnd={() => { dragged.current = null; setOver(null); onInteraction?.(false); }}
+                  onDragEnd={() => { setDragging(false); dragged.current = null; setOver(null); onInteraction?.(false); }}
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
                   onClick={() => select(i)}
                   // A double click opens a folder, as its Open button does; a click only selects.
@@ -283,7 +297,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
+        {panel != null ? panel : slot == null ? null : <aside key={moved} className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>

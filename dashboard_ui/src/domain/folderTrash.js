@@ -38,7 +38,7 @@ export function restorePlan(pages, assignments, entry) {
   const free = (p, i) => parent.pages[p]?.[i] === "" &&
     !(parent === home && p === 0 && assignments[`btn:${i}`]);
   let { page, slot } = entry;
-  const alternate = !free(page, slot);
+  const alternate = !!entry.pageRemoved || !free(page, slot);
   if (alternate) {
     page = parent.pages.findIndex((row, p) => row.some((_, i) => free(p, i)));
     if (page < 0) return { error: "bin.full" };

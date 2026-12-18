@@ -480,3 +480,28 @@ test("a late screen after retries refreshes only the missing layout once", async
   assert.equal(reads, 1);
   assert.equal(s.server.puts.length, 0);
 });
+
+test("a live deck move during page confirmation cannot redirect a folder deletion", async t => {
+  const s = await setup(t, { extra: true });
+  const dev = at("dev-page2", [[0, 0]], 1);
+  const rows = devAndMedia();
+  rows[0][0].pages.push(row("stocks"));
+  s.server.deck = withHome(deckState(dev, true), rows);
+  await s.move(dev);
+  await s.click(s.cls("is-remove")[0]);
+  await s.move(at("media", [[0, 1]]));
+  assert.match(s.text(s.cls("dialog")[0]), /Dev.*2/);
+  await s.click(dialogButtons(s)[0]);
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(s.cls("is-remove")[0].props.disabled, true);
+  assert.equal(s.server.puts.length, 0);
+
+  s.server.deck = withHome(s.server.deck, devAndMedia(), "t2");
+  await s.click(saveButton(s));
+  await s.click(dialogButtons(s)[0]);
+  await s.settle();
+  assert.deepEqual(s.server.puts[0].home_pages, devAndMedia());
+  assert.match(s.text(s.cls("home-key")[0]), /이전|Previous|prev/i);
+  await s.move(at("feature", [], 0, 6));
+  assert.equal(s.cls("is-remove").length, 0);
+});

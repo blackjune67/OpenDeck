@@ -70,9 +70,13 @@ function restoreIds(v, out = new Set()) {
 // a folder deleted elsewhere is in the latest trash and not in its layout, so my layout with
 // the latest trash would hold it twice.
 function movesFolders(start, edit) {
-  const before = new Set((start.trash || []).map((e) => e.id));
-  const after = new Set((edit.trash || []).map((e) => e.id));
-  if ([...after].some((id) => !before.has(id))) return true; // a folder went to the trash
+  // A deleted page also moves the original restore addresses of existing entries.
+  const original = new Map((start.trash || []).map(e => [e.id, e]));
+  for (const entry of edit.trash) {
+    const old = original.get(entry.id);
+    if (!old || old.page !== entry.page || old.pageRemoved !== entry.pageRemoved) return true;
+  }
+  const after = new Set(edit.trash.map(e => e.id));
   const inLayout = restoreIds(edit.pages);
   // A trash entry gone because its folder came back; one deleted for good is not.
   return (start.trash || []).some((e) => !after.has(e.id) && (!e.folder?.restoreId || inLayout.has(e.folder.restoreId)));
