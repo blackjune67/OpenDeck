@@ -303,6 +303,11 @@
   width: 104px;
 }
 
+/* A long function name is cut with an ellipsis inside the column, not spread over the next one. */
+.phys-input .knob-caps {
+  max-width: 100%;
+}
+
 .phys-face {
   display: grid;
   place-items: center;

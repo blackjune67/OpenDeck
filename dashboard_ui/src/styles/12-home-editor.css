@@ -935,6 +935,11 @@
   border-radius: var(--r-lg);
 }
 
+/* When the knobs wrap onto their own line, they still end at the grid's right edge. */
+.home-main .extras-group:last-child {
+  margin-left: auto;
+}
+
 /* Narrow windows: the screen's padding drops to 8px; keep the contents on the key grid. */
 @media (max-width: 690px) {
   .home-main .extras {
