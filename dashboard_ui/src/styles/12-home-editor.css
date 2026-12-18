@@ -519,7 +519,8 @@
 }
 
 .home-inspector .inspector-head + .home-field,
-.home-inspector .inspector-head + .folder-open {
+.home-inspector .inspector-head + .folder-open,
+.inspector .inspector-head + .home-field {
   padding-top: 0;
   border-top: 0;
 }

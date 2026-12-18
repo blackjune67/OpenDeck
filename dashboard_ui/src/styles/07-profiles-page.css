@@ -410,7 +410,8 @@
   top: calc(var(--topbar) + 16px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  /* Same rhythm as the home slot inspector. */
+  gap: 16px;
   padding: 18px;
 }
 
