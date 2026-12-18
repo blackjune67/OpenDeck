@@ -2,13 +2,14 @@
 
 mod cache;
 mod clock;
-mod scheduler;
-mod writer;
-use cache::KeyCache;
-use writer::write;
 mod pacing;
+mod scheduler;
 mod trace;
+mod writer;
+
+use cache::KeyCache;
 use trace::Trace;
+use writer::write;
 
 use crate::{
     app::{App, Page, View},
@@ -47,8 +48,8 @@ pub struct Frame {
 
 impl Frame {
     fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
-        let presentation::Composed { tiles, mut wide } = presentation::compose(app, now);
-        let clock_preview = clock::preview(app, now, &mut wide);
+        let presentation::Composed { tiles, wide } = presentation::compose(app, now);
+        let clock_preview = clock::preview(app, now);
         Self {
             page: app.nav().page,
             view: app.view().cloned(),
@@ -69,11 +70,14 @@ impl Frame {
         &self.wide
     }
 
+    fn same_target(&self, other: &Self) -> bool {
+        self.page == other.page && self.view == other.view
+    }
+
     fn only_clock_changed(&self, previous: &Self) -> bool {
         self.clock_preview.is_some()
             && self.clock_preview == previous.clock_preview
-            && self.page == previous.page
-            && self.view == previous.view
+            && self.same_target(previous)
             && self.en == previous.en
             && self.tiles == previous.tiles
             && self.wide != previous.wide
@@ -112,6 +116,7 @@ pub struct Output {
     writing_wide: bool,
     partial_enabled: bool,
     pacing: Pacing,
+    clock: clock::Policy,
     wanted: Option<Arc<Frame>>,
     sent: Option<Arc<Frame>>,
     brightness: u8,
@@ -163,6 +168,7 @@ impl Output {
                 writing_wide: false,
                 partial_enabled: true,
                 pacing: Pacing::default(),
+                clock: clock::Policy::default(),
                 wanted: None,
                 sent: None,
                 brightness,
@@ -184,8 +190,14 @@ impl Output {
     }
 
     pub fn update(&mut self, app: &App, now: chrono::DateTime<chrono::Utc>) {
+        self.clock.held = app.wide_pressed();
         let mut frame = Frame::new(app, now);
-        if !self.partial_enabled {
+        if !self.partial_enabled
+            || self
+                .sent
+                .as_ref()
+                .is_some_and(|sent| !frame.same_target(sent))
+        {
             frame.settle_clock();
         }
         if self.wanted.as_deref() != Some(&frame) {
@@ -251,6 +263,18 @@ impl Output {
             Done::Screen(sent) => {
                 self.next_frame = now + FRAME_GAP;
                 self.failures = 0;
+                // An obsolete completion must not extend the next view's pause.
+                if self
+                    .sent
+                    .as_ref()
+                    .is_some_and(|old| !old.same_target(&sent.frame))
+                    && self
+                        .wanted
+                        .as_ref()
+                        .is_some_and(|target| target.same_target(&sent.frame))
+                {
+                    self.clock.arrived(now);
+                }
                 self.sent = Some(sent.frame.clone());
                 completed = Some(sent);
                 Transfer::Other
@@ -275,7 +299,7 @@ impl Output {
             self.clock_due = now;
         }
         // Drop ticks queued during a stall, preserving pending view or minute changes.
-        if (paused || self.pacing.rate == Rate::Paused) && self.animation_pending() {
+        if (paused || !self.clock_allowed(now)) && self.animation_pending() {
             self.wanted = self.sent.clone();
         }
         completed

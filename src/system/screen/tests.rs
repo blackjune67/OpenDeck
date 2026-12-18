@@ -49,7 +49,7 @@ fn animated_frames_change_only_the_clock_and_match_a_fresh_render() {
         out.update(&app, first);
         let original = out.wanted.clone().unwrap();
         let mut before = cache.render(&renderer, &original).unwrap();
-        out.animate_clock(&app, second);
+        out.animate_clock(&app, second, Instant::now());
         let updated = out.wanted.as_ref().unwrap();
         assert!(
             **updated == Frame::new(&app, second),
@@ -79,51 +79,75 @@ fn dashboard_clock_is_stable_until_the_next_minute() {
 }
 
 #[test]
-fn folder_clock_changes_only_at_rollover_and_does_not_freeze_features_or_home() {
+fn folder_clock_waits_for_completion_and_wide_release_without_publishing_ticks() {
     let wall = chrono::DateTime::UNIX_EPOCH;
     let later = wall + chrono::Duration::milliseconds(12_300);
     for &style in presentation::clock::STYLES {
-        let (mut out, _commands, _results) = ready();
+        let (mut out, commands, results) = ready();
         let mut app = App::new(json!({"profiles":{"active":"A","items":[{
             "id":"A", "clock_style":style,
             "home_pages":[[{"name":"Dev","pages":[["summary","up"]]}]]
         }]}}));
-        for action in [1, 0] {
+        let key = |app: &mut App, index, action| {
             app.handle(
                 Event {
-                    index: 0,
+                    index,
                     encoder: false,
                     action,
                 },
                 false,
             );
-        }
-        assert!(clock::in_folder(&app) && app.clock_visible());
+            app.sync_view(true, 0);
+        };
+        app.sync_view(true, 0);
         out.update(&app, wall);
-        let initial = out.wanted.clone().unwrap();
+        out.sent = out.wanted.clone();
+        key(&mut app, 0, 1);
+        key(&mut app, 0, 0);
+        assert!(!app.nav().folder_path.is_empty() && app.clock_visible());
+        let mut at = Instant::now();
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        let folder = screen(&commands, 0);
+        at += Duration::from_secs(1);
+        out.animate_clock(&app, later, at);
+        results.send(fast(folder)).unwrap();
+        let initial = out.poll(at).unwrap().unwrap().frame;
         assert!(initial.clock_preview.as_deref() == Some(initial.wide()));
-        out.animate_clock(&app, later);
-        assert!(Arc::ptr_eq(&initial, out.wanted.as_ref().unwrap()));
-        // Key-down and app rechecks also compose complete frames.
+        at += Duration::from_millis(349);
+        out.animate_clock(&app, later, at);
         out.update(&app, later);
-        assert!(Arc::ptr_eq(&initial, out.wanted.as_ref().unwrap()));
-        out.update(&app, wall + chrono::Duration::minutes(1));
-        assert!(out.wanted.as_ref().unwrap().wide != initial.wide);
+        out.poll(at).unwrap();
+        assert!(commands.try_recv().is_err());
+        assert!(!out.animation_pending());
+        at += Duration::from_millis(1);
+        out.animate_clock(&app, later, at);
+        out.poll(at).unwrap();
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!("{style}")
+        };
+        assert!(frame.only_clock_changed(&initial));
+        assert!(frame.wide == Frame::new(&app, later).wide);
+        results.send(fast(Done::Animation(frame))).unwrap();
+        assert!(out.poll(at).unwrap().is_none());
 
-        for page in [Page::Summary, Page::Home] {
-            if page == Page::Home {
-                app.reset_home();
-            } else {
-                app.go(page);
-            }
-            out.update(&app, wall);
-            let before = out.wanted.clone().unwrap();
-            out.animate_clock(&app, later);
-            assert!(
-                out.wanted.as_ref().unwrap().only_clock_changed(&before),
-                "{style}"
-            );
-        }
+        at += Duration::from_secs(1);
+        key(&mut app, 13, 1);
+        out.update(&app, wall);
+        out.animate_clock(&app, wall, at);
+        out.poll(at).unwrap();
+        assert!(commands.try_recv().is_err());
+        // A required minute rollover still passes while held.
+        let minute = wall + chrono::Duration::minutes(1);
+        out.update(&app, minute);
+        out.poll(at).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
+        let rollover = out.poll(at).unwrap().unwrap().frame;
+        assert!(rollover.clock_preview != initial.clock_preview);
+        key(&mut app, 13, 0);
+        out.update(&app, minute + chrono::Duration::seconds(2));
+        out.poll(at + FRAME_GAP).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Wide(_))));
     }
 }
 
@@ -143,7 +167,7 @@ fn returning_to_parent_reuses_keys_but_draws_the_current_clock() {
         },
         false,
     );
-    assert!(clock::in_folder(&app));
+    assert!(!app.nav().folder_path.is_empty());
     cache.render(&renderer, &Frame::new(&app, wall)).unwrap();
     app.reset_home();
     let parent = Frame::new(&app, wall + chrono::Duration::minutes(1));
@@ -163,7 +187,11 @@ fn only_successive_clock_ticks_use_the_fast_path() {
     results.send(fast(screen(&commands, 0))).unwrap();
     out.poll(at).unwrap();
 
-    out.animate_clock(&app, wall + chrono::Duration::milliseconds(200));
+    out.animate_clock(
+        &app,
+        wall + chrono::Duration::milliseconds(200),
+        Instant::now(),
+    );
     out.poll(at + WIDE_GAP).unwrap();
     assert!(
         commands.try_recv().is_err(),
@@ -174,7 +202,11 @@ fn only_successive_clock_ticks_use_the_fast_path() {
     let Command::Wide(frame) = commands.try_recv().unwrap() else {
         panic!("expected a clock-only write")
     };
-    out.animate_clock(&app, wall + chrono::Duration::milliseconds(267));
+    out.animate_clock(
+        &app,
+        wall + chrono::Duration::milliseconds(267),
+        Instant::now(),
+    );
     results.send(fast(Done::Animation(frame))).unwrap();
     assert!(
         out.poll(at).unwrap().is_none(),
@@ -186,7 +218,11 @@ fn only_successive_clock_ticks_use_the_fast_path() {
         panic!("expected the next clock tick")
     };
     // A page change while the worker is busy must supersede the pending tick.
-    out.animate_clock(&app, wall + chrono::Duration::milliseconds(334));
+    out.animate_clock(
+        &app,
+        wall + chrono::Duration::milliseconds(334),
+        Instant::now(),
+    );
     app.go(Page::Stocks);
     out.update(&app, wall);
     results.send(fast(Done::Animation(frame))).unwrap();
@@ -262,7 +298,7 @@ fn folders_that_look_alike_still_publish_the_location_they_were_drawn_for() {
     // A clock tick on the old location does not touch a frame for the new one.
     let before = out.wanted.clone().unwrap();
     open(&mut app, 0);
-    out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(1), Instant::now());
     assert!(Arc::ptr_eq(&before, out.wanted.as_ref().unwrap()));
 }
 
@@ -276,7 +312,7 @@ fn failed_partial_write_restores_once_then_updates_only_at_rollover() {
     out.poll(at).unwrap();
     results.send(fast(screen(&commands, 0))).unwrap();
     out.poll(at).unwrap();
-    out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(1), Instant::now());
     at += FRAME_GAP;
     out.poll(at).unwrap();
     assert!(matches!(commands.try_recv(), Ok(Command::Wide(_))));
@@ -298,7 +334,7 @@ fn failed_partial_write_restores_once_then_updates_only_at_rollover() {
     for n in 2..=3 {
         at += FRAME_GAP;
         let later = wall + chrono::Duration::seconds(n);
-        out.animate_clock(&app, later);
+        out.animate_clock(&app, later, Instant::now());
         out.update(&app, later);
         out.poll(at).unwrap();
         assert!(commands.try_recv().is_err());
@@ -317,7 +353,11 @@ fn clock_ticks_do_not_replace_dedicated_views_or_key_bindings() {
     let mut unchanged = |app: &App| {
         out.update(app, chrono::DateTime::UNIX_EPOCH);
         let before = out.wanted.clone().unwrap();
-        out.animate_clock(app, chrono::DateTime::from_timestamp(2, 0).unwrap());
+        out.animate_clock(
+            app,
+            chrono::DateTime::from_timestamp(2, 0).unwrap(),
+            Instant::now(),
+        );
         assert!(Arc::ptr_eq(&before, out.wanted.as_ref().unwrap()));
     };
     for page in [Page::Stocks, Page::MachineDetail] {
@@ -453,12 +493,12 @@ fn stalled_wide_write_probes_without_replaying_ticks_or_losing_navigation() {
     out.poll(at).unwrap();
 
     at += FRAME_GAP;
-    out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(1), Instant::now());
     out.poll(at).unwrap();
     let Command::Wide(frame) = commands.try_recv().unwrap() else {
         panic!()
     };
-    out.animate_clock(&app, wall + chrono::Duration::seconds(2));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(2), Instant::now());
     results.send(delayed(Done::Animation(frame), 1000)).unwrap();
     at += Duration::from_secs(1);
     assert!(out.poll(at).unwrap().is_none());
@@ -486,7 +526,7 @@ fn stalled_wide_write_probes_without_replaying_ticks_or_losing_navigation() {
     out.poll(at).unwrap();
     results.send(fast(screen(&commands, 0))).unwrap();
     out.poll(at).unwrap();
-    out.animate_clock(&app, wall + chrono::Duration::seconds(10));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(10), Instant::now());
     assert!(!out.animation_pending());
     out.update(&app, wall + chrono::Duration::seconds(11));
     out.poll(at + FRAME_GAP).unwrap();
@@ -500,7 +540,7 @@ fn stalled_wide_write_probes_without_replaying_ticks_or_losing_navigation() {
         assert_eq!(out.pacing.rate, expected);
     }
     assert!(commands.try_recv().is_err(), "discard stale redraw");
-    out.animate_clock(&app, wall + chrono::Duration::seconds(13));
+    out.animate_clock(&app, wall + chrono::Duration::seconds(13), at);
     out.poll(at).unwrap();
     assert!(matches!(commands.try_recv(), Ok(Command::Wide(_))));
 }
@@ -524,7 +564,7 @@ fn folder_and_parent_precede_keepalives_even_after_slow_successful_writes() {
         out.poll(at).unwrap();
         at += FRAME_GAP;
         if stalled {
-            out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+            out.animate_clock(&app, wall + chrono::Duration::seconds(1), Instant::now());
             out.poll(at).unwrap();
             let Command::Wide(frame) = commands.try_recv().unwrap() else {
                 panic!()

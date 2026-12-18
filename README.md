@@ -60,7 +60,7 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 - Hold the center key to cycle brightness through 20, 50, 80 and 100.
 - On Stocks, tap the wide key to cycle through the same six views as the center key.
 - When the wide key (14) shows the clock or stock indices, hold it for 0.8 seconds and release to go up one level.
-- Inside folders, the clock updates once a minute to keep the deck ready for navigation. Clock animations continue on Home and feature screens.
+- Folder clocks animate on the deck. Animation pauses for 350 ms after a screen change and while you hold the wide key. The dashboard clock updates once a minute. If a partial write fails, the deck also uses minute updates until it reconnects.
 
 `warning: slow HID` means your Mac is taking longer than expected to send data to the deck. OpenDeck slows the clock animation from 15 to 5 to 1 fps and pauses it during severe delays. When you navigate, OpenDeck sends the new screen ahead of routine connection checks once the current transfer succeeds. If a write fails, it checks the connection first. If warnings persist, try connecting the deck directly to your Mac without a USB hub.
 

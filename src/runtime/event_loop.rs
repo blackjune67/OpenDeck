@@ -215,7 +215,7 @@ impl Runtime {
             *dirty = false;
             redraw.drawn(tick, now / 60);
         } else if clock_due {
-            output.animate_clock(app, wall);
+            output.animate_clock(app, wall, Instant::now());
         }
         match output.poll(Instant::now()) {
             Ok(Some(screen::Sent {

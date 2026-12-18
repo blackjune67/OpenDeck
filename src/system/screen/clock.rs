@@ -1,15 +1,27 @@
 //! Device clock sampling and the stable, minute-level dashboard preview.
-use super::{presentation, App, Arc, Output, Page, Rate, Tiles, Wide};
+use super::{presentation, App, Arc, Output, Rate, Tiles, Wide};
 
-pub(super) fn in_folder(app: &App) -> bool {
-    app.nav().page == Page::Home && !app.nav().folder_path.is_empty()
+use std::time::{Duration, Instant};
+
+const AFTER_NAVIGATION: Duration = Duration::from_millis(350);
+
+#[derive(Default)]
+pub(super) struct Policy {
+    pub(super) held: bool,
+    resume_at: Option<Instant>,
 }
 
-pub(super) fn preview(
-    app: &App,
-    now: chrono::DateTime<chrono::Utc>,
-    wide: &mut Wide,
-) -> Option<Arc<Wide>> {
+impl Policy {
+    pub(super) fn arrived(&mut self, now: Instant) {
+        self.resume_at = Some(now + AFTER_NAVIGATION);
+    }
+
+    fn permits(&self, now: Instant) -> bool {
+        !self.held && self.resume_at.is_none_or(|at| now >= at)
+    }
+}
+
+pub(super) fn preview(app: &App, now: chrono::DateTime<chrono::Utc>) -> Option<Arc<Wide>> {
     app.clock_visible().then(|| {
         // A settled clock at the start of the minute.
         let minute =
@@ -17,9 +29,6 @@ pub(super) fn preview(
                 .unwrap_or(now);
         let mut still = presentation::clock::face(app, minute);
         crate::locale::render(&mut Tiles::new(), &mut still, app.en());
-        if in_folder(app) {
-            *wide = still.clone();
-        }
         Arc::new(still)
     })
 }
@@ -33,8 +42,12 @@ impl super::Frame {
 }
 
 impl Output {
-    pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
-        if !self.partial_enabled || self.pacing.rate == Rate::Paused || in_folder(app) {
+    pub(super) fn clock_allowed(&self, now: Instant) -> bool {
+        self.partial_enabled && self.pacing.rate != Rate::Paused && self.clock.permits(now)
+    }
+
+    pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>, now: Instant) {
+        if !self.clock_allowed(now) || self.navigating() || self.probe_at.is_some() {
             return;
         }
         let Some(frame) = &mut self.wanted else {
