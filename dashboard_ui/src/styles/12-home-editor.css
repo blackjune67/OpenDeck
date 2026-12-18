@@ -292,6 +292,22 @@
   color: var(--bg);
 }
 
+.page-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.transfer-page.is-remove:enabled:is(:hover, :focus-visible) {
+  color: var(--danger);
+  border-color: currentColor;
+}
+
+.transfer-page:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.transfer-page.is-remove,
 .transfer-page.is-add {
   border-style: dashed;
 }

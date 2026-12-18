@@ -60,7 +60,7 @@ function Extras({ view, deck, selected, onSelect }) {
 // for whatever is selected. Feature screens: the deck's picture, locked, with the inputs.
 // display: { mode: "home" | "location" | "preview" | "syncing", screen } (ProfilesPage).
 export default function DeviceEditor({
-  deck, profile, draft, view, display, place, selected, extraInputs, deckAway, syncFailed,
+  deck, profile, draft, view, saving, revision, display, place, selected, extraInputs, deckAway, syncFailed,
   onRetry, onEditHome, onPlace, onSelect, onBegin, onInteraction, onDraft,
 }) {
   const t = useT();
@@ -188,6 +188,11 @@ export default function DeviceEditor({
                     saved={profile.folder_trash || []} trash={view.trash ?? profile.folder_trash ?? []}
                     emptied={view.emptied || []} onTrash={(change) => onDraft({ ...view, ...change })}
                     quickPages={view.quickPages}
+                    pageEdit={{
+                      draft, revision, readOnly: layoutFormat(deck) > LAYOUT_FORMAT,
+                      busy: saving || !!drag,
+                      apply: change => onDraft({ ...view, ...change }), undo: () => onDraft(draft),
+                    }}
                     onChange={(next, created) => onDraft({
                       ...view, pages: next,
                       quickPages: created ? [...(view.quickPages || []), created] : view.quickPages,
