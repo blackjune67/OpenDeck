@@ -36,7 +36,7 @@
 - React 의존 방향은 `app → features → shared → domain`이다. 중간 계층을 건너뛸 수 있다. 서로 다른 기능 사이의 직접 import를 피하고, 공유 UI는 `shared/`, 순수 계산은 `domain/`에 둔다. 도메인에서는 React, 브라우저 API, 네트워크, 저장소를 사용하지 않는다.
 - 기존 화면의 초안 소유자와 쿼리 키를 재사용한다. 설정 기본값이나 공급자 목록을 UI에 다시 정의하지 않는다. 기기와 대시보드의 번역 경로를 각각 확인한다.
 
-### 적용 예시 — 증시 기능 분리 시 목표
+### 적용 예시 — 증시 기능
 
 | 경로 | 책임 |
 | --- | --- |
@@ -46,7 +46,7 @@
 | `src/dashboard/domain/settings.rs` | 설정 스키마와 주입된 규칙을 이용한 입력 검증 |
 | `dashboard_ui/src/features/settings/market/`, `dashboard_ui/src/domain/marketSettings.js` | 증시 편집 UI와 순수 편집 규칙 분리 |
 
-이 표는 구현할 구조다. 기존 `src/integrations/market.rs`를 분리할 때는 기능별 기본값을 한 곳에 두고, 기존 보기 ID와 CLI 동작을 유지한다. 수집과 표시는 같은 모델을 사용한다.
+`VIEWS`는 고정 보기 ID와 캐시 인덱스의 대응을 유지한다. 사용자가 변경하는 순서는 `Settings::views`에만 반영한다. 수집과 표시는 같은 모델을 사용한다.
 
 ## 검증
 

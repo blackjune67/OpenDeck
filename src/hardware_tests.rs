@@ -1,7 +1,7 @@
 use crate::app::{App, Page};
 use crate::deck::{Device, Renderer};
+use crate::features::market;
 use crate::features::usage;
-use crate::integrations::market;
 use crate::system::controls::LEVELS;
 use crate::{presentation, util};
 use serde_json::json;
@@ -37,7 +37,8 @@ fn attached_d200_accepts_dashboard_pages_and_brightness() {
         app.preview(page, 0);
         send(&app);
     }
-    for (view, label) in market::LABELS.into_iter().enumerate() {
+    for (view, item) in market::VIEWS.into_iter().enumerate() {
+        let label = item.label();
         app.preview(Page::Stocks, view);
         app.data.market[view] = market::Snapshot {
             quotes: Some(vec![market::Quote {
@@ -61,6 +62,7 @@ fn attached_d200_accepts_dashboard_pages_and_brightness() {
                 },
             ],
             breadth: (100, 70),
+            ..Default::default()
         };
         send(&app);
     }

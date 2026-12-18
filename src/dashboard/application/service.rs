@@ -18,11 +18,12 @@ pub enum Failure {
 
 /// Apply a settings patch. Returns the saved config.
 pub fn update_settings(
+    schema: &Value,
     store: &mut impl ConfigStore,
     current: &Value,
     patch: &Map<String, Value>,
 ) -> Result<Value, Failure> {
-    let errors = settings::validate_patch(patch);
+    let errors = settings::validate_patch(schema, patch);
     if !errors.is_empty() {
         return Err(Failure::Rule(DomainError::Fields(errors)));
     }
@@ -232,17 +233,35 @@ mod tests {
         let current = json!({"ui_lang": "en"});
         let mut store = Memory::default();
         let patch = json!({"ui_lang": "ko"});
-        let cfg = update_settings(&mut store, &current, patch.as_object().unwrap()).unwrap();
+        let cfg = update_settings(
+            &settings::schema(),
+            &mut store,
+            &current,
+            patch.as_object().unwrap(),
+        )
+        .unwrap();
         assert_eq!(cfg["ui_lang"], "ko");
         assert_eq!(store.saved, vec![cfg]);
 
         let bad = json!({"nope": 1});
-        let err = update_settings(&mut store, &current, bad.as_object().unwrap()).unwrap_err();
+        let err = update_settings(
+            &settings::schema(),
+            &mut store,
+            &current,
+            bad.as_object().unwrap(),
+        )
+        .unwrap_err();
         assert!(matches!(err, Failure::Rule(DomainError::Fields(_))));
         assert_eq!(store.saved.len(), 1, "an invalid patch is not saved");
 
         store.fail = true;
-        let err = update_settings(&mut store, &current, patch.as_object().unwrap()).unwrap_err();
+        let err = update_settings(
+            &settings::schema(),
+            &mut store,
+            &current,
+            patch.as_object().unwrap(),
+        )
+        .unwrap_err();
         assert_eq!(err, Failure::Store("disk full".into()));
         assert_eq!(current, json!({"ui_lang": "en"}));
     }

@@ -1,8 +1,9 @@
 use super::input::{ARM, LONG};
 use super::*;
 use crate::deck::{self, Event};
+use crate::features::market;
 use crate::features::usage::{self as limits, fake::Fake, ProviderId};
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use crate::presentation::render;
 use crate::system::controls::{self, Action};
 use serde_json::{json, Value};
@@ -245,10 +246,12 @@ fn feature_screens_own_all_display_keys_without_changing_the_profile() {
 #[test]
 fn market_retains_view_switching_and_has_an_escape() {
     let mut app = folder_app();
+    app.cfg["market"]["enabled"] = json!(true);
     app.press(0, Duration::ZERO);
     app.press(0, Duration::ZERO);
     assert_eq!(app.fallback_home(), None);
     assert!(!app.clock_visible());
+    populate_market(&mut app);
     for index in 0..10 {
         app.handle(button(index, 1), false);
         assert!(matches!(
@@ -291,6 +294,7 @@ fn market_retains_view_switching_and_has_an_escape() {
 #[test]
 fn stock_wide_taps_cycle_once_on_release_and_ignore_notifications() {
     let mut app = App::new(json!({}));
+    app.cfg["market"]["enabled"] = json!(true);
     app.go(Page::Stocks);
     for view in 0..market::VIEWS.len() {
         assert!(app.handle(button(13, 1), false).is_empty());
@@ -321,6 +325,7 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
     let mut app = App::new(json!({"ui_lang":"ko","profiles":{"active":"A","items":[{
         "id":"A","physical":{"phys:0":"page_prev","phys:1":"page_next","knob:2:press":"home"}
     }]}}));
+    app.cfg["market"]["enabled"] = json!(true);
     app.go(Page::Stocks);
     app.set_extra_inputs(true);
     assert_eq!(app.fallback_home(), None);
@@ -350,6 +355,7 @@ fn stocks_need_an_exit_when_paging_is_off_but_keep_a_configured_home_knob() {
         json!([["", "", "", "", "", "", "", "", "", "page_next"]]);
     app.go(Page::Stocks);
     assert_eq!(app.fallback_home(), None);
+    populate_market(&mut app);
     app.handle(button(9, 1), false);
     assert!(matches!(
         app.handle(button(9, 0), false).as_slice(),
@@ -770,6 +776,7 @@ fn page_six_tile_actions_and_center_wrap() {
         [Intent::Refresh(Feed::Market(0))]
     ));
     for view in 0..6 {
+        populate_market(&mut app);
         for i in 0..10 {
             assert!(matches!(
                 app.press(i, Duration::ZERO).as_slice(),
@@ -779,7 +786,7 @@ fn page_six_tile_actions_and_center_wrap() {
         let (tiles, _) = render(&app, 1700000000);
         assert_eq!(
             tiles[&11].sub,
-            format!("→ {}", market::LABELS[(view + 1) % 6])
+            format!("→ {}", market::VIEWS[(view + 1) % 6].label())
         );
         assert!(
             matches!(app.press(11,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==(view+1)%6)
@@ -797,6 +804,7 @@ fn legacy_display_actions_are_home_only_but_hardware_bindings_remain_active() {
     let mut app = App::new(json!({"ui_lang":"ko","input_actions":{
         "btn:11":"volume_up","btn:0":"none","knob:1:left":"brightness_down","phys:1":"media_play_pause"
     }}));
+    app.cfg["market"]["enabled"] = json!(true);
     app.go(Page::Stocks);
     let ev = |index, encoder, action| Event {
         index,
@@ -808,6 +816,7 @@ fn legacy_display_actions_are_home_only_but_hardware_bindings_remain_active() {
         app.handle(ev(11, false, 0), false).as_slice(),
         [Intent::Refresh(Feed::Market(1))]
     ));
+    populate_market(&mut app);
     assert!(app.handle(ev(0, false, 1), false).is_empty());
     assert!(matches!(
         app.handle(ev(0, false, 0), false).as_slice(),
@@ -894,6 +903,7 @@ fn long_press_starts_at_exactly_800ms() {
 #[test]
 fn feature_switching_is_opt_in_and_keeps_the_launching_folder() {
     let mut app = folder_app();
+    app.cfg["market"]["enabled"] = json!(true);
     let profile = &mut app.cfg["profiles"]["items"][0];
     profile["assignments"] = json!({});
     profile["home_pages"][0][0]["pages"] = json!([
@@ -1068,6 +1078,7 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
     for parcels in [false, true] {
         let total = if parcels { 8 } else { 7 };
         let mut app = App::new(json!({"ui_lang":"ko","parcels":{"enabled":parcels}}));
+        app.cfg["market"]["enabled"] = json!(true);
         for (page, feed, header) in [
             (Page::Home, None, format!("0/{total} 페이지")),
             (Page::Summary, None, format!("1/{total} 페이지")),
@@ -1567,4 +1578,118 @@ fn layout_format_2_ignores_keys_1_to_10_an_older_version_wrote_back() {
     assert_eq!(stale.nav.page, Page::Home);
     tap(&mut stale, 0);
     assert_eq!(stale.nav.page, Page::Summary);
+}
+
+fn populate_market(app: &mut App) {
+    app.data.market[app.nav.view].quotes = Some(
+        (0..10)
+            .map(|i| market::Quote {
+                name: format!("row{i}"),
+                change: Some(1.),
+                ..Default::default()
+            })
+            .collect(),
+    );
+}
+
+#[test]
+fn market_rotation_remembers_position_and_only_resets_changed_data() {
+    let mut app = App::new(
+        json!({"ui_lang":"ko","market":{"enabled":true,"views":["portfolio","sectors","macro"]}}),
+    );
+    assert!(matches!(
+        app.go(Page::Stocks).as_slice(),
+        [Intent::Refresh(Feed::Market(3))]
+    ));
+    assert_eq!(render(&app, 0).0[&11].sub, "→ 관심 업종");
+    app.sync_view(true, 1);
+    let id = app.view().unwrap().view_id.clone();
+    populate_market(&mut app);
+    app.sync_view(true, 1);
+    assert_eq!(app.view().unwrap().view_id, id);
+    for (index, expected) in [(11, 4), (13, 5), (11, 3), (13, 4)] {
+        let previous = app.view().unwrap().view_id.clone();
+        assert!(
+            matches!(app.press(index,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==expected)
+        );
+        app.sync_view(true, 1);
+        assert_ne!(app.view().unwrap().view_id, previous);
+    }
+    app.press(13, LONG);
+    app.go(Page::Stocks);
+    assert_eq!(app.nav.view, 4);
+    populate_market(&mut app);
+    let old = app.cfg.clone();
+    app.cfg["market"]["views"] = json!(["macro", "sectors", "portfolio"]);
+    app.apply_config(&old);
+    assert_eq!(app.nav.view, 4);
+    assert_eq!(render(&app, 0).0[&11].sub, "→ 내 포트폴리오");
+    assert!(app.data.market[4].quotes.is_some());
+    app.sync_view(true, 2);
+    let id = app.view().unwrap().view_id.clone();
+    let old = app.cfg.clone();
+    app.cfg["market"]["portfolio"] = json!(["000111"]);
+    app.apply_config(&old);
+    app.sync_view(true, 3);
+    assert_eq!(app.view().unwrap().view_id, id);
+    assert!(app.data.market[3].quotes.is_none());
+    assert!(app.data.market[4].quotes.is_some());
+    let old = app.cfg.clone();
+    app.cfg["market"]["sectors"] = json!([]);
+    app.apply_config(&old);
+    app.sync_view(true, 4);
+    assert_ne!(app.view().unwrap().view_id, id);
+    assert!(app.data.market[4].quotes.is_none());
+    app.handle(button(13, 1), false);
+    let old = app.cfg.clone();
+    app.cfg["market"]["views"] = json!(["macro", "portfolio"]);
+    app.apply_config(&old);
+    assert_eq!(app.nav.view, 5);
+    assert!(app.handle(button(13, 0), false).is_empty());
+    assert_eq!(app.nav.view, 5);
+}
+
+#[test]
+fn single_view_keeps_hold_actions_and_blank_mover_slots_are_inert() {
+    let mut app = folder_app();
+    let previous = app.cfg.clone();
+    app.cfg["ui_lang"] = json!("ko");
+    app.cfg["market"] = json!({"enabled":true,"views":["movers"],"movers_count":3});
+    app.apply_config(&previous);
+    app.press(0, Duration::ZERO);
+    app.press(0, Duration::ZERO);
+    assert!(app.press(0, Duration::ZERO).is_empty());
+    populate_market(&mut app);
+    let tiles = render(&app, 0).0;
+    assert_eq!(tiles[&11].sub, "업종 등락");
+    for i in 0..10 {
+        let empty = matches!(i, 3 | 4 | 8 | 9);
+        assert_eq!(tiles[&i] == deck::Tile::default(), empty);
+        assert_eq!(app.press(i, Duration::ZERO).is_empty(), empty);
+    }
+    app.data.market[2].quotes.as_mut().unwrap()[0].unavailable = true;
+    assert!(app.press(0, Duration::ZERO).is_empty());
+    for index in [11, 13] {
+        assert!(app.press(index, Duration::ZERO).is_empty());
+    }
+    assert!(app.data.market[2].quotes.is_some());
+    assert!(matches!(
+        app.press(11, LONG).as_slice(),
+        [Intent::Brightness(_)]
+    ));
+    app.press(13, LONG);
+    assert_eq!(app.nav.folder_path, [(0, 0)]);
+    assert_eq!(app.nav.page, Page::Home);
+    let old = app.cfg.clone();
+    app.cfg["market"]["enabled"] = json!(false);
+    app.apply_config(&old);
+    assert!(app.go(Page::Stocks).is_empty());
+    assert!(!app
+        .refreshes()
+        .iter()
+        .any(|i| matches!(i, Intent::Refresh(Feed::Market(_)))));
+    assert_eq!(render(&app, 0).0[&0].sub, "설정에서 증시 켜기");
+    assert!(app.press(13, Duration::ZERO).is_empty());
+    app.press(13, LONG);
+    assert_eq!(app.nav.page, Page::Home);
 }

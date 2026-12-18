@@ -35,6 +35,9 @@
   },
   "market": {
     "enabled": true,
+    "views": ["top", "kosdaq", "movers", "portfolio", "sectors", "macro"],
+    "movers_count": 5,
+    "macro": ["usd_krw", "jpy100_krw", "eur_krw", "dxy", "wti", "brent", "gold", "silver", "us_10y", "us_2y"],
     "portfolio": [
       "005930",
       "000660",

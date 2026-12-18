@@ -1,7 +1,7 @@
 //! 명령행 인자 해석. 인자를 앞에서부터 한 번만 훑어 오류 우선순위를 유지한다.
 
 use crate::app::Page;
-use crate::integrations::market;
+use crate::features::market;
 use anyhow::{bail, Context, Result};
 use std::{ffi::OsString, path::PathBuf};
 
@@ -62,7 +62,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Mode> {
                 view = Some(
                     args.next()
                         .and_then(|v| v.to_str())
-                        .and_then(|v| market::VIEWS.iter().position(|s| *s == v))
+                        .and_then(|v| market::VIEWS.iter().position(|s| s.id() == v))
                         .context("invalid market view")?,
                 )
             }

@@ -2,8 +2,9 @@
 
 use crate::app::{App, Page, HOME_ITEMS};
 use crate::deck::{blank, tile, Tiles, Wide, DIM};
+use crate::features::market;
 use crate::features::usage;
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use crate::system::{apps, controls, controls::LEVELS};
 use crate::util;
 
@@ -12,6 +13,7 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
     let now = wall.timestamp();
     let nav = app.nav();
     let data = &app.data;
+    let stocks = (nav.page == Page::Stocks).then(|| market::Settings::read(&app.cfg["market"]));
     let en = app.en();
     let clock = || super::clock::face(app, wall);
     let (mut tiles, mut wide) = match nav.page {
@@ -49,7 +51,9 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
             None => (usage::render(&data.llms, now, true), clock()),
         },
         Page::Machines => (machines::render(&data.machines, &app.cfg), clock()),
-        Page::Stocks => market::render(nav.view, &data.market[nav.view]),
+        Page::Stocks => {
+            super::market::render(nav.view, &data.market[nav.view], stocks.as_ref().unwrap())
+        }
         Page::MachineDetail => {
             let m = data.machines.get(nav.device_idx);
             (
@@ -97,13 +101,16 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
             } else {
                 format!("{}/{total} 페이지", page.id())
             };
-            let middle = if page == Page::Stocks {
-                tile(
-                    header,
-                    "보기",
-                    format!("→ {}", market::LABELS[(nav.view + 1) % 6]),
-                    DIM,
-                )
+            let middle = if let Some(settings) = stocks {
+                let hint = if !settings.enabled {
+                    "증시 꺼짐".to_owned()
+                } else {
+                    settings.next(nav.view).map_or_else(
+                        || market::VIEWS[nav.view].label().to_owned(),
+                        |id| format!("→ {}", market::VIEWS[id].label()),
+                    )
+                };
+                tile(header, "보기", hint, DIM)
             } else {
                 tile(header, "홈", &brightness, DIM)
             };

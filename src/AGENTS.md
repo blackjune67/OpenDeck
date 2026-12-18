@@ -9,7 +9,7 @@ src/
 ├── app/           # Deck state transitions and intents
 ├── dashboard/     # Web-facing rules and runtime facade
 ├── deck/          # Device graphics and transfer
-├── features/     # Provider-neutral usage feature
+├── features/     # Usage and market models, catalogs and rules
 ├── integrations/ # External data and Claude status-line setup
 ├── presentation/ # Page layout, tiles, clocks, overlays
 ├── runtime/      # Device loop and side-effect execution

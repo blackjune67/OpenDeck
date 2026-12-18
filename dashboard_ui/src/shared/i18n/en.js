@@ -1,6 +1,32 @@
 // English dashboard text. Keys missing in ko.js fall back to these.
 
 export const MESSAGES = {
+  "market.full": "All {n} slots are filled. Remove one to pick another.",
+  "market.view.top": "KOSPI top",
+  "market.view.kosdaq": "KOSDAQ top",
+  "market.view.movers": "Sector movers",
+  "market.view.portfolio": "My portfolio",
+  "market.view.sectors": "Watched sectors",
+  "market.view.macro": "Currencies, commodities and rates",
+  "market.up": "Move {name} up",
+  "market.down": "Move {name} down",
+  "market.remove": "Remove {name}",
+  "market.active": "{n} active",
+  "market.count": "Top and bottom {n}",
+  "market.last": "Keep at least one view or switch off Market.",
+  "market.legacy": "The deck may display a different value.",
+  "market.fx": "Currencies",
+  "market.commodity": "Commodities",
+  "market.bond": "Interest rates",
+  "market.search": "Search sectors",
+  "market.noResults": "No matching sectors.",
+  "market.loading": "Loading sectors…",
+  "market.missing": "Sector not found",
+  "market.disabled": "Save with Market enabled to load all sectors.",
+  "market.unavailable": "Could not load sectors.",
+  "market.stale": "Showing the last available list.",
+  "market.code": "Six-digit stock code",
+  "market.add": "Add",
   "updates.title": "App updates",
   "updates.check": "Check for updates",
   "updates.checks": "Automatically check for updates",
@@ -435,6 +461,9 @@ export const ROTATION = { volume: "Volume", brightness: "Screen brightness", dev
 export const ACTION_ARG = { page: "Go to page {arg}" };
 
 export const SETTINGS = {
+  "market.views": "Stock views",
+  "market.movers_count": "Sector movers per row",
+  "market.macro": "Market indicators",
   ui_lang: "Device language",
   home_layout: "Home screen layout",
   log_level: "Log level",
@@ -485,6 +514,9 @@ export const TABS = {
 
 // One line of help per setting
 export const HELP = {
+  "market.views": "Set the order for the center and wide keys.",
+  "market.movers_count": "Choose the same number of top and bottom sectors.",
+  "market.macro": "Choose currencies, commodities and interest rates.",
   ui_lang: "Language on the deck keys. Auto follows macOS.",
   device_brightness: "Deck screen brightness.",
   device_model: "Select your deck model at the top right.",

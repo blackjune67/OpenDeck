@@ -96,6 +96,7 @@ impl Bus {
 #[derive(Clone, Default)]
 pub struct Live {
     bus: Arc<Mutex<Bus>>,
+    pub market: Arc<crate::integrations::market::Market>,
     pub usage: Arc<crate::features::usage::UsageService>,
 }
 
@@ -344,6 +345,7 @@ fn serve(
                 .map(|(path, group)| json!({"path": path, "group": group}))
                 .collect::<Vec<_>>()),
         ),
+        WebRoute::MarketSectors => Reply::json(200, live.market.sectors()),
         WebRoute::Codex => {
             let enabled = live.bus.lock().unwrap().codex_enabled;
             let status = if enabled {
