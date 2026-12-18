@@ -29,6 +29,7 @@ config.*.json
 # Editor, tool and log files
 .vscode/
 .idea/
+.openidea/
 *.swp
 .ouroboros/
 *.log
