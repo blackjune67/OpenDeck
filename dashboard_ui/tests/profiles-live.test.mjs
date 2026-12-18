@@ -453,3 +453,29 @@ test("inspecting Media on home follows the device into Dev, including its apps a
   assert.match(s.text(s.cls("home-path")[0]), /Media/);
   assert.equal(s.server.puts.length, 0);
 });
+
+test("a late screen after retries refreshes only the missing layout once", async (t) => {
+  const s = await setup(t);
+  const folder = at("late", [[0, 4]], 1);
+  await s.state(folder);
+  for (let i = 0; i < 55 && !s.cls("switch-deck-view").length; i++) {
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+  }
+  assert.equal(s.cls("switch-deck-view").length, 1);
+  const read = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = (...args) => {
+    if (args[0] === "api/deck") reads++;
+    return read(...args);
+  };
+  t.after(() => { globalThis.fetch = read; });
+  s.server.screen = screenAt(folder);
+  s.server.deck = deckState(folder);
+  await s.event("screen");
+  await s.settle();
+  assert.equal(s.cls("transfer-up").length, 1);
+  assert.match(s.text(s.cls("home-key")[0]), /Stocks/);
+  await s.event("screen");
+  assert.equal(reads, 1);
+  assert.equal(s.server.puts.length, 0);
+});
