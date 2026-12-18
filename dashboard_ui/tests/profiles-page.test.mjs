@@ -128,7 +128,7 @@ test("feature previews protect all keys while hardware and explicit Home editing
     assert.equal(key.props.onDragOver, undefined);
     assert.equal(key.findByType("img").props.draggable, false);
   }
-  // Hardware stays editable on a feature screen; picking it holds the place.
+  // Hardware stays editable on a feature screen; changing it holds the place.
   await s.click(s.cls("phys")[1]);
   await s.change(s.select("phys:1"), "volume_down");
   await s.click(s.cls("knob-dial")[0]);
@@ -177,7 +177,7 @@ test("D200 feature screens stay read-only and inactive profiles never show their
   assert.equal(s.dirty(), false);
 });
 
-test("a folder on the deck opens in the editor once its own picture arrives, and stays while edited", async (t) => {
+test("a folder on the deck opens in the editor once its own picture arrives, and a selection still follows the deck", async (t) => {
   const s = await setup(t);
   // The deck opens the Work folder (home slot 7). Its picture is still the home page.
   const work = place(0, [[0, 6]], 0, "work");
@@ -193,15 +193,14 @@ test("a folder on the deck opens in the editor once its own picture arrives, and
   assert.equal(s.homeKeys().length, 0);
   await s.screen(0, place(0, [[0, 6]], 0, "work-again"));
   assert.equal(s.homeKeys().length, 10);
-  // Looking is not a change; picking a key holds the place.
+  // Inspecting a slot keeps following the device.
   await s.click(s.homeKeys()[9]);
   assert.equal(s.dirty(), false);
   assert.ok(s.homeKeys()[9].props.className.includes("is-selected"));
   assert.match(s.scope(), /Work/);
   await s.screen(0, place(0));
-  assert.equal(s.cls("transfer-up").length, 1, "held while the deck goes home");
-  // Going back to the deck: nothing changed, so no question.
-  await s.click(s.one("edit-where").findAll((n) => n.type === "button")[0]);
+  assert.equal(s.one("edit-where").findAllByType("button").length, 0);
+  assert.equal(s.homeKeys()[9].props["aria-pressed"], false);
   assert.equal(s.dialog(), undefined);
   assert.equal(s.cls("transfer-up").length, 0);
 });
@@ -621,4 +620,74 @@ test("leaving the page with save and go: an edit made during that save stays, an
   await act(async () => { await pending; await new Promise((r) => setTimeout(r, 5)); });
   assert.deepEqual(calls, ["reset"], "the router is told to stay");
   assert.equal(s.dirty(), true);
+});
+
+test("an app picker holds its target through device moves, resumes on cancel and keeps a real change", async (t) => {
+  const s = await setup(t);
+  const work = place(0, [[0, 6]], 0, "work");
+  const menu = () => s.ui.root.findByProps({ "aria-haspopup": "listbox" });
+  const open = async () => {
+    await s.click(s.homeKeys()[7]);
+    await s.click(menu());
+  };
+  await s.screen(0);
+  await open();
+  await s.screen(0, work);
+  assert.equal(s.cls("transfer-up").length, 0);
+  assert.equal(s.cls("app-menu").length, 1);
+  await s.click(menu());
+  assert.equal(s.cls("transfer-up").length, 1);
+  assert.equal(s.dirty(), false);
+  await s.screen(0);
+  await open();
+  await s.screen(0, work);
+  await s.click(s.ui.root.findByProps({ role: "option" }));
+  assert.equal(s.cls("app-menu").length, 0);
+  assert.match(text(s.homeKeys()[7]), /IDEA/);
+  assert.equal(s.dirty(), true);
+  await s.click(s.discardButton());
+  assert.equal(s.cls("transfer-up").length, 1);
+});
+
+test("dragging holds the current view until dragend, while a drop keeps its draft", async (t) => {
+  const s = await setup(t);
+  const work = place(0, [[0, 6]], 0, "work");
+  for (const drop of [false, true]) {
+    await s.screen(0);
+    const source = s.homeKeys()[0];
+    await act(async () => source.props.onDragStart(drag));
+    await s.screen(0, work);
+    assert.equal(s.cls("transfer-up").length, 0);
+    if (drop) await act(async () => s.homeKeys()[7].props.onDrop(drag));
+    await act(async () => source.props.onDragEnd());
+    assert.equal(s.cls("transfer-up").length, drop ? 0 : 1);
+    assert.equal(s.dirty(), drop);
+    if (drop) assert.match(text(s.homeKeys()[7]), /Summary/);
+  }
+});
+
+test("a pinned editor shows its own static clock, respects a draft or off key and resumes live on discard", async (t) => {
+  const s = await setup(t);
+  const deck = { ...deckState([profile("A", { clock_style: "calendar" })]), clock_styles: ["classic", "calendar", "dial"] };
+  await s.serverUpdate(deck);
+  await s.screen(0);
+  const wide = () => s.shared()[3];
+  const src = () => wide().findByType("img").props.src;
+  assert.match(src(), /screen\/icon\/13\.png/);
+  await s.click(s.homeKeys()[7]);
+  await s.change(fnSelect(s), "stocks");
+  await s.screen(6);
+  assert.equal(src(), "api/clocks/en/calendar.png");
+  assert.match(text(wide()), /Clock preview/);
+  await s.click(wide());
+  await s.change(s.cls("clock-choice")[2].findByType("input"), "dial");
+  assert.equal(src(), "api/clocks/en/dial.png");
+  await s.change(s.select("btn:13"), "none");
+  assert.equal(wide().findAllByType("img").length, 0);
+  await s.change(s.select("btn:13"), "");
+  assert.equal(src(), "api/clocks/en/dial.png");
+  await s.click(s.discardButton());
+  assert.equal(s.cls("preview-key").length, 14);
+  await s.screen(0);
+  assert.match(src(), /screen\/icon\/13\.png/);
 });

@@ -78,14 +78,14 @@ function Field({ label, htmlFor, children, hint }) {
 
 // place/onPlace: the edit place ({ path, page, slot }) owned by the profile screen. Without
 // them the editor keeps its own place (tests and standalone use). slot is null when the
-// selection is not one of keys 1–10. onBegin reports the start of an interaction that does
-// not change anything yet (a drag, opening quick setup).
+// selection is not one of keys 1–10. onInspect only selects. onInteraction holds the
+// target temporarily, while onBegin starts an edit such as creating a folder.
 // The device editor fills in what this part does not own: `bottom` (keys 11–14 under the
 // grid), `below` (the D200X buttons and knobs, notes), `panel` (the inspector for a
 // selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
 // writes a layout value into it). `actionLabel(item)` names a device action held by a layout
 // slot (format 2), and is null for anything else.
-export default function FolderEditor({ pages, place, onPlace, onBegin, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
+export default function FolderEditor({ pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -104,7 +104,8 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
     setError("");
   };
   const select = i => {
-    move({ path, page, slot: i });
+    if (onInspect && i != null) onInspect(`btn:${i}`);
+    else move({ path, page, slot: i });
     setName("");
     setError("");
   };
@@ -232,12 +233,12 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                   aria-pressed={slot === i}
                   draggable={!!item && !locked}
                   onDragStart={e => {
-                    onBegin?.();
+                    onInteraction?.(true);
                     dragged.current = { path, page, slot: i };
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(i));
                   }}
-                  onDragEnd={() => { dragged.current = null; setOver(null); }}
+                  onDragEnd={() => { dragged.current = null; setOver(null); onInteraction?.(false); }}
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
                   onClick={() => select(i)}>
                   <span className="key-num">{i + 1}</span>
@@ -252,7 +253,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })} onFocusCapture={() => onBegin?.()}>
+        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>
@@ -285,7 +286,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                   </span>
                   {(!key || key.type === "app") && <div className="field-row">
                     {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
-                    <AppPicker key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
+                    <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
                   </div>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
@@ -294,7 +295,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
               <label className="field-label" htmlFor={ids + "name"}>{t(folder(key) ? "home.folderName" : "home.newFolder")}</label>
               <div className="field-row">
                 <input id={ids + "name"} className="control" placeholder={folder(key) ? key.name : t("home.folderPlaceholder")}
-                       value={name} onChange={e => { setName(e.target.value); setError(""); }} />
+                       value={name} onChange={e => { onBegin?.(); setName(e.target.value); setError(""); }} />
                 <button type="submit" className="btn" disabled={!name.trim()}>
                   {folder(key) ? t("profiles.rename") : <><Icon name="plus" />{t("home.folder")}</>}
                 </button>
@@ -304,13 +305,13 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
             {folder(key) && <Field label={t("home.look")}>
               <div className="field-row">
                 <label className="color-swatch" title={t("home.color")}>
-                  <input type="color" aria-label={t("home.color")} value={key.color || "#7aa2f7"}
+                  <input type="color" onClick={() => onBegin?.()} aria-label={t("home.color")} value={key.color || "#7aa2f7"}
                          onChange={e => replace({ ...key, color: e.target.value })} />
                   <span>{t("home.color")}</span>
                 </label>
                 <label className="btn btn-sm file-btn">
                   <Icon name="image" />{t("home.icon")}
-                  <input type="file" className="visually-hidden" accept="image/png,image/jpeg,image/webp"
+                  <input type="file" onClick={() => onBegin?.()} className="visually-hidden" accept="image/png,image/jpeg,image/webp"
                     onChange={async e => {
                       const file = e.target.files[0];
                       if (!file) return;
@@ -323,14 +324,14 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                 {key.icon && <button type="button" className="btn btn-sm btn-quiet" onClick={() => replace({ ...key, icon: undefined })}>{t("home.resetIcon")}</button>}
               </div>
               <div className="field-row">
-                <AppPicker key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
+                <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
                   onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />
               </div>
             </Field>}
 
             {key && <Field label={t("home.moveTitle")}>
               <TransferControls key={JSON.stringify([path, page, slot])}
-                {...{ pages, assignments, path, page, slot, transfer }} />
+                {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
             </Field>}
 
             {folder(key) && <div className="home-field danger-zone">

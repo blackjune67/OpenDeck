@@ -3,8 +3,8 @@
 // DeviceView (server and live events): { connected, active, view } where view is the deck's
 // place ({ profile_id, page, folder_path, layout_page, view_id }) or null.
 // EditorView (user actions only): either following the deck, or pinned to a place:
-//   { follow: true }
-//   { follow: false, profileId, path, page, feature, viewId, selected }
+//   { follow: true, profileId?, viewId?, selected? }
+//   { follow: false, profileId, path, page, feature, viewId, selected, resume? }
 // `feature` is the feature page id when pinned on a feature screen (its keys stay locked),
 // `viewId` the deck place it was pinned from, if any. Browsing folders pins the place
 // without changing anything, so pinning and unsaved changes are separate.
@@ -24,10 +24,13 @@ export const deviceOf = (live) => ({
 export function editorPlace(editor, device, fallback) {
   if (!editor.follow) return editor;
   const v = device.view;
-  if (!v) return { follow: true, profileId: device.active ?? fallback, path: [], page: 0, feature: null, viewId: null, selected: null };
+  const profileId = v?.profile_id ?? device.active ?? fallback;
+  const viewId = v?.view_id ?? null;
+  // Inspection belongs to one device view, never to the same key number on the next page.
+  const selected = editor.profileId === profileId && editor.viewId === viewId ? editor.selected : null;
   return {
-    follow: true, profileId: v.profile_id, path: v.folder_path, page: v.layout_page,
-    feature: v.page === 0 ? null : v.page, viewId: v.view_id, selected: null,
+    follow: true, profileId, path: v?.folder_path ?? [], page: v?.layout_page ?? 0,
+    feature: v?.page || null, viewId, selected,
   };
 }
 
@@ -36,6 +39,18 @@ export const pin = (place, changes = {}) => ({
   follow: false, profileId: place.profileId, path: place.path, page: place.page,
   feature: place.feature ?? null, viewId: place.viewId ?? null, selected: place.selected ?? null, ...changes,
 });
+
+// Inspection never starts or ends an edit, including a selection queued by a swap.
+export const inspectSlot = (current, place, selected) => current.follow
+  ? { follow: true, profileId: place.profileId, viewId: place.viewId, selected }
+  : { ...current, selected };
+
+// A picker or drag holds its original target. Only a temporary hold carries a
+// return location, so closing it after an edit cannot release the new draft.
+export function interaction(current, place, active) {
+  if (!active) return current.resume ?? current;
+  return current.follow ? { ...pin(place), resume: current } : current;
+}
 
 // Open a home location of a profile (browsing). Leaves any feature screen.
 export const openPlace = (place, path, page, selected = null) =>

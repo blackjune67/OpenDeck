@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
 import { displayContext, saveBody } from "../../domain/profileDraft.js";
 import { locate, nearest as nearestPlace, sameView } from "../../domain/deckView.js";
-import { deckIsThere, deviceOf, editorPlace, following, openPlace, openProfile, pin, relocate } from "../../domain/editorView.js";
+import { deckIsThere, deviceOf, editorPlace, following, inspectSlot, interaction, openPlace, openProfile, pin, relocate } from "../../domain/editorView.js";
 import { conflict, reapply } from "../../domain/draftConflict.js";
 import { draftChanges } from "../../domain/draftChanges.js";
 import { changeText } from "./coverText.js";
@@ -38,8 +38,8 @@ const nearest = (editor, pages) => ({ ...editor, ...nearestPlace(pages, editor.p
 // - DeviceView: where the deck is (live events and deck reads), never changed here;
 // - EditorView: where the user edits, following the deck or pinned to a place (editorView.js);
 // - ProfileDraft: the edited profile's origin, save base and changes (useProfileDraft).
-// Selecting a key, dragging, browsing folders or opening quick setup pins the place; device
-// moves then only update the device chip. Saving or discarding returns to the deck's place
+// Selecting a key follows the device. Editing or navigating explicitly holds the place.
+// Saving or discarding returns to the deck's place
 // when the edited profile is the active one on a connected deck.
 // `leave` is the router's blocker for leaving the page with changes, `onDirty` reports them.
 export default function ProfilesPage({ leave, onDirty } = {}) {
@@ -116,9 +116,10 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
     : !place.path.length && !place.page ? { mode: "home", screen: there }
     : (() => { const at = locate(pages, place.path, place.page); return at ? { mode: "location", screen: there, place: at } : { mode: "syncing", screen: null }; })();
 
-  // Any interaction pins the place it starts on and the profile's base, before a change.
-  const hold = (changes) => { begin(); if (changes || editor.follow) setEditor(pin(place, changes)); };
-  const edit = (next) => { if (editor.follow) setEditor(pin(place)); setDraft(next); };
+  const inspect = (selected) => setEditor((current) => inspectSlot(current, place, selected));
+  const interact = (active) => setEditor((current) => interaction(current, place, active));
+  const hold = (changes) => { begin(); if (changes || editor.follow || editor.resume) setEditor(pin(place, changes)); };
+  const edit = (next) => { if (editor.follow || editor.resume) setEditor(pin(place)); setDraft(next); };
   const goTo = (target) => { end(); setEditor(target); };
 
   const blocked = blockedFolder(pages, view.assignments, view.global, extra);
@@ -354,7 +355,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
                     deckAway={!editor.follow && !deckIsThere(place, device)} syncFailed={syncFailed} onRetry={retrySync}
                     onEditHome={() => hold({ path: [], page: 0, feature: null, viewId: null, selected: null })}
                     onPlace={(next) => { begin(); setEditor(openPlace(place, next.path, next.page, next.slot == null ? place.selected : `btn:${next.slot}`)); }}
-                    onSelect={(slot) => hold({ selected: slot })}
+                    onSelect={inspect} onInteraction={interact}
                     onBegin={() => hold()} onDraft={edit} />
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>

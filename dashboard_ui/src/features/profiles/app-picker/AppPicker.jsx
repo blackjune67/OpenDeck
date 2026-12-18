@@ -43,10 +43,17 @@ export async function fallbackIcon(file) {
   return canvas.toDataURL("image/png").split(",")[1];
 }
 
-export default function AppPicker({ app, onPick, pages, label }) {
+export default function AppPicker({ app, onPick, pages, label, onInteraction }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  // Keep the target while the menu or the async application lookup is active.
+  const activePicker = open || busy;
+  React.useEffect(() => {
+    if (!activePicker || !onInteraction) return;
+    onInteraction(true);
+    return () => onInteraction(false);
+  }, [activePicker]); // Pair open and close with the same target, even across live updates.
   const [error, setError] = React.useState("");
   const catalog = useQuery({
     queryKey: ["installedApps"], queryFn: () => request(""), enabled: open,

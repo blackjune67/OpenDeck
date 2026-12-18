@@ -30,7 +30,7 @@ function ClockPicker({ styles, value, onChange }) {
   );
 }
 
-export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onSwap, canDrop, clockStyle, onClockChange }) {
+export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
@@ -66,7 +66,7 @@ export default function Inspector({ selected, view, deck, cover, onChange, onCha
       )}
       {kind === "btn" && Number(idx) < WIDE_KEY && <div>
         {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
-        <AppPicker key={selected} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
       </div>}
       {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
         <label className="swap">
