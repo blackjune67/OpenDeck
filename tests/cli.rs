@@ -317,3 +317,27 @@ fn snapshots_render_fixtures_in_both_languages() {
     ]);
     assert_ne!(ko_limits, en_limits);
 }
+
+#[test]
+fn market_snapshot_ids_ignore_live_rotation() {
+    let sandbox = Sandbox::new();
+    let cfg = sandbox.file(
+        "config.json",
+        r#"{"ui_lang":"ko","market":{"enabled":true,"views":["portfolio"]}}"#,
+    );
+    let fixture = sandbox.file("market.json", r#"{"quotes":[]}"#);
+    let mut args = vec![
+        "--config",
+        path(&cfg),
+        "--snapshot",
+        "6",
+        "--fixture",
+        path(&fixture),
+    ];
+    assert_eq!(sandbox.snapshot(&args)["keys"][0]["header"], "코스피 상위");
+    args.extend(["--view", "macro"]);
+    assert_eq!(
+        sandbox.snapshot(&args)["keys"][0]["header"],
+        "환율·원자재·금리"
+    );
+}

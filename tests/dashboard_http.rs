@@ -444,10 +444,15 @@ fn settings_validate_persist_and_update_the_running_binary() {
         json!({"ok":true,"app":"opendeck"})
     );
     let settings = get(port, "/api/settings");
-    assert_eq!(
-        settings["schema"],
-        serde_json::from_str::<Value>(include_str!("../src/dashboard/schema.json")).unwrap()
-    );
+    let base: Value = serde_json::from_str(include_str!("../src/dashboard/schema.json")).unwrap();
+    let fields = settings["schema"].as_array().unwrap();
+    assert_eq!(fields.len(), base.as_array().unwrap().len());
+    for (field, spec) in fields.iter().zip(base.as_array().unwrap()) {
+        for (k, v) in spec.as_object().unwrap() {
+            assert_eq!(&field[k], v);
+        }
+        assert!(field.get("default").is_some());
+    }
     assert_eq!(settings["values"]["dashboard_web.port"], port);
     assert_eq!(settings["values"]["device_brightness"], 80);
     assert_eq!(settings["values"]["device_model"], "D200");
@@ -2253,5 +2258,96 @@ fn icon_burst_alongside_settings_and_layout_does_not_block_later_requests() {
     assert_eq!(
         get(port, "/api/deck")["slots"].as_array().unwrap().len(),
         14
+    );
+}
+
+#[test]
+fn market_settings_use_shared_defaults_and_apply_complete_patches_atomically() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let before = deck.disk();
+    let settings = get(port, "/api/settings");
+    let values = &settings["values"];
+    let schema = settings["schema"].as_array().unwrap();
+    let spec = |path: &str| schema.iter().find(|s| s["path"] == path).unwrap();
+    assert_eq!(
+        values["market.views"],
+        json!(["top", "kosdaq", "movers", "portfolio", "sectors", "macro"])
+    );
+    assert_eq!(values["market.views"], spec("market.views")["options"]);
+    assert_eq!(values["market.sectors"].as_array().unwrap().len(), 10);
+    assert_eq!(values["market.movers_count"], 5);
+    assert_eq!(
+        values["market.macro"].as_array().unwrap(),
+        &spec("market.macro")["options"].as_array().unwrap()[..10]
+    );
+    let indicators = spec("market.macro")["indicators"].as_array().unwrap();
+    assert_eq!(indicators.len(), 13);
+    for (i, item) in indicators.iter().enumerate() {
+        assert_eq!(item["id"], spec("market.macro")["options"][i]);
+    }
+    assert_eq!(
+        get(port, "/api/market/sectors"),
+        json!({"state":"disabled","names":[],"complete":false,"updated_at":null})
+    );
+    request(port, "POST", "/api/market/sectors", None, 404);
+    assert_eq!(deck.disk(), before);
+    for (path, bad) in [
+        ("market.views", json!([])),
+        ("market.views", json!(["macro", "macro"])),
+        ("market.views", json!(["missing"])),
+        ("market.macro", json!(["unknown"])),
+        ("market.macro", json!([])),
+        ("market.macro", spec("market.macro")["options"].clone()),
+        ("market.movers_count", json!(0)),
+        ("market.movers_count", json!(6)),
+        ("market.movers_count", json!(2.5)),
+        ("market.portfolio", json!(["00000A"])),
+        ("market.portfolio", json!(["000001", "000001"])),
+        ("market.sectors", json!([" "])),
+        ("market.sectors", json!(vec!["foo"; 11])),
+    ] {
+        let problem = api(
+            port,
+            "PUT",
+            "/api/settings",
+            json!({"values":{(path):bad,"market.enabled":true}}),
+            422,
+        );
+        assert!(problem["errors"][path].is_string());
+        assert_eq!(deck.disk(), before);
+    }
+    let patch = json!({"market.views":["portfolio","sectors","macro"],"market.sectors":["호텔,레스토랑,레저","은행"],
+                     "market.portfolio":["005930"],"market.macro":["gold","wti"],"market.movers_count":3});
+    let saved = api(port, "PUT", "/api/settings", json!({"values":patch}), 200);
+    for (key, value) in patch.as_object().unwrap() {
+        assert_eq!(&saved["values"][key], value);
+    }
+    assert_eq!(deck.disk()["market"]["sectors"][0], "호텔,레스토랑,레저");
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"market.sectors":[]}}),
+        200,
+    );
+    assert_eq!(
+        get(port, "/api/settings")["values"]["market.sectors"],
+        json!([])
+    );
+    let mut legacy = deck.disk();
+    legacy["market"]["portfolio"] = json!(vec!["old"; 11]);
+    std::fs::write(&deck.config, legacy.to_string()).unwrap();
+    api(
+        port,
+        "PUT",
+        "/api/settings",
+        json!({"values":{"market.movers_count":2}}),
+        200,
+    );
+    assert_eq!(
+        deck.disk()["market"]["portfolio"],
+        legacy["market"]["portfolio"]
     );
 }

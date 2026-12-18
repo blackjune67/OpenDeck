@@ -1,3 +1,4 @@
+import MarketSettings from "./market/MarketSettings.jsx";
 import Updates from "./Updates.jsx";
 import { useNativeDraft } from "../../shared/nativeUpdates.js";
 import React from "react";
@@ -105,7 +106,8 @@ export function SettingsView({ onUnsaved = () => {} }) {
   React.useEffect(() => centerTab(tab), [tab, !!(data && base)]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (!focusPath) return;
-    focusById(controlId(focusPath));
+    const marketOff = focusPath.startsWith("market.") && (draft["market.enabled"] ?? base?.["market.enabled"]) !== true;
+    focusById(controlId(marketOff ? "market.enabled" : focusPath));
     setFocusPath(null);
   }, [focusPath]);
 
@@ -209,7 +211,11 @@ export function SettingsView({ onUnsaved = () => {} }) {
   );
 
   const q = query.trim();
-  const found = (spec) => matches(q, spec.path, [t.setting(spec.path), t.help(spec.path), other.setting(spec.path), other.help(spec.path)]);
+  const found = (spec) => matches(q, spec.path, [
+    t.setting(spec.path), t.help(spec.path), other.setting(spec.path), other.help(spec.path),
+    ...(spec.path === "market.views" ? spec.options.flatMap((id) => [t("market.view." + id), other("market.view." + id)]) : []),
+    ...(spec.indicators || []).map((item) => item.label),
+  ]);
   const showClaude = q ? matches(q, "claude statusline", [t("claude.title"), other("claude.title"), "클로드"]) : current === "integrations";
   // The Agy host is edited in its connection dialog. Both keys find the same row.
   const connections = (tabs.find((x) => x.id === "integrations")?.items || []).filter((s) => {
@@ -303,7 +309,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
                     <header className="group-head">
                       <h2 className="card-title"><Icon name={r.tab.icon} />{t.tab(r.tab.id)}</h2>
                     </header>
-                    {r.specs.map((s) => row(s, { jump: r.tab.id, showPath: true }))}
+                    {r.specs.map((s) => r.tab.id === "market" ?
+                      <button key={s.path} type="button" className="market-result row-name row-jump"
+                              onClick={() => reveal(s.path)}>{t.setting(s.path)}<Icon name="arrowRight" /></button>
+                      : row(s, { jump: r.tab.id, showPath: true }))}
                   </section>
                 ))}
               </>
@@ -314,7 +323,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
             {integrations}
             {shown.id === "general" && <Updates />}
             {(items.length > 0 || shown.advanced.length > 0) && <div className="card group">
-              {items.map((s) => row(s))}
+              {shown.id === "market" ? <>
+                {items.filter((s) => !META[s.path]?.dependsOn).map((s) => row(s))}
+                <MarketSettings specs={items} {...{ values, server, draft, errors, setValue, saving, focusPath }} names={data.market_names} />
+              </> : items.map((s) => row(s))}
               {shown.advanced.length > 0 && (
                 <div className={`advanced${openAdv ? " is-open" : ""}`}>
                   <button type="button" className="advanced-toggle" aria-expanded={openAdv} aria-controls={`advanced-${shown.id}`}

@@ -2,8 +2,9 @@
 
 use super::{App, Feed, Intent, Page, HOME_ITEMS};
 use crate::deck::Event;
+use crate::features::market;
 use crate::features::usage;
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use crate::system::controls::{self, Action, LEVELS};
 use crate::util;
 use serde_json::Value;
@@ -81,8 +82,8 @@ impl App {
             None
         };
         let mut feeds = vec![Feed::Limits, Feed::Machines(machine)];
-        if self.nav.page == Page::Stocks {
-            feeds.push(Feed::Market(self.nav.view));
+        if let Some(feed @ Feed::Market(_)) = self.page_feed() {
+            feeds.push(feed);
         }
         feeds.into_iter().map(Intent::Refresh).collect()
     }
@@ -93,6 +94,7 @@ impl App {
             self.nav.page,
             self.nav.layout_page,
             self.nav.folder_path.len(),
+            self.nav.view,
         );
         let intents = self.dispatch(e, extra);
         if before
@@ -100,6 +102,7 @@ impl App {
                 self.nav.page,
                 self.nav.layout_page,
                 self.nav.folder_path.len(),
+                self.nav.view,
             )
         {
             self.cancel_presses();
@@ -209,8 +212,12 @@ impl App {
                 vec![Intent::Brightness((self.bright_idx + 1) % LEVELS.len())]
             }
             (Page::Stocks, 11 | 13) => {
-                self.nav.view = (self.nav.view + 1) % market::VIEWS.len();
-                self.data.market[self.nav.view].quotes = None;
+                let Some(next) = market::Settings::read(&self.cfg["market"]).next(self.nav.view)
+                else {
+                    return vec![];
+                };
+                self.nav.view = next;
+                self.nav.market_visited = true;
                 vec![Intent::Refresh(Feed::Market(self.nav.view))]
             }
             (_, 11) => {
@@ -245,10 +252,20 @@ impl App {
                 }
                 _ => vec![],
             },
-            Page::Stocks => match i {
-                0..=9 => vec![Intent::OpenHeatTab],
-                _ => vec![],
-            },
+            Page::Stocks => {
+                let settings = market::Settings::read(&self.cfg["market"]);
+                let view = self.nav.view;
+                let quotes = self.data.market[view].quotes.as_deref().unwrap_or_default();
+                if settings.enabled
+                    && market::slots(view, quotes, settings.movers_count).any(|(slot, q)| {
+                        slot == usize::from(i) && !q.unavailable && !q.name.is_empty()
+                    })
+                {
+                    vec![Intent::OpenHeatTab]
+                } else {
+                    vec![]
+                }
+            }
             Page::MachineDetail => match i {
                 7..=9 => self.device_press(i, held),
                 _ => vec![],

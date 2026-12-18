@@ -183,3 +183,43 @@ fn login_toasts_keep_their_text() {
     let lines: Vec<_> = wide.0.iter().map(|w| w.0.as_str()).collect();
     assert_eq!(lines, ["AGY", "Log in in Terminal", "then quit agy"]);
 }
+
+#[test]
+fn late_market_updates_match_only_enabled_views_with_the_same_parameters() {
+    use crate::{app::Page, features::market::Snapshot};
+    let (_dir, mut rt, mut app) =
+        rig(json!({"ui_lang":"ko","market":{"enabled":true,"views":["portfolio","sectors"]}}));
+    app.go(Page::Stocks);
+    let old = app.cfg.clone();
+    app.cfg["market"]["views"] = json!(["sectors", "portfolio"]);
+    rt.reload_config(&mut app, &old).unwrap();
+    let result = |v| {
+        Update::Collected(
+            Feed::Market(v),
+            old.clone(),
+            Box::new(Update::Market(
+                v,
+                Snapshot {
+                    breadth: (1, 2),
+                    ..Default::default()
+                },
+            )),
+        )
+    };
+    rt.pending.insert(Feed::Market(4));
+    rt.update(&mut app, result(4));
+    assert_eq!(app.nav().view, 3);
+    assert_eq!(app.data.market[4].breadth, (1, 2));
+    let previous = app.cfg.clone();
+    app.cfg["market"]["views"] = json!(["sectors"]);
+    app.cfg["market"]["sectors"] = json!(["은행"]);
+    rt.reload_config(&mut app, &previous).unwrap();
+    for view in [3, 4] {
+        rt.pending.insert(Feed::Market(view));
+        rt.update(&mut app, result(view));
+        assert_eq!(app.data.market[view].breadth, (0, 0));
+    }
+    rt.refresh(&app, Feed::Market(3));
+    assert_eq!(app.nav().view, 4);
+    assert!(rt.pending.is_empty());
+}

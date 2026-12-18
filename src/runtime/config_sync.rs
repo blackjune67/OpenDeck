@@ -55,22 +55,26 @@ impl Runtime {
         synced
     }
 
-    /// 증시 캐시를 비우고, 설정이 바뀐 조회만 다시 요청한 뒤 앱 상태를 맞춘다.
+    /// 현재 보기를 먼저 확정한 뒤 변경된 대상만 다시 요청한다.
     pub(super) fn reload_config(&mut self, app: &mut App, previous: &Value) -> Result<()> {
-        if Feed::Market(0).config_changed(previous, &app.cfg) {
-            self.market = Default::default();
-            app.data.market = Default::default();
-        }
+        let old_view = app.nav().view;
+        apply_config(app, previous, self.deck.as_mut())?;
+        self.dashboard
+            .live
+            .market
+            .set_enabled(app.cfg["market"]["enabled"] == true);
         if self.deck.is_some() {
             for intent in app.refreshes() {
                 if let Intent::Refresh(feed) = intent {
-                    if feed.config_changed(previous, &app.cfg) {
+                    if feed.config_changed(previous, &app.cfg)
+                        || matches!(feed, Feed::Market(id) if id != old_view)
+                    {
                         self.refresh(app, feed);
                     }
                 }
             }
         }
-        apply_config(app, previous, self.deck.as_mut())
+        Ok(())
     }
 }
 

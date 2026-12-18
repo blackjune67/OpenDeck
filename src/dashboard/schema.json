@@ -171,15 +171,38 @@
     "group": "market"
   },
   {
+    "path": "market.views",
+    "type": "string_list",
+    "min": 1,
+    "max": 6,
+    "group": "market"
+  },
+  {
+    "path": "market.movers_count",
+    "type": "int",
+    "min": 1,
+    "max": 5,
+    "default": 5,
+    "group": "market"
+  },
+  {
     "path": "market.portfolio",
     "type": "string_list",
+    "max": 10,
     "default": [],
     "group": "market"
   },
   {
     "path": "market.sectors",
     "type": "string_list",
-    "default": [],
+    "max": 10,
+    "group": "market"
+  },
+  {
+    "path": "market.macro",
+    "type": "string_list",
+    "min": 1,
+    "max": 10,
     "group": "market"
   },
   {
