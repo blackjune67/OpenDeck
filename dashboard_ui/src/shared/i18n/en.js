@@ -1,6 +1,14 @@
 // English dashboard text. Keys missing in ko.js fall back to these.
 
 export const MESSAGES = {
+  "updates.title": "App updates",
+  "updates.check": "Check for updates",
+  "updates.checks": "Automatically check for updates",
+  "updates.downloads": "Automatically download and install",
+  "updates.help": "Changes apply immediately on this Mac. Automatic updates can install when you quit OpenDeck.",
+  "updates.local": "Update checks are disabled in local test builds.",
+  "updates.community": "Quit OpenDeck and replace it using a new DMG. For Homebrew installs, run brew upgrade --cask opendeck.",
+  "updates.failed": "Updates are unavailable. Try again later.",
   "home.destination": "Destination",
   "home.parentTarget": "Parent ({name})",
   "home.firstFree": "First free slot",

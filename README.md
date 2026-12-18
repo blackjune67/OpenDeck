@@ -6,13 +6,40 @@ OpenDeck turns your **Ulanzi D200 or D200X** into a Mac launcher and status disp
 
 > A big thank-you to [@jakeparkcolde](https://github.com/jakeparkcolde) for creating [AgentDeck](https://github.com/jakeparkcolde/agentdeck). OpenDeck began as a Rust port of AgentDeck.
 
-## Install from a DMG
+## Installation
 
-The menu bar app supports **Apple Silicon Macs running macOS 26 or 27**. If you already have an OpenDeck disk image, you can skip the source build.
+OpenDeck supports **Apple Silicon Macs running macOS 26 or 27**. Quit Ulanzi Studio and any running copy of OpenDeck. Choose one installation method. Both use the same community DMG, which has not been notarized by Apple.
 
-1. Quit Ulanzi Studio and stop any terminal instance of OpenDeck with `Ctrl+C`.
+### DMG
+
+1. Download the DMG and `SHA256SUMS` from the same [GitHub release](https://github.com/blackjune67/OpenDeck/releases). Run `shasum -a 256 -c SHA256SUMS` in the download directory to check the file.
 2. Open the DMG, drag **OpenDeck** to **Applications** and eject the disk image.
-3. Launch **OpenDeck** from Applications. The dashboard opens in the app’s settings window. Closing the window leaves the deck running. Choose **Settings…** from the menu bar grid icon to reopen it. Before replacing the app during an update, choose **Quit OpenDeck** from the same menu.
+3. To update, choose **Quit OpenDeck** from the menu bar and replace the app from a new DMG.
+
+### Homebrew
+
+Available after the first public release. With [Homebrew](https://brew.sh/) installed, add the [project tap](https://github.com/blackjune67/homebrew-tap), review the Cask and trust just OpenDeck. If switching from a DMG, quit OpenDeck and move the existing app out of Applications first. Leave the settings directory in place.
+
+```sh
+brew tap blackjune67/tap
+brew trust --cask blackjune67/tap/opendeck
+brew install --cask opendeck
+```
+
+For subsequent updates, quit OpenDeck and run the following commands. Homebrew verifies the DMG checksum.
+
+```sh
+brew update
+brew upgrade --cask opendeck
+```
+
+Remove the app with `brew uninstall --cask opendeck`. Your settings are preserved.
+
+### First launch
+
+Open **OpenDeck** from Applications once. If macOS blocks the launch because it cannot verify the developer, check the source and proceed only if you trust the download. Go to **System Settings → Privacy & Security → Security → Open Anyway**. Confirm that the app is OpenDeck. Do not override malware or damaged-file alerts. [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445)
+
+Closing the settings window leaves the deck running. Choose **Settings…** from the menu bar grid icon to reopen it.
 
 The app uses `~/Library/Application Support/OpenDeck/config.json`. It starts with default settings and never imports the CLI file automatically. To reuse a CLI layout, quit both versions, back up the app’s config, then copy your CLI config into that folder as `config.json`. If Claude Code is linked to the CLI, disconnect it there before switching and reconnect it from the installed app.
 
@@ -137,7 +164,7 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
 
 The filename uses the version in `Cargo.toml`. See the [versioning and release policy (Korean)](VERSIONING.md). Verification mounts the image, copies the app into a temporary folder and tests the packaged service with isolated settings and no physical deck.
 
-The default build uses an ad hoc signature for local testing. For distribution, set `DEVELOPER_ID_APPLICATION` to the full signing identity and `NOTARY_PROFILE` to a stored `notarytool` Keychain profile before running the build. With both set, the script signs the app and DMG, submits the DMG to Apple for [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and staples the ticket.
+Run `./packaging/macos/build.sh --community` to build the community DMG and Homebrew Cask together. The [release guide (Korean)](RELEASE.md) covers testing, publishing and optional future Apple notarization.
 
 ## License
 

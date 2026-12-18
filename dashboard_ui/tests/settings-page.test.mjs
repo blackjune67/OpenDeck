@@ -397,3 +397,31 @@ test("a saved tab that no longer exists opens General", async (t) => {
     await act(async () => s.ui.unmount());
   }
 });
+
+test("macOS update preferences stay out of HTTP settings and draft changes reach the app", async (t) => {
+  delete store["opendeck.settingsTab"];
+  const messages = [];
+  const state = { enabled: true, checks: false, downloads: false, version: "1.2.3" };
+  const browser = globalThis.window;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.webkit = { messageHandlers: { openDeckUpdates: {
+    async postMessage(message) {
+      messages.push(message);
+      if (["checks", "downloads"].includes(message.action)) state[message.action] = message.value;
+      return { ...state };
+    },
+  } } };
+  const s = await setup(t);
+  t.after(() => { delete globalThis.webkit; globalThis.window = browser; });
+  const toggle = id => s.all(p => p.id === "update-" + id)[0];
+  assert.equal(toggle("downloads").props.disabled, true);
+  await s.change(toggle("checks"), true);
+  assert.equal(toggle("downloads").props.disabled, false);
+  await s.change(toggle("downloads"), true);
+  assert.equal(toggle("downloads").props.checked, true);
+  assert.equal(s.dirty(), false);
+  assert.equal(s.requests.length, 0);
+  await s.click(s.tab("device"));
+  await s.change(s.control("feature_page_switching"), true);
+  assert.ok(messages.some(m => m.action === "draft" && m.value));
+});

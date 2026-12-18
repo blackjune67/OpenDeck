@@ -6,13 +6,40 @@ OpenDeck은 **Ulanzi D200 또는 D200X**를 Mac용 앱 실행기와 상태판으
 
 > [AgentDeck](https://github.com/jakeparkcolde/agentdeck)을 만들어 주신 [@jakeparkcolde](https://github.com/jakeparkcolde)님께 감사드립니다. OpenDeck은 AgentDeck을 Rust로 옮기는 작업에서 출발했습니다.
 
-## DMG로 설치하기
+## 설치하기
 
-메뉴 막대 앱은 **macOS 26 또는 27을 사용하는 Apple Silicon Mac**에서 실행할 수 있어요. DMG 파일이 있다면 소스 빌드 단계는 건너뛰세요.
+**Apple Silicon Mac과 macOS 26 또는 27**을 지원해요. Ulanzi Studio와 실행 중인 OpenDeck을 종료하고 두 방법 중 하나를 선택하세요. 두 방법 모두 같은 DMG를 사용하며, 현재 커뮤니티 배포본은 Apple 공증을 받지 않았어요.
 
-1. Ulanzi Studio를 종료하세요. 터미널에서 실행 중인 OpenDeck도 `Ctrl+C`로 종료하세요.
-2. DMG를 열어 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그하고 디스크 이미지를 추출하세요.
-3. 응용 프로그램에서 **OpenDeck**을 실행하면 앱의 설정 창이 열려요. 창을 닫아도 덱은 계속 작동해요. 다시 열려면 메뉴 막대의 격자 아이콘에서 **설정…**을 선택하세요. 업데이트할 때는 같은 메뉴에서 **OpenDeck 종료**를 선택한 뒤 앱을 교체하세요.
+### DMG
+
+1. [GitHub Releases](https://github.com/blackjune67/OpenDeck/releases)에서 같은 버전의 DMG와 `SHA256SUMS`를 받으세요. 두 파일을 받은 폴더에서 `shasum -a 256 -c SHA256SUMS`로 일치 여부를 확인하세요.
+2. DMG를 열고 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그한 뒤 디스크 이미지를 추출하세요.
+3. 업데이트할 때는 메뉴 막대에서 **OpenDeck 종료**를 선택한 뒤 새 DMG의 앱으로 교체하세요.
+
+### Homebrew
+
+첫 공개 후 [Homebrew](https://brew.sh/)에서 사용할 수 있어요. 처음에는 [전용 설치 저장소](https://github.com/blackjune67/homebrew-tap)를 등록하고 내용을 확인한 뒤 OpenDeck Cask만 신뢰하세요. 이미 DMG로 설치했다면 앱을 종료하고 기존 앱을 응용 프로그램 폴더 밖으로 옮긴 뒤 진행하세요. 설정 폴더는 그대로 두세요.
+
+```sh
+brew tap blackjune67/tap
+brew trust --cask blackjune67/tap/opendeck
+brew install --cask opendeck
+```
+
+이후에는 OpenDeck을 종료하고 아래 명령으로 업데이트하세요. Homebrew가 다운로드한 DMG의 SHA-256을 자동으로 확인해요.
+
+```sh
+brew update
+brew upgrade --cask opendeck
+```
+
+삭제할 때는 `brew uninstall --cask opendeck`을 사용하세요. 개인 설정은 남아 있어요.
+
+### 처음 실행할 때
+
+응용 프로그램에서 **OpenDeck**을 한 번 열어 보세요. 개발자를 확인할 수 없다는 이유로 열리지 않으면 출처를 신뢰하는 경우에만 **시스템 설정 → 개인정보 보호 및 보안 → 보안 → 그래도 열기**를 선택하세요. 표시된 앱 이름이 OpenDeck인지 확인하고 승인을 마치세요. 악성 소프트웨어나 파일 손상 경고가 나오면 진행하지 마세요. [Apple의 앱 열기 안내](https://support.apple.com/ko-kr/102445)
+
+설정 창을 닫아도 덱은 계속 작동해요. 메뉴 막대의 격자 아이콘에서 **설정…**을 선택하면 다시 열 수 있어요.
 
 앱은 `~/Library/Application Support/OpenDeck/config.json`에 기본 설정을 만들어요. 터미널에서 쓰던 설정은 자동으로 가져오지 않아요. 기존 배치를 옮기려면 두 버전을 모두 종료하고 앱 설정 파일을 백업한 뒤, 기존 설정 파일을 위 폴더에 `config.json`으로 복사하세요. Claude Code를 연동했다면 전환 전에 기존 대시보드에서 연동을 해제하고, 설치한 앱에서 다시 연동하세요.
 
@@ -137,7 +164,7 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
 
 파일 이름에는 `Cargo.toml`의 버전이 들어가요. 다음 배포 번호를 정할 때는 [버전 및 배포 규칙](VERSIONING.md)을 참고하세요. 검증 스크립트는 DMG를 마운트하고 앱을 임시 폴더에 복사한 뒤, 실제 기기 없이 별도 설정으로 앱에 포함된 서비스를 시험해요.
 
-기본 빌드는 로컬 테스트용 임시 서명을 사용해요. 배포용 빌드에서는 `DEVELOPER_ID_APPLICATION`에 서명 인증서의 전체 이름을, `NOTARY_PROFILE`에 키체인에 저장한 `notarytool` 프로필 이름을 설정하세요. 두 값이 모두 있으면 스크립트가 앱과 DMG에 서명하고 Apple에 DMG를 제출해 [공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)을 받은 뒤 공증 티켓을 첨부해 파일을 완성해요.
+공증 없이 배포할 DMG와 Homebrew Cask를 함께 만들려면 `./packaging/macos/build.sh --community`를 실행하세요. 검증 및 GitHub 공개 방법과 추후 Apple 공증 절차는 [배포 안내](RELEASE.md)를 참고하세요.
 
 ## 라이선스
 

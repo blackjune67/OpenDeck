@@ -1,6 +1,14 @@
 // 한국어 대시보드 문구. 없는 키는 en.js 문구를 쓴다.
 
 export const MESSAGES = {
+  "updates.title": "앱 업데이트",
+  "updates.check": "업데이트 확인",
+  "updates.checks": "업데이트 자동 확인",
+  "updates.downloads": "자동 다운로드 및 설치",
+  "updates.help": "변경 사항은 이 Mac에 바로 적용됩니다. 자동 설치를 켜면 앱을 종료할 때 업데이트할 수 있습니다.",
+  "updates.local": "로컬 테스트 빌드에서는 업데이트를 확인하지 않습니다.",
+  "updates.community": "앱을 종료하고 새 DMG로 교체하세요. Homebrew로 설치했다면 brew upgrade --cask opendeck 명령을 사용하세요.",
+  "updates.failed": "업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
   "home.destination": "대상",
   "home.parentTarget": "상위 ({name})",
   "home.firstFree": "첫 번째 빈칸",

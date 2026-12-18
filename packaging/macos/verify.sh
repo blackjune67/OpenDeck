@@ -3,6 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=${1:?Pass the path to an OpenDeck DMG}
+case ${2:-} in
+    ""|--release|--community) ;;
+    *) echo "Unknown verification mode" >&2; exit 1 ;;
+esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/opendeck-test.XXXXXXXX")
 mount="$work/disk"
 mounted=no
@@ -17,6 +21,9 @@ hdiutil verify -quiet "$image"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$image"
 mounted=yes
 [[ $(readlink "$mount/Applications") == /Applications ]]
+if [[ ${2:-} == --community ]]; then
+    cmp packaging/macos/INSTALL.txt "$mount/INSTALL.txt"
+fi
 app="$work/Test Apps/OpenDeck.app"
 mkdir -p "$work/Test Apps" "$work/home"
 ditto "$mount/OpenDeck.app" "$app"
@@ -25,6 +32,35 @@ mounted=no
 
 codesign --verify --deep --strict "$app"
 contents="$app/Contents"
+plist="$contents/Info.plist"
+version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+for key in CFBundleShortVersionString CFBundleVersion; do
+    [[ $(plutil -extract "$key" raw "$plist") == "$version" ]]
+done
+if [[ ${2:-} == --community ]]; then
+    [[ $(plutil -extract OpenDeckCommunityBuild raw "$plist") == true ]]
+    [[ ! -e "$contents/Frameworks/Sparkle.framework" ]]
+    for executable in "$app" "$contents/Helpers/opendeck"; do
+        codesign -dv "$executable" 2>&1 | grep -F 'Signature=adhoc'
+    done
+elif [[ ${2:-} == --release ]]; then
+    if plutil -extract OpenDeckLocalBuild raw "$plist" >/dev/null 2>&1 ||
+       plutil -extract OpenDeckCommunityBuild raw "$plist" >/dev/null 2>&1; then
+        echo "Non-notarized build rejected." >&2
+        exit 1
+    fi
+    for key in CFBundleIdentifier SUFeedURL SUPublicEDKey SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+        [[ $(plutil -extract "$key" raw "$plist") == "$(plutil -extract "$key" raw packaging/macos/Info.plist)" ]]
+    done
+    [[ -s "$contents/Frameworks/Sparkle.framework/Sparkle" ]]
+    otool -L "$contents/MacOS/OpenDeck" | grep -F '@rpath/Sparkle.framework/'
+    spctl --assess --type execute -v "$app"
+    team=$(codesign -dv --verbose=4 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+    [[ "$team" =~ ^[A-Z0-9]{10}$ ]]
+    for component in "$contents/Helpers/opendeck" "$contents/Frameworks/Sparkle.framework"; do
+        [[ $(codesign -dv --verbose=4 "$component" 2>&1 | sed -n 's/^TeamIdentifier=//p') == "$team" ]]
+    done
+fi
 [[ $(plutil -extract LSMinimumSystemVersion raw "$contents/Info.plist") == 26.0 ]]
 [[ -s "$contents/Resources/OpenDeck.icns" ]]
 [[ -z $(find "$contents" -name config.json -print -quit) ]]

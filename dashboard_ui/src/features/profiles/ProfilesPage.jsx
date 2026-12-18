@@ -1,3 +1,4 @@
+import { useNativeDraft } from "../../shared/nativeUpdates.js";
 import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
@@ -72,6 +73,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const [clash, setClash] = React.useState(null); // 저장 충돌: { latest, token, mine, theirs, both }
   const [replaced, setReplaced] = React.useState(null); // 같은 ID로 다시 만들어진 프로필에 저장하려 한 경우의 ID
 
+  useNativeDraft(dirty);
   React.useEffect(() => { onDirty?.(dirty); }, [dirty]);
   // "Created again" belongs to the draft that hit it: once no changes are left, it is over.
   React.useEffect(() => { if (!dirty) setReplaced(null); }, [dirty]);

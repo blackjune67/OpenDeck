@@ -1,10 +1,11 @@
 import AppKit
 
-@main
+@main @MainActor
 final class OpenDeck: NSObject, NSApplicationDelegate {
     private let service = DeckService(home: FileManager.default.homeDirectoryForCurrentUser)
     private var item: NSStatusItem?
     private var settings: SettingsWindow?
+    private let updates = Updates()
     private var failed = false
 
     static func main() {
@@ -34,6 +35,8 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
         }
         add(label("Settings…", "설정…"), #selector(openSettings), ",")
+        updates.install(in: menu)
+        add(label("About OpenDeck", "OpenDeck 정보"), #selector(about))
         add(label("Show Settings Folder", "설정 폴더 보기"), #selector(showFolder))
         menu.addItem(.separator())
         add(label("Quit OpenDeck", "OpenDeck 종료"), #selector(quit), "q")
@@ -58,7 +61,7 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         if let url = service.dashboard {
-            if settings == nil { settings = SettingsWindow(url: url) }
+            if settings == nil { settings = SettingsWindow(url: url, updates: updates) }
             settings?.present()
         } else {
             alert(label("The dashboard is unavailable. Check dashboard_web.enabled and the port in config.json, then restart OpenDeck.",
@@ -68,6 +71,10 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showFolder() { NSWorkspace.shared.open(service.directory) }
+    @objc private func about() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func alert(_ message: String, offerFolder: Bool = false) {
@@ -85,6 +92,16 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
         failed = true
         alert(message, offerFolder: true)
         NSApp.terminate(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !failed, updates.hasDraft else { return .terminateNow }
+        settings?.present()
+        let dialog = NSAlert()
+        dialog.messageText = label("Discard unsaved changes?", "저장하지 않은 변경 사항을 버릴까요?")
+        dialog.addButton(withTitle: label("Keep Editing", "계속 편집"))
+        dialog.addButton(withTitle: label("Discard and Quit", "버리고 종료"))
+        return dialog.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) { service.stop() }

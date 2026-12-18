@@ -1,3 +1,5 @@
+import Updates from "./Updates.jsx";
+import { useNativeDraft } from "../../shared/nativeUpdates.js";
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
@@ -82,6 +84,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
   const [focusPath, setFocusPath] = React.useState(null);
 
   const dirty = Object.keys(draft).length > 0;
+  useNativeDraft(dirty);
   const server = data?.values;
   // Follow the server while nothing is being edited; during an edit keep the start values.
   React.useEffect(() => {
@@ -304,6 +307,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
           <section id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${current}`} className="settings">
             {t.tabDesc(shown.id) && <p className="view-desc">{t.tabDesc(shown.id)}</p>}
             {integrations}
+            {shown.id === "general" && <Updates />}
             {(items.length > 0 || shown.advanced.length > 0) && <div className="card group">
               {items.map((s) => row(s))}
               {shown.advanced.length > 0 && (

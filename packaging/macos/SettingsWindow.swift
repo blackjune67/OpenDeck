@@ -10,7 +10,7 @@ final class SettingsWindow: NSWindow, WKNavigationDelegate, WKUIDelegate {
     private let dashboard: URL
     private let webView = WKWebView()
 
-    init(url: URL) {
+    init(url: URL, updates: Updates) {
         dashboard = url
         let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1180, height: 840)
         let rect = NSRect(x: 0, y: 0, width: min(1180, available.width - 40),
@@ -25,6 +25,7 @@ final class SettingsWindow: NSWindow, WKNavigationDelegate, WKUIDelegate {
         contentView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        updates.attach(to: webView, dashboard: url)
         webView.load(URLRequest(url: dashboard))
     }
 

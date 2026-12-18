@@ -58,23 +58,22 @@ macOS 및 D200·D200X 조합에서 설치, 주요 입력, 설정 저장, 이전 
 1. 변경 내역을 검토해 번호를 정하고 `Cargo.toml`을 수정한다. `cargo check`로 잠금 파일을 갱신하고
    `git diff -- Cargo.toml Cargo.lock`에서 관련 없는 의존성 변경이 없는지 확인한다.
 2. 대시보드를 수정했다면 [README의 개발 안내](README.ko.md)에 따라 테스트하고 `dashboard_dist/`를 다시 빌드한다.
-3. 저장소 루트에서 다음 명령을 실행한다. 외부 배포용은 먼저 [서명과 공증 설정](README.ko.md#dmg-빌드하기)을 완료한다.
+3. 저장소 루트에서 다음 명령을 실행한다. 현재 커뮤니티 배포는 [DMG와 Homebrew 배포 절차](RELEASE.md)를 따른다.
 
 ```sh
 cargo test --locked --all-targets
-./packaging/macos/build.sh
-version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
-./packaging/macos/verify.sh "target/dmg/OpenDeck-${version}-arm64.dmg"
+./packaging/macos/build.sh --community
+./packaging/homebrew/test-cask.sh
 ```
 
 4. 최종 DMG에서 복사한 앱의 두 버전 값이 원본과 일치하는지 확인한다. 새 설치와 기존 설치 양쪽을 시험한다.
-   로컬 임시 서명본은 외부에 배포하지 않는다.
+   커뮤니티 배포본에는 Apple 미공증 사실과 첫 실행 절차를 안내한다. 일반 로컬 테스트용 DMG는 배포하지 않는다.
 5. 검증한 커밋과 태그, DMG, SHA-256, 지원 환경, 변경 사항 및 필요한 사용자 조치를 같은 릴리스에 기록한다.
    현재 CI는 태그 생성과 외부 배포를 수행하지 않는다.
 
 ## 자동 업데이트 도입 시 추가 규칙
 
-**0.1.1에는 업데이트 기능이 없다.** 아래는 DMG 직접 배포를 유지할 때의 도입안이다.
+**0.1.1에는 업데이트 기능이 없다.** 0.2.0 커뮤니티 배포본은 DMG 교체 또는 Homebrew로 업데이트한다. Sparkle은 향후 공증 배포용 빌드에서만 활성화한다. [배포 절차](RELEASE.md)를 따른다.
 기존 사용자는 업데이트 기능을 포함한 버전을 한 번 수동으로 설치해야 한다.
 
 - macOS 메뉴 막대 앱에 [Sparkle 2](https://sparkle-project.org/documentation/)와 **업데이트 확인…** 메뉴를 넣는다.
@@ -84,8 +83,8 @@ version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
   최종 DMG를 대상으로 Sparkle의 `generate_appcast`를 실행해 업데이트 서명과 목록을 만든다.
 - [배포 피드](https://sparkle-project.org/documentation/publishing/)의 `sparkle:version`은 `CFBundleVersion`과 맞춘다.
   이전 배포보다 반드시 커야 한다. 표시 버전과 빌드 번호를 분리할 경우 먼저 빌드 스크립트와 검증 절차를 함께 변경한다.
-- 지원하는 macOS 26·27 범위를 피드에도 반영한다. GitHub Releases에 버전별 DMG를 먼저 올리고
-  다운로드와 서명을 확인한 뒤 GitHub Pages 등의 고정 주소에 `appcast.xml`을 마지막으로 게시한다.
+- 지원하는 macOS 26·27 범위를 피드에도 반영한다. GitHub Releases 초안에 버전별 DMG와
+  `appcast.xml`을 함께 올린다. 다운로드 파일을 대조한 뒤 Latest로 공개해 고정 피드 주소를 갱신한다.
 - 설치 전 저장하지 않은 변경을 확인하고, 앱 종료 시 Rust 프로세스가 USB와 포트를 반환하도록 한다.
   재실행 후 기존 설정, 덱 재연결, 단일 프로세스 실행을 확인한다. 업데이트 실패 시 기존 버전으로 계속 사용할 수 있어야 한다.
 - 공개 전 두 개의 서명된 테스트 빌드로 실제 교체를 검증한다. 같은 버전, 구버전, 지원 범위 밖 OS,
