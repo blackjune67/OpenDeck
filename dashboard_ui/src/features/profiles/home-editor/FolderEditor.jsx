@@ -12,7 +12,11 @@ import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
 const features = ["summary", "machines", "stocks", ...presets["미디어"]];
-const NAV_ICONS = { up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight" };
+const NAV_ICONS = {
+  up: "arrowUp", home: "home", page_prev: "chevronLeft", page_next: "chevronRight",
+  // Media keys show the symbol the deck draws for them.
+  media_previous: "mediaPrevious", media_play_pause: "mediaPlayPause", media_next: "mediaNext", media_mute: "mediaMute",
+};
 
 function FolderIcon({ item }) {
   return <span className="folder-preview" aria-hidden="true">

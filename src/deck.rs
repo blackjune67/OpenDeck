@@ -32,6 +32,8 @@ pub struct Tile {
     pub ratio: Option<f64>,
     pub raw_header: bool,
     pub header_fg: Option<&'static str>,
+    /// A drawn symbol in the middle of the key, with `header` as a small name above it.
+    pub symbol: Option<Symbol>,
 }
 impl Default for Tile {
     fn default() -> Self {
@@ -58,6 +60,7 @@ pub fn tile(
         ratio: None,
         raw_header: false,
         header_fg: None,
+        symbol: None,
     }
 }
 pub type Tiles = BTreeMap<u8, Tile>;
@@ -66,6 +69,8 @@ pub fn blank() -> Tiles {
 }
 
 mod graphics;
+mod symbols;
+pub use symbols::Symbol;
 /// Snapshots retain the original list of text lines. Decorations are drawn on the device.
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -136,8 +141,19 @@ fn house(img: &mut RgbImage, left: f32, baseline: f32, w: f32, fg: Rgb<u8>) {
         let door = y > baseline - h * 0.34 && (x - cx).abs() <= w * 0.11;
         (roof || body) && !door
     };
-    let (x0, x1) = (left.floor() as i32, (left + w).ceil() as i32);
-    let (y0, y1) = (top.floor() as i32, baseline.ceil() as i32);
+    fill(img, (left, top, left + w, baseline), inside, fg);
+}
+
+/// Blends `fg` into `img` wherever `inside` holds within `bounds` (left, top, right, bottom),
+/// with 4x4 supersampling for smooth edges.
+fn fill(
+    img: &mut RgbImage,
+    (left, top, right, bottom): (f32, f32, f32, f32),
+    inside: impl Fn(f32, f32) -> bool,
+    fg: Rgb<u8>,
+) {
+    let (x0, x1) = (left.floor() as i32, right.ceil() as i32);
+    let (y0, y1) = (top.floor() as i32, bottom.ceil() as i32);
     for py in y0.max(0)..y1 {
         for px in x0.max(0)..x1 {
             let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
@@ -233,6 +249,16 @@ impl Renderer {
     }
     fn icon(&self, t: &Tile) -> Result<Vec<u8>> {
         let mut img = RgbImage::from_pixel(196, 196, color(&t.bg));
+        if let Some(symbol) = t.symbol {
+            // The name small at the top, the symbol large below it.
+            self.line(
+                &mut img,
+                &Line(t.header.clone(), 98, 30, 22., "#c0caf5", Align::Center),
+                176.,
+            );
+            symbol.draw(&mut img, 98., 114., color(t.fg));
+            return png(img);
+        }
         if t.app_icon.is_some() || t.folder_color.is_some() {
             if let Some(image) = t.app_icon.as_deref().and_then(crate::apps::decode) {
                 let small = image::imageops::resize(
@@ -657,6 +683,73 @@ mod tests {
         let widest = rows.iter().copied().max().unwrap();
         assert!(widest > 30, "house too small: {widest}px");
         assert!(rows[first + 2] < widest / 2);
+    }
+    #[test]
+    fn media_keys_draw_their_symbol_under_a_small_name() {
+        let renderer = Renderer::new().unwrap();
+        // MEDIA_PNG_DIR=dir writes each key (ko and en) and a strip of all four per language.
+        let out = std::env::var("MEDIA_PNG_DIR").ok();
+        let ids = [
+            "media_previous",
+            "media_play_pause",
+            "media_next",
+            "media_mute",
+        ];
+        for en in [false, true] {
+            let mut strip = RgbImage::from_pixel(196 * 4 + 30, 196, color("#0d0e14"));
+            let mut images = vec![];
+            for (n, id) in ids.iter().enumerate() {
+                let tile = crate::controls::media_tile(id, en).unwrap();
+                let png = renderer.icon(&tile).unwrap();
+                let img = image::load_from_memory(&png).unwrap().into_rgb8();
+                let bg = color(&tile.bg);
+                let ink = |x0: u32, x1: u32, y0: u32, y1: u32| {
+                    (y0..y1)
+                        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                        .filter(|&(x, y)| *img.get_pixel(x, y) != bg)
+                        .count()
+                };
+                // The name sits in a thin band at the top; the symbol fills the middle.
+                assert!(ink(0, 196, 14, 46) > 40, "{id}: no name at the top");
+                let symbol = ink(50, 146, 76, 152);
+                assert!(symbol > 1500, "{id}: symbol too small ({symbol}px)");
+                assert_eq!(ink(0, 196, 158, 196), 0, "{id}: nothing under the symbol");
+                if let Some(dir) = &out {
+                    let lang = if en { "en" } else { "ko" };
+                    std::fs::write(format!("{dir}/{id}-{lang}.png"), &png).unwrap();
+                }
+                image::imageops::replace(&mut strip, &img, (n * 206) as i64, 0);
+                images.push(img);
+            }
+            // Previous and Next mirror each other; the four symbols differ.
+            let (prev, next) = (&images[0], &images[2]);
+            let mirrored = (60..150)
+                .flat_map(|y| (8..188).map(move |x| (x, y)))
+                .filter(|&(x, y)| prev.get_pixel(x, y) != next.get_pixel(196 - 1 - x, y))
+                .count();
+            assert!(
+                mirrored < 200,
+                "previous is not next mirrored: {mirrored}px"
+            );
+            for i in 0..4 {
+                for j in i + 1..4 {
+                    assert_ne!(images[i], images[j], "{} and {} look alike", ids[i], ids[j]);
+                }
+            }
+            if let Some(dir) = &out {
+                let lang = if en { "en" } else { "ko" };
+                let mut bytes = vec![];
+                PngEncoder::new(&mut bytes)
+                    .write_image(
+                        strip.as_raw(),
+                        strip.width(),
+                        strip.height(),
+                        ExtendedColorType::Rgb8,
+                    )
+                    .unwrap();
+                std::fs::write(format!("{dir}/media-keys-{lang}.png"), bytes).unwrap();
+            }
+        }
     }
     #[test]
     fn another_session_cannot_write_until_both_handles_close() {

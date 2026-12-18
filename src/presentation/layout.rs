@@ -25,8 +25,8 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
                     folder.folder_color = Some(key["color"].as_str().unwrap_or("#7aa2f7").into());
                     folder.app_icon = key["icon"].as_str().map(str::to_owned);
                     p.insert(i as u8, folder);
-                } else if let Some(label) = controls::media_label(util::text(key), en) {
-                    p.insert(i as u8, tile("", label, "", "#7aa2f7"));
+                } else if let Some(media) = controls::media_tile(util::text(key), en) {
+                    p.insert(i as u8, media);
                 } else if let Some(nav) = controls::navigation(util::text(key), en) {
                     p.insert(i as u8, nav);
                 } else if let Some(&(_, _, name, sub, color)) =

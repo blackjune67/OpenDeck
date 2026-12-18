@@ -551,11 +551,10 @@ fn quick_setup_folder_keys_render_and_dispatch() {
         (2, "다음 곡", 17),
         (8, "소리 끄기", 7),
     ] {
-        assert_eq!(tiles[&i].title, label);
-        assert!(
-            tiles[&i].header.is_empty(),
-            "no MEDIA caption above {label}"
-        );
+        // The name small at the top and a symbol, with no MEDIA caption.
+        assert_eq!(tiles[&i].header, label);
+        assert!(tiles[&i].title.is_empty());
+        assert!(tiles[&i].symbol.is_some(), "{label} draws its symbol");
         assert!(matches!(app.press(i,Duration::ZERO).as_slice(),
             [Intent::System(controls::Job::Media(k))] if *k == code));
     }
@@ -1301,11 +1300,13 @@ fn profile_key_tiles_follow_the_deck_language() {
             tiles[&0].header,
             if lang == "ko" { "음량" } else { "VOLUME" }
         );
+        // A media key: its name small at the top, its symbol below.
         assert_eq!(
             (tiles[&1].header.as_str(), tiles[&1].title.as_str()),
-            ("", mute),
+            (mute, ""),
             "{lang}"
         );
+        assert_eq!(tiles[&1].symbol, Some(crate::deck::Symbol::Mute));
     }
 }
 
