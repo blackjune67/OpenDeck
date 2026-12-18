@@ -289,7 +289,7 @@ export const MESSAGES = {
   "gif.error.frames_too_large": "The converted frames are too large (average {kb} KB, limit 80 KB). Make it smaller or use simpler colors.",
   "gif.error.busy": "Another GIF is being converted. Try again in a moment.",
   "gif.error.other": "The GIF could not be saved.",
-  "clock.hint": "In a folder, hold the clock for 0.8 seconds to go up. On feature screens, key 14 has its own action.",
+  "clock.hint": "On feature screens, key 14 has its own action.",
   "profiles.nowShowing": "now showing {label} (page {page})",
   "profiles.syncing": "Syncing screen",
   "profiles.syncingHint": "Checking where the deck is.",

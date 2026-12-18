@@ -732,9 +732,41 @@
   color: var(--text-2);
 }
 
-/* The wide key's GIF: a face card like the drawn clocks, then the upload and its notes. */
-.gif-face.is-empty {
-  cursor: default;
+/* The wide key's GIF: a face card like the drawn clocks that opens the file dialog, then the
+   notes that must stay in view. Size and limits are a tooltip on hover or keyboard focus. */
+.gif-face {
+  position: relative;
+}
+.clock-choice .gif-tip {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  box-sizing: border-box;
+  /* The card sits in the left column: span both columns of faces. */
+  width: calc(200% + 8px);
+  padding: 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text-2);
+  box-shadow: var(--float);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  pointer-events: none;
+}
+.clock-choice .gif-tip > span {
+  display: block;
+  padding: 0;
+}
+.gif-face:hover .gif-tip,
+.gif-face:has(:focus-visible) .gif-tip {
+  display: flex;
 }
 /* Wins over `.clock-choice span`, which lays out the caption. */
 .clock-choice .gif-placeholder {
@@ -752,12 +784,6 @@
   display: grid;
   gap: 6px;
   margin: 0 0 10px;
-}
-.gif-upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .gif-facts {
   color: var(--text-2);

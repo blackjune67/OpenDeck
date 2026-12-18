@@ -289,7 +289,7 @@ export const MESSAGES = {
   "gif.error.frames_too_large": "변환한 장면이 너무 커요(평균 {kb}KB, 80KB 이하). 크기를 줄이거나 색을 단순하게 해 주세요.",
   "gif.error.busy": "다른 GIF를 변환하는 중이에요. 잠시 뒤 다시 해 주세요.",
   "gif.error.other": "GIF를 저장하지 못했어요.",
-  "clock.hint": "폴더에서는 시계를 0.8초 이상 누르면 한 단계 위로 이동해요. 기능 화면에서는 14번이 화면별로 동작해요.",
+  "clock.hint": "기능 화면에서는 14번이 화면별로 동작해요.",
   "profiles.nowShowing": "지금 {label} 표시 중 ({page} 페이지)",
   "profiles.syncing": "화면 동기화 중",
   "profiles.syncingHint": "기기가 보여 주는 위치를 확인하고 있어요.",
