@@ -31,8 +31,6 @@ export const MESSAGES = {
   "permission.intro.body": "OpenDeck can send system key presses so macOS shows its usual overlay when you adjust volume or display brightness on the deck.",
   "permission.intro.hint": "You can use the deck without this permission and allow it later in Settings → Device.",
   "permission.intro.later": "Not now",
-  "permission.intro.done": "Done",
-  "permission.intro.allowed": "macOS control permission granted.",
   "permission.title": "macOS control permission",
   "permission.help": "Use the macOS overlay for volume and display brightness changes.",
   "permission.checking": "Checking…",

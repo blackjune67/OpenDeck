@@ -75,14 +75,17 @@ cat > "$work/feed/test.html" <<'HTML'
 </script>
 HTML
 xcrun swiftc -typecheck -warnings-as-errors -target arm64-apple-macosx26.0 -D SPARKLE -F "$work/vendor" \
-    "$src"/{App,Service,SettingsWindow,Updates}.swift
+    "$src"/{App,Service,SettingsWindow,UploadPanel,Updates}.swift
 xcrun swiftc -warnings-as-errors -target arm64-apple-macosx26.0 -D SPARKLE -F "$work/vendor" -framework Sparkle \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    "$src"/{SettingsWindow,Updates,UpdateSmoke}.swift -o "$app/Contents/MacOS/OpenDeck"
+    "$src"/{SettingsWindow,UploadPanel,Updates,UpdateSmoke}.swift -o "$app/Contents/MacOS/OpenDeck"
 plutil -insert SUEnableAutomaticChecks -bool false "$plist"
 plutil -replace CFBundleVersion -string 117 "$plist"
 plutil -replace CFBundleShortVersionString -string 0.2.0 "$plist"
 "$src/sign-community.sh" "$app"
+xcrun swiftc -warnings-as-errors -target arm64-apple-macosx26.0 \
+    "$src"/{UploadPanel,UploadPanelSmoke}.swift -o "$work/test-panel"
+"$work/test-panel"
 export HOME="$work/home" CFFIXED_USER_HOME="$work/home"
 "$app/Contents/MacOS/OpenDeck"
 "$app/Contents/MacOS/OpenDeck" --install
