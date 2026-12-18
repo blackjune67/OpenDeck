@@ -7,6 +7,8 @@
 // types, defaults and ranges. Everything here is presentation: a setting the table
 // does not know still appears, in the tab of its server group.
 
+import { marketProblem } from "./marketSettings.js";
+
 // Tabs in display order. `groups` are the server groups whose unknown settings land here.
 export const TABS = [
   { id: "general", icon: "sliders", groups: ["general"] },
@@ -45,8 +47,11 @@ export const META = {
   external_drives: { tab: "machines" },
 
   "market.enabled": { tab: "market" },
-  "market.portfolio": { tab: "market", widget: "chips", dependsOn: "market.enabled" },
-  "market.sectors": { tab: "market", widget: "chips", dependsOn: "market.enabled" },
+  "market.views": { tab: "market", dependsOn: "market.enabled" },
+  "market.movers_count": { tab: "market", dependsOn: "market.enabled" },
+  "market.macro": { tab: "market", dependsOn: "market.enabled" },
+  "market.portfolio": { tab: "market", dependsOn: "market.enabled" },
+  "market.sectors": { tab: "market", dependsOn: "market.enabled" },
 
   "codex.enabled": { tab: "integrations", connection: "usage" },
   "agy.enabled": { tab: "integrations", connection: "usage" },
@@ -113,6 +118,7 @@ export function blockedBy(path, values) {
 // A browser-side check before saving, worded like the server's errors so the same
 // translations apply. Returns null when the value is fine.
 export function validate(spec, value) {
+  if (spec.group === "market" && spec.type === "string_list") return marketProblem(spec, value);
   if (spec.type === "int" || spec.type === "number") {
     if (value === "" || value === null || value === undefined || typeof value !== "number" || Number.isNaN(value))
       return spec.type === "int" ? "must be an integer" : "must be a number";

@@ -186,6 +186,16 @@ pub fn launch(path: &str) -> bool {
         && util::output(util::run(Command::new("/usr/bin/open").arg(path), "", 10)).is_some()
 }
 
+pub fn open_heattab() {
+    util::osa(
+        r#"tell application "Google Chrome"
+  activate
+  if (count of windows) = 0 then make new window
+  tell front window to make new tab at end of tabs
+end tell"#,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

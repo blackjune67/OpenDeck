@@ -3,7 +3,7 @@
 use super::Runtime;
 use crate::app::{App, Feed, Followup, Intent, Update};
 use crate::features::usage::ProviderId;
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use crate::system::{apps, controls::LEVELS};
 use crate::util;
 use anyhow::Result;
@@ -12,7 +12,7 @@ use serde_json::json;
 impl Runtime {
     /// 배경에서 조회한다. 같은 대상이 진행 중이면 다시 시작하지 않는다.
     pub(crate) fn refresh(&mut self, app: &App, feed: Feed) {
-        if matches!(feed, Feed::Market(_)) && app.cfg["market"]["enabled"] != true {
+        if matches!(feed, Feed::Market(_)) && Some(feed) != app.page_feed() {
             return;
         }
         if !self.pending.insert(feed) {
@@ -22,21 +22,14 @@ impl Runtime {
         let home = self.home.clone();
         let send = self.send.clone();
         let usage = self.dashboard.live.usage.clone();
-        let market = if let Feed::Market(view) = feed {
-            Some(self.market[view].clone())
-        } else {
-            None
-        };
+        let market = self.dashboard.live.market.clone();
         std::thread::spawn(move || {
             let value = match feed {
                 Feed::Limits => Update::Limits(usage.collect(&home, &cfg)),
                 Feed::Machines(detail) => {
                     Update::Machines(detail, machines::collect(&cfg, &home, detail))
                 }
-                Feed::Market(v) => Update::Market(
-                    v,
-                    market.unwrap().lock().unwrap().refresh(v, &cfg["market"]),
-                ),
+                Feed::Market(v) => Update::Market(v, market.refresh(v, &cfg["market"])),
             };
             let _ = send.send(Update::Collected(feed, cfg, Box::new(value)));
         });
@@ -85,7 +78,7 @@ impl Runtime {
                 }
             }
             Intent::OpenHeatTab => {
-                std::thread::spawn(market::open_heattab);
+                std::thread::spawn(apps::open_heattab);
             }
             Intent::Login(id) => {
                 if let Some(cmd) = self.dashboard.live.usage.login_command(id, &cfg) {

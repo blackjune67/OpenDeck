@@ -46,9 +46,12 @@ fn render(
         }
         Page::Stocks => {
             app.data.market[view] = if let Some(v) = fixture {
+                app.cfg["market"]["enabled"] = json!(true);
                 serde_json::from_value(v)?
             } else {
-                market::Market::default().refresh(view, &app.cfg["market"])
+                let collector = market::Market::default();
+                collector.set_enabled(app.cfg["market"]["enabled"] == true);
+                collector.refresh(view, &app.cfg["market"])
             }
         }
         Page::Home => {}

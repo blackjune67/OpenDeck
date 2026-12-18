@@ -1,8 +1,9 @@
 //! 앱 상태. `App`이 활성 설정의 단일 소유자다.
 
 use super::Page;
+use crate::features::market;
 use crate::features::usage;
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use crate::locale;
 use crate::system::controls::{self, LEVELS};
 use serde_json::{json, Value};
@@ -15,7 +16,7 @@ use std::{
 pub struct Data {
     pub(crate) llms: Vec<usage::Llm>,
     pub(crate) machines: Vec<machines::Machine>,
-    pub(crate) market: [market::Snapshot; 6],
+    pub(crate) market: [market::Snapshot; market::VIEWS.len()],
 }
 
 /// 함께 바뀌는 탐색 상태. 밖에서는 [`App::nav`]로 읽기만 한다.
@@ -28,6 +29,7 @@ pub struct Nav {
     pub(crate) layout_page: usize,
     /// 주식 보기
     pub(crate) view: usize,
+    pub(super) market_visited: bool,
     /// 머신 상세의 기기
     pub(crate) device_idx: usize,
 }
@@ -62,7 +64,8 @@ impl App {
                 limit_focus: None,
                 folder_path: Vec::new(),
                 layout_page: 0,
-                view: 0,
+                view: market::Settings::read(&cfg["market"]).current(None),
+                market_visited: false,
                 device_idx: 0,
             },
             bright_idx: controls::level_index(&cfg),
@@ -155,6 +158,27 @@ impl App {
     /// 설정이 바뀐 뒤 앱 상태를 맞춘다. 기기에 보낼 새 밝기가 있으면 돌려준다.
     pub fn apply_config(&mut self, previous: &Value) -> Option<u8> {
         self.reconcile_view(previous);
+        if previous["market"] != self.cfg["market"] {
+            let before = market::Settings::read(&previous["market"]);
+            let after = market::Settings::read(&self.cfg["market"]);
+            let view = self.nav.view;
+            self.nav.view = after.current(self.nav.market_visited.then_some(view));
+            if self.nav.page == Page::Stocks
+                && (view != self.nav.view
+                    || before.changed(&after, view)
+                    || before.next(view) != after.next(view))
+            {
+                self.cancel_presses();
+            }
+            if self.nav.page == Page::Stocks && after.enabled {
+                self.nav.market_visited = true;
+            }
+            for (id, snapshot) in self.data.market.iter_mut().enumerate() {
+                if before.changed(&after, id) {
+                    *snapshot = Default::default();
+                }
+            }
+        }
         if previous["ui_lang"] != self.cfg["ui_lang"] {
             self.en = locale::english(&self.cfg);
         }

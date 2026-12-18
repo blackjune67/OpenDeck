@@ -9,7 +9,7 @@ src/
 ├── app/           # Deck state transitions and intents
 ├── dashboard/     # Web-facing rules and runtime facade
 ├── deck/          # Device graphics and transfer
-├── features/     # Provider-neutral usage feature
+├── features/     # Usage and market models, catalogs and rules
 ├── integrations/ # External data and Claude status-line setup
 ├── presentation/ # Page layout, tiles, clocks, overlays
 ├── runtime/      # Device loop and side-effect execution
@@ -27,6 +27,8 @@ src/
 | Native deck strings | `locale.rs`, `translations.json` (not the dashboard dictionaries) |
 
 ## CONVENTIONS
+- Follow [the shared architecture rules](../ARCHITECTURE.md). When adding a child file to a leaf module, move `name.rs` to `name/mod.rs` and keep the existing parent declaration. See `integrations/claude_statusline/`.
+- Keep related tests beside small units or in the module's `tests.rs` behind `#[cfg(test)]`. Use root `tests/` for public contracts.
 - Keep snapshot and status-line mode selection ahead of live-runtime startup.
 - Trace device changes across `app` (intent), `runtime` (execution), and `system` or `deck` (I/O).
 - Device-only integration tests belong with `hardware_tests.rs`; the attached-device test is ignored by default.

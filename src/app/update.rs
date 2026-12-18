@@ -1,8 +1,9 @@
 //! 배경 작업 결과. 상태에 바로 반영하는 부분과 런타임이 이어서 실행할 부분을 나눈다.
 
 use super::{App, Feed};
+use crate::features::market;
 use crate::features::usage;
-use crate::integrations::{machines, market};
+use crate::integrations::machines;
 use serde_json::Value;
 
 /// 배경 작업이 보낸 결과

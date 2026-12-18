@@ -1,6 +1,32 @@
 // 한국어 대시보드 문구. 없는 키는 en.js 문구를 쓴다.
 
 export const MESSAGES = {
+  "market.full": "{n}개를 모두 선택했어요. 다른 항목을 고르려면 하나를 빼세요.",
+  "market.view.top": "코스피 상위",
+  "market.view.kosdaq": "코스닥 상위",
+  "market.view.movers": "업종 등락",
+  "market.view.portfolio": "내 포트폴리오",
+  "market.view.sectors": "관심 업종",
+  "market.view.macro": "환율·원자재·금리",
+  "market.up": "{name} 위로 이동",
+  "market.down": "{name} 아래로 이동",
+  "market.remove": "{name} 삭제",
+  "market.active": "{n}개 사용",
+  "market.count": "상·하위 각 {n}개",
+  "market.last": "보기는 하나 이상 필요해요. 모두 멈추려면 증시를 끄세요.",
+  "market.legacy": "저장한 값과 기기 표시가 달라질 수 있어요.",
+  "market.fx": "환율",
+  "market.commodity": "원자재",
+  "market.bond": "금리",
+  "market.search": "업종 검색",
+  "market.noResults": "검색 결과가 없어요.",
+  "market.loading": "업종 목록을 불러오는 중…",
+  "market.missing": "찾을 수 없는 업종",
+  "market.disabled": "증시를 켜고 저장하면 전체 목록을 불러와요.",
+  "market.unavailable": "업종 목록을 불러올 수 없어요.",
+  "market.stale": "마지막으로 받은 목록을 표시해요.",
+  "market.code": "종목 코드 6자리",
+  "market.add": "추가",
   "updates.title": "앱 업데이트",
   "updates.check": "업데이트 확인",
   "updates.checks": "업데이트 자동 확인",
@@ -468,6 +494,9 @@ export const GROUPS = {
 };
 
 export const SETTINGS = {
+  "market.views": "주식 보기",
+  "market.movers_count": "업종 등락 개수",
+  "market.macro": "환율·원자재·금리",
   ui_lang: "기기 화면 언어",
   home_layout: "홈 화면 배치",
   log_level: "로그 수준",
@@ -510,6 +539,12 @@ export const OPTIONS = {
 // 서버 오류 문구 → 한국어 (형태가 정해진 것만, 나머지는 원문 그대로)
 // Each rule is (match, translate) => text; translate handles nested messages.
 export const ERRORS = [
+  [/^select at least one item$/, () => "하나 이상 선택하세요."],
+  [/^too many items$/, () => "선택 개수를 초과했어요."],
+  [/^duplicate item$/, () => "이미 추가한 항목이에요."],
+  [/^empty or invalid item$/, () => "빈 항목이나 잘못된 값이 있어요."],
+  [/^expected six digits$/, () => "종목 코드 6자리를 입력하세요."],
+  [/^unknown selection$/, () => "지원하지 않는 항목이 있어요."],
   [/^action must be a non-empty string$/, () => "기능이 비어 있음"],
   [/^unknown action: (.+)$/, (m) => `알 수 없는 기능: ${m[1]}`],
   [/^(.+) is not a directional action \(knob rotation accepts only directional actions\)$/,
@@ -558,6 +593,9 @@ export const TABS = {
 
 // 설정마다 한 줄 도움말
 export const HELP = {
+  "market.views": "기기의 가운데 키와 와이드 키로 넘길 순서예요.",
+  "market.movers_count": "상위와 하위에 같은 개수를 표시해요.",
+  "market.macro": "환율, 원자재와 금리 지표를 선택해요.",
   ui_lang: "자동은 Mac 언어를 따릅니다.",
   device_brightness: "덱 화면에만 적용됩니다.",
   device_model: "오른쪽 위에서 모델을 선택합니다.",

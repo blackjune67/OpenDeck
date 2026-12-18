@@ -1,5 +1,11 @@
 {
   "words": [
+    ["설정에서 증시 켜기", "Enable Market in Settings"],
+    ["설정에서 종목 추가", "Add stocks in Settings"],
+    ["설정에서 업종 선택", "Pick sectors in Settings"],
+    ["증시 꺼짐", "Market off"],
+    ["불러오는 중", "Loading"],
+    ["데이터 없음", "No data"],
     ["두더지 · 순서 · 짝 · 슬롯 · 블랙잭 · 포커 · 경마", "Mole · Memory · Pairs · Slots · BJ · Poker · Race"],
     ["두더지 · 순서 · 짝 · 슬롯 · 블랙잭 · 포커", "Mole · Memory · Pairs · Slots · BJ · Poker"],
     ["두더지 · 순서 기억 · 짝 맞추기 · 슬롯머신", "Mole · Memory · Pairs · Slots"],

@@ -9,6 +9,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
 const schema = JSON.parse(readFileSync(new URL("../../src/dashboard/schema.json", import.meta.url), "utf8"));
+// The Rust facade adds the feature's catalog to these fields at runtime.
+const viewIds = ["top", "kosdaq", "movers", "portfolio", "sectors", "macro"];
+Object.assign(schema.find(s => s.path === "market.views"), { options: viewIds, default: viewIds });
+Object.assign(schema.find(s => s.path === "market.sectors"), { default: ["자동차", "제약"] });
+Object.assign(schema.find(s => s.path === "market.macro"), {
+  default: ["gold", "wti"], options: ["gold", "wti"],
+  indicators: [{ id: "gold", group: "commodity", label: "Gold" }, { id: "wti", group: "commodity", label: "WTI" }],
+});
 const values = () => Object.fromEntries(schema.map((s) => [s.path, structuredClone(s.default)]));
 const settings = (over = {}) => ({ revision: 1, schema, values: { ...values(), ...over } });
 
@@ -304,16 +312,17 @@ test("Agy connects locally or over SSH, and cancel and disconnect never start a 
 
 test("a dependent setting is locked while its switch is off and keeps its draft when switched back off", async (t) => {
   store["opendeck.settingsTab"] = "market";
-  const s = await setup(t, settings({ "market.enabled": false, "market.portfolio": ["AAPL"] }));
-  const chips = () => s.all((p) => p.className === "chip-item").map(s.text).join(" ");
-  assert.equal(s.control("market.portfolio").props.disabled, true);
+  const s = await setup(t, settings({ "market.enabled": false, "market.portfolio": ["005930"] }));
+  const chips = () => s.all((p) => p.className === "market-chip").map(s.text).join(" ");
+  assert.equal(s.button("My portfolio").props.disabled, true);
   await s.change(s.control("market.enabled"), true);
+  await s.click(s.button("My portfolio"));
   assert.equal(s.control("market.portfolio").props.disabled, false);
-  await s.change(s.control("market.portfolio"), "MSFT");
+  await s.change(s.control("market.portfolio"), "000660");
   await s.key(s.control("market.portfolio"), "Enter");
   await s.change(s.control("market.enabled"), false);
   assert.equal(s.control("market.portfolio").props.disabled, true);
-  assert.match(chips(), /AAPL.*MSFT/);
+  assert.match(chips(), /005930.*000660/);
 });
 
 test("out-of-range numbers block saving; putting a value back clears the change", async (t) => {
@@ -378,14 +387,15 @@ test("changing the dashboard port asks first and names the new address", async (
 
 test("chips add on Enter and skip duplicates", async (t) => {
   store["opendeck.settingsTab"] = "market";
-  const s = await setup(t, settings({ "market.enabled": true, "market.portfolio": ["AAPL"] }));
+  const s = await setup(t, settings({ "market.enabled": true, "market.portfolio": ["005930"] }));
+  await s.click(s.button("My portfolio"));
   const input = () => s.control("market.portfolio");
-  await s.change(input(), "MSFT");
+  await s.change(input(), "000660");
   await s.key(input(), "Enter");
-  await s.change(input(), "MSFT");
+  await s.change(input(), "000660");
   await s.key(input(), "Enter");
   await s.click(s.save());
-  assert.deepEqual(s.requests.at(-1).body, { values: { "market.portfolio": ["AAPL", "MSFT"] } });
+  assert.deepEqual(s.requests.at(-1).body, { values: { "market.portfolio": ["005930", "000660"] } });
 });
 
 test("a saved tab that no longer exists opens General", async (t) => {
@@ -424,4 +434,93 @@ test("macOS update preferences stay out of HTTP settings and draft changes reach
   await s.click(s.tab("device"));
   await s.change(s.control("feature_page_switching"), true);
   assert.ok(messages.some(m => m.action === "draft" && m.value));
+});
+
+test("switching Market off disables and unchecks every view without changing the rotation", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const saved = ["macro", "portfolio"];
+  const s = await setup(t, settings({ "market.enabled": true, "market.views": saved }));
+  const switches = () => s.all((p) => p.role === "switch" && p.id?.startsWith("view-"));
+  const selected = () => switches().filter((n) => n.props.checked).map((n) => n.props.id.slice(5));
+  const checkOff = () => {
+    assert.equal(switches().length, viewIds.length);
+    assert.ok(switches().every((n) => n.props.disabled && !n.props.checked));
+    assert.doesNotMatch(s.text(s.ui.root), /\d+ active/);
+  };
+  assert.deepEqual(selected(), saved);
+  await s.change(s.control("market.enabled"), false);
+  checkOff();
+  s.answers.push({ body: settings({ "market.enabled": false, "market.views": saved }) });
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body.values, { "market.enabled": false });
+  checkOff();
+  await s.change(s.control("market.enabled"), true);
+  assert.deepEqual(selected(), saved);
+  assert.ok(switches().every((n) => !n.props.disabled));
+  await s.change(s.all((p) => p.id === "view-sectors")[0], true);
+  await s.change(s.control("market.enabled"), false);
+  await s.change(s.control("market.enabled"), true);
+  assert.deepEqual(selected(), [...saved, "sectors"]);
+});
+
+test("market rotation keeps one view, appends re-enabled views and saves only changed paths", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": true, "market.views": ["macro", "portfolio"] }));
+  const toggle = (id) => s.all((p) => p.id === "view-" + id)[0];
+  await s.change(toggle("macro"), false);
+  assert.equal(toggle("portfolio").props.disabled, true);
+  await s.change(toggle("macro"), true);
+  await s.change(toggle("sectors"), true);
+  await s.click(s.button("Move Watched sectors up"));
+  await s.click(s.button("Sector movers"));
+  await s.change(s.control("market.movers_count"), "3");
+  assert.equal(s.requests.length, 0);
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body.values, {
+    "market.views": ["portfolio", "sectors", "macro"], "market.movers_count": 3,
+  });
+});
+
+test("sector search keeps commas, ignores IME Enter, and never fetches for an unsaved enable", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const sector = "호텔,레스토랑,레저";
+  const s = await setup(t, settings({ "market.enabled": true, "market.sectors": [] }));
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ body: { state: "fresh", complete: true, names: [sector] } });
+  await s.click(s.button("Watched sectors"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  const search = () => s.control("market.sectors");
+  await s.change(search(), "호텔");
+  await act(async () => search().props.onKeyDown({ key: "Enter", nativeEvent: { isComposing: true } }));
+  assert.equal(s.dirty(), false);
+  await s.key(search(), "Enter");
+  assert.deepEqual(s.requests.map((r) => r.url), ["api/market/sectors"]);
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body.values, { "market.sectors": [sector] });
+});
+
+test("a first draft can select sectors offline and errors reopen a collapsed row", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": false, "market.sectors": [] }));
+  await s.change(s.control("market.enabled"), true);
+  await s.click(s.button("Watched sectors"));
+  await s.change(s.control("market.sectors"), "자동차");
+  await s.key(s.control("market.sectors"), "Enter");
+  await s.click(s.button("Watched sectors"));
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ status: 422, body: { errors: { "market.sectors": "duplicate item" } } });
+  await s.click(s.save());
+  assert.equal(s.requests.length, 1);
+  assert.ok(s.control("market.sectors"));
+  assert.equal(s.dirty(), true);
+  assert.ok(s.button("Remove 자동차"));
+});
+
+test("an indicator can move first without editing an existing invalid portfolio", async (t) => {
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": true, "market.portfolio": ["old"] }));
+  await s.click(s.button("Currencies, commodities and rates"));
+  await s.click(s.button("Move WTI up"));
+  await s.click(s.save());
+  assert.deepEqual(s.requests.at(-1).body.values, { "market.macro": ["wti", "gold"] });
 });

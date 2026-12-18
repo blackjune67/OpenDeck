@@ -41,6 +41,7 @@ pub(crate) struct Views {
     /// 마지막으로 확인한 설정 버전과 그때 보이던 배치
     cfg_rev: Option<u64>,
     layout: Value,
+    stocks: Option<(usize, crate::features::market::Settings)>,
     extra_inputs: bool,
 }
 
@@ -67,6 +68,23 @@ impl App {
         }
         let mut layout_changed = views.extra_inputs != self.extra_inputs;
         views.extra_inputs = self.extra_inputs;
+        let stock_id = (self.nav.page == Page::Stocks).then_some(self.nav.view);
+        if stock_id != views.stocks.as_ref().map(|(v, _)| *v)
+            || (stock_id.is_some() && views.cfg_rev != Some(cfg_rev))
+        {
+            let next = stock_id.map(|id| {
+                (
+                    id,
+                    crate::features::market::Settings::read(&self.cfg["market"]),
+                )
+            });
+            if let (Some((id, settings)), Some((old, previous))) = (&next, &views.stocks) {
+                layout_changed |= id != old
+                    || settings.changed(previous, *id)
+                    || settings.next(*id) != previous.next(*old);
+            }
+            views.stocks = next;
+        }
         if views.cfg_rev != Some(cfg_rev) {
             views.cfg_rev = Some(cfg_rev);
             let layout = shown_layout(&self.cfg);

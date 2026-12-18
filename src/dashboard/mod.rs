@@ -42,6 +42,42 @@ use domain::settings;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::PathBuf};
 
+static SETTINGS_SCHEMA: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    use crate::features::market::{MarketView, DEFAULT_INDICATORS, INDICATORS, SECTORS, VIEWS};
+    let mut schema = settings::schema();
+    for spec in schema.as_array_mut().unwrap() {
+        match spec["path"].as_str().unwrap() {
+            "market.views" => {
+                spec["default"] = json!(VIEWS.map(MarketView::id));
+                spec["options"] = json!(VIEWS.map(MarketView::id));
+            }
+            "market.sectors" => spec["default"] = json!(SECTORS),
+            "market.macro" => {
+                let ids = INDICATORS.map(|item| item.id);
+                spec["default"] = json!(&ids[..DEFAULT_INDICATORS]);
+                spec["options"] = json!(ids);
+                spec["indicators"] = json!(INDICATORS);
+            }
+            _ => {}
+        }
+    }
+    schema
+});
+
+fn settings_snapshot(app: &App, revision: u64) -> Value {
+    let mut response = settings::snapshot(&SETTINGS_SCHEMA, &app.cfg, revision);
+    let names: serde_json::Map<String, Value> = app.data.market
+        [crate::features::market::MarketView::Portfolio as usize]
+        .quotes
+        .iter()
+        .flatten()
+        .filter(|q| !q.unavailable && !q.name.is_empty())
+        .map(|q| (q.code.clone(), json!(q.name)))
+        .collect();
+    response["market_names"] = Value::Object(names);
+    response
+}
+
 // The rest of OpenDeck, as the pure dashboard rules see it.
 fn is_media(id: &str) -> bool {
     matches!(
@@ -230,6 +266,9 @@ impl Dashboard {
 
     pub fn publish(&self, app: &mut App, connected: bool) {
         self.sync_view(app, connected);
+        self.live
+            .market
+            .set_enabled(app.cfg["market"]["enabled"] == true);
         self.live.update(
             live_state(app, connected),
             crate::features::usage::providers::codex::enabled(&app.cfg),
@@ -243,7 +282,7 @@ impl Dashboard {
         }
         match endpoint(&req) {
             Endpoint::Settings => (
-                Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
+                Reply::json(200, settings_snapshot(app, self.revision)),
                 false,
             ),
             Endpoint::SaveSettings => {
@@ -253,13 +292,13 @@ impl Dashboard {
                         false,
                     );
                 };
-                match service::update_settings(&mut self.file, &app.cfg, patch) {
+                match service::update_settings(&SETTINGS_SCHEMA, &mut self.file, &app.cfg, patch) {
                     Err(failure) => (failure_reply(failure, false), false),
                     Ok(cfg) => {
                         self.revision += 1;
                         app.cfg = cfg;
                         (
-                            Reply::json(200, settings::snapshot(&app.cfg, self.revision)),
+                            Reply::json(200, settings_snapshot(app, self.revision)),
                             true,
                         )
                     }
