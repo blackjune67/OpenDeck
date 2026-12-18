@@ -94,11 +94,11 @@ Reply to or resolve review comments before merge.
 
 ## 한국어 요약
 
-- PR은 `develop` 브랜치로 보내 주세요. `main`은 배포용입니다.
-- `main`으로 가는 릴리스 PR은 CodeRabbit 리뷰가 있어야 병합할 수 있어요. 리뷰가 없으면 `@coderabbitai review` 댓글로 요청하고, 리뷰가 달린 뒤 실패한 검사를 다시 실행하세요.
-- 소스에서 실행하는 방법과 DMG 빌드 방법은 위의 Run from source, Build a DMG 절을 참고하세요.
-- 포크한 저장소에서 `develop`을 기준으로 브랜치를 만드세요. 변경 하나에 PR 하나를 권합니다.
-- PR 전에 위 명령으로 형식 검사, clippy, Rust 테스트, 대시보드 테스트를 실행해 주세요.
+- PR은 `develop` 브랜치로 보내 주세요. `main`은 배포용 브랜치입니다.
+- `main`으로 가는 릴리스 PR은 CodeRabbit 리뷰를 받아야 병합할 수 있습니다. 리뷰가 없으면 `@coderabbitai review` 댓글로 요청하고, 리뷰가 달린 뒤 실패한 검사를 다시 실행해 주세요.
+- 소스에서 실행하는 방법과 DMG를 만드는 방법은 위의 Run from source, Build a DMG 절을 참고해 주세요.
+- 포크한 저장소에서 `develop`을 기준으로 브랜치를 만들어 주세요. PR 하나에는 변경 하나만 담아 주세요.
+- PR을 열기 전에 위 명령으로 형식 검사, clippy, Rust 테스트, 대시보드 테스트를 실행해 주세요.
 - `dashboard_ui/`를 고쳤다면 `npm run build`로 다시 빌드한 `dashboard_dist/`를 함께 커밋해 주세요.
-- D200과 D200X 모두에서 동작해야 합니다.
-- 커밋하면 안 되는 것: 개인·시험용 설정(`config.json`, `config.*.json`), 인증서·키·`.env` 같은 비밀 값, 빌드 결과물(`target/`, DMG), 편집기·로그 파일. 커밋 전에 `git status`를 확인해 주세요.
+- 덱 입력이나 배치를 바꿨다면 D200과 D200X 모두에서 동작해야 합니다.
+- 개인 설정이나 시험용 설정(`config.json`, `config.*.json`), 인증서와 키, `.env` 같은 비밀 값, 빌드 결과물(`target/`, DMG), 편집기와 로그 파일은 커밋하지 마세요. 커밋 전에 `git status`를 확인해 주세요.
