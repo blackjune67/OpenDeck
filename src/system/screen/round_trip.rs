@@ -1,5 +1,6 @@
 //! Synthetic device, no USB, no personal config. The CPU sample stops before HID.
 use super::*;
+use crate::deck;
 use crate::deck::Event;
 use serde_json::json;
 
