@@ -409,7 +409,6 @@ export const MESSAGES = {
   "settings.advancedWarn": "Wrong values here can stop OpenDeck from finding the device or read inputs wrongly.",
   "settings.needs": "Turn on {name} to change this.",
   "settings.restart": "Applies the next time OpenDeck starts.",
-  "settings.unit.min": "min",
   "settings.chipAdd": "Type and press Enter",
   "settings.chipRemove": "Remove {item}",
   "settings.emptyText": "(empty)",

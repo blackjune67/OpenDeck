@@ -21,7 +21,6 @@ export const TABS = [
 //   advanced: shown in the collapsed "Advanced" section
 //   dependsOn: a bool setting that must be on for this one to be editable
 //   widget: a control other than the type's default
-//   unit: a unit shown after a number
 //   restart: takes effect the next time OpenDeck starts
 //   d200xOnly: about the D200X's physical buttons and knobs; hidden unless the deck has them
 //              (extra_inputs). Hiding never changes the saved value.

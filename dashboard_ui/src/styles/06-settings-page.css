@@ -387,11 +387,6 @@
   flex: 1;
 }
 
-.unit {
-  color: var(--muted);
-  font-size: 13px;
-}
-
 /* segmented choice */
 
 .segmented {
@@ -427,27 +422,6 @@
 
 .segmented button:focus-visible {
   outline: 2px solid var(--focus);
-}
-
-/* percent slider */
-
-.percent {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.percent input[type=range] {
-  flex: 1;
-  accent-color: var(--accent-text);
-}
-
-.percent-value {
-  min-width: 44px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  font-weight: 590;
-  text-align: right;
 }
 
 /* chips */

@@ -409,7 +409,6 @@ export const MESSAGES = {
   "settings.advancedWarn": "잘못 바꾸면 기기를 찾지 못하거나 입력이 엉뚱하게 잡힐 수 있어요.",
   "settings.needs": "{name}을(를) 켜면 설정할 수 있어요.",
   "settings.restart": "OpenDeck을 다시 시작하면 적용돼요.",
-  "settings.unit.min": "분",
   "settings.chipAdd": "입력 후 Enter",
   "settings.chipRemove": "{item} 삭제",
   "settings.emptyText": "(빈 값)",
