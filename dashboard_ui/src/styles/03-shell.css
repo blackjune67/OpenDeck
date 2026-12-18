@@ -4,19 +4,27 @@
   min-height: 100vh;
 }
 
+/* The glass background and bottom line span the window; the contents keep the page body's
+   width and side padding (.content-inner), so the brand and the controls line up with it. */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 28px;
   height: var(--topbar);
-  padding: 0 32px;
   background: var(--glass);
   border-bottom: 1px solid var(--hair);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+}
+
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 100%;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 0 var(--page-pad);
 }
 
 .brand {
@@ -183,7 +191,7 @@
 }
 
 .content-inner {
-  max-width: 1200px;
+  max-width: var(--page-width);
   margin: 0 auto;
-  padding: 32px 32px 120px;
+  padding: 32px var(--page-pad) 120px;
 }

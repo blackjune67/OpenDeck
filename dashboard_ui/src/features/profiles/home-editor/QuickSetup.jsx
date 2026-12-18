@@ -2,24 +2,31 @@ import React from "react";
 import AppPicker from "../app-picker/AppPicker.jsx";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { containsName } from "../../../domain/folderTransfer.js";
 import { EMPTY_FOLDER, addSetup, createdSlot, featureSetups, folderSetups, isFeatureSetup, needsApp, planSetup, presets, uniqueName } from "../../../domain/quickSetup.js";
 
 export default function QuickSetup({ pages, assignments, onChange, quickPages = [], navigate, onOpen }) {
   const t = useT();
+  const nameId = React.useId();
   const [name, setName] = React.useState("");
   const [app, setApp] = React.useState(null);
+  const [typed, setTyped] = React.useState("");
   const { existing, at, page, slot } = name ? planSetup(pages, assignments, name) : {};
   // Folder presets need an app: 미디어 for its player, 개발 for what it holds. An empty folder does not.
   const media = !!name && needsApp(name);
   const feature = isFeatureSetup(name);
   const empty = name === EMPTY_FOLDER;
-  const emptyName = uniqueName(pages, t("quick.emptyFolderName"));
+  // An empty folder takes the typed name, or 새 폴더 (새 폴더 1, 2… when taken). A typed name
+  // that a folder already uses is refused, as renaming a folder refuses it.
+  const defaultName = uniqueName(pages, t("quick.emptyFolderName"));
+  const emptyName = typed.trim() || defaultName;
+  const taken = empty && !!typed.trim() && containsName(pages, emptyName);
   // Feature chips name the key in the current language; folder chips are the folder's name.
   const label = id => isFeatureSetup(id) ? t("home." + id) : id === EMPTY_FOLDER ? t("quick.emptyFolder") : id;
   const folderName = id => id === EMPTY_FOLDER ? emptyName : id;
   const chip = id => <button key={id} type="button" className="chip-btn" aria-pressed={id === name}
-    onClick={() => { if (id !== name) onOpen?.(); setName(id === name ? "" : id); setApp(null); }}>{label(id)}</button>;
-  const close = () => { setName(""); setApp(null); };
+    onClick={() => { if (id !== name) onOpen?.(); setName(id === name ? "" : id); setApp(null); setTyped(""); }}>{label(id)}</button>;
+  const close = () => { setName(""); setApp(null); setTyped(""); };
   return <div className="quick-setup">
     <div className="quick-head">
       <span className="quick-title"><Icon name="sparkles" />{t("quick.title")}</span>
@@ -61,12 +68,18 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
           <AppPicker key={name} app={app} pages={pages} onPick={setApp} />
         </div>
       </div>}
-      <p className="quick-note" role="status">{t(feature ? (page === pages.length ? "quick.fullKey" : "quick.placeKey")
+      {empty && <div className="setup-name">
+        <label className="setup-label" htmlFor={nameId}>{t("home.folderName")}</label>
+        <input id={nameId} className="control" placeholder={defaultName} value={typed}
+               aria-invalid={taken || undefined} onChange={e => setTyped(e.target.value)} />
+      </div>}
+      {taken ? <p className="error-text" role="alert"><Icon name="alert" />{t("home.duplicate")}</p>
+      : <p className="quick-note" role="status">{t(feature ? (page === pages.length ? "quick.fullKey" : "quick.placeKey")
         : empty ? (page === pages.length ? "quick.fullEmpty" : "quick.placeEmpty")
-        : page === pages.length ? "quick.full" : "quick.place", { name: feature ? label(name) : folderName(name), page: page + 1, slot: slot + 1 })}</p>
+        : page === pages.length ? "quick.full" : "quick.place", { name: feature ? label(name) : folderName(name), page: page + 1, slot: slot + 1 })}</p>}
       <div className="setup-actions">
         <button type="button" className="btn btn-sm btn-quiet" onClick={close}>{t("dialog.cancel")}</button>
-        <button type="button" className="btn btn-sm btn-primary" disabled={media && !app} onClick={() => {
+        <button type="button" className="btn btn-sm btn-primary" disabled={(media && !app) || taken} onClick={() => {
           onChange(addSetup(pages, assignments, name, app, emptyName),
             page === pages.length ? { page, name: folderName(name) } : undefined);
           // Select what was made: the new key, or the new folder's first empty slot.

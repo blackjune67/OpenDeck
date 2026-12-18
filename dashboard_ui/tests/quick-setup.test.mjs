@@ -189,10 +189,16 @@ test("the chips come in two groups and a feature key is placed, or its home page
 test("an empty folder gets a name no folder uses, needs no app, and the new item is selected", async t => {
   const nested = newFolder("New folder");
   const home = [[{ name: "Tools", pages: [[nested, ...Array(9).fill("")]] }, ...Array(9).fill("")]];
-  assert.equal(uniqueName(home, "New folder"), "New folder 2", "nested names count");
+  assert.equal(uniqueName(home, "New folder"), "New folder 1", "nested names count");
   assert.equal(uniqueName([blankPage()], "New folder"), "New folder");
-  const added = addSetup(home, {}, EMPTY_FOLDER, null, "New folder");
-  assert.deepEqual(added[0][1], { name: "New folder 2", pages: [blankPage()] });
+  // The smallest free number: 1 is taken, 2 is free though 3 is taken.
+  const numbered = [[newFolder("New folder"), newFolder("New folder 1"), newFolder("New folder 3"), ...Array(7).fill("")]];
+  assert.equal(uniqueName(numbered, "New folder"), "New folder 2");
+  const added = addSetup(home, {}, EMPTY_FOLDER, null, "New folder 1");
+  assert.deepEqual(added[0][1], { name: "New folder 1", pages: [blankPage()] });
+  // A name a folder already uses, or no name, adds nothing.
+  assert.equal(addSetup(home, {}, EMPTY_FOLDER, null, "New folder"), home);
+  assert.equal(addSetup(home, {}, EMPTY_FOLDER, null, ""), home);
   assert.equal(createdSlot(EMPTY_FOLDER), 0);
   assert.equal(createdSlot("개발", app), 1);
   assert.equal(createdSlot("미디어", app), 5);
@@ -255,5 +261,24 @@ test("an empty folder gets a name no folder uses, needs no app, and the new item
   assert.equal(title(), "Slot 6");
   // A second empty folder gets its own name.
   act(() => button("Empty folder").props.onClick());
-  assert.ok(statuses().includes("Add an empty folder ‘New folder 2’ to Home page 2, slot 3."));
+  assert.ok(statuses().includes("Add an empty folder ‘New folder 1’ to Home page 2, slot 3."));
+  const field = () => ui.root.findAll(n => n.type === "input" && n.props.placeholder === "New folder 1")[0];
+  assert.ok(field(), "the name field shows the default name");
+  const alerts = () => ui.root.findAllByProps({ role: "alert" }).filter(n => n.type === "p");
+  // A typed name is used as it is, and the note shows it.
+  act(() => field().props.onChange({ target: { value: "  Work  " } }));
+  assert.ok(statuses().includes("Add an empty folder ‘Work’ to Home page 2, slot 3."));
+  // A name a folder already uses is refused, as renaming refuses it.
+  act(() => field().props.onChange({ target: { value: "미디어" } }));
+  assert.equal(alerts().length, 1);
+  assert.equal(button("+ Empty folder").props.disabled, true);
+  act(() => field().props.onChange({ target: { value: "Work" } }));
+  assert.equal(alerts().length, 0);
+  act(() => button("+ Empty folder").props.onClick());
+  render();
+  assert.deepEqual(pages[1][2], { name: "Work", pages: [blankPage()] });
+  assert.deepEqual(crumbs(), ["Work"]);
+  // Opening the chip again starts with an empty field.
+  act(() => button("Empty folder").props.onClick());
+  assert.equal(field().props.value, "");
 });

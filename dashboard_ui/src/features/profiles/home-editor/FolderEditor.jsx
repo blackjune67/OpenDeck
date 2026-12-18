@@ -168,7 +168,7 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
     const label = name.trim();
     if (!label) return;
     if (containsName(pages, label, key)) return setError(t("home.duplicate"));
-    replace(folder(key) ? { ...key, name: label } : newFolder(label));
+    replace({ ...key, name: label });
   };
   const drop = id => (over === id ? " is-drop-target" : "");
   let branch = pages;
@@ -185,7 +185,6 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
       onClick={() => navigate(ancestor, path[depth + 1][0])}>{label}</button>;
   });
   const where = [t("home.root"), ...names].join(" / ") + " · " + t("profiles.page") + " " + (page + 1);
-  const canMakeFolder = folder(key) || (!key && path.length < 2);
   return (
     <section className="folder-editor" aria-label={t("home.sectionTitle")}>
       <QuickSetup {...{ pages, assignments, onChange, quickPages, navigate }} onOpen={onBegin} />
@@ -290,14 +289,12 @@ export default function FolderEditor({ pages, place, onPlace, onBegin, assignmen
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
 
-            {canMakeFolder && <form className="home-field" onSubmit={submit}>
-              <label className="field-label" htmlFor={ids + "name"}>{t(folder(key) ? "home.folderName" : "home.newFolder")}</label>
+            {folder(key) && <form className="home-field" onSubmit={submit}>
+              <label className="field-label" htmlFor={ids + "name"}>{t("home.folderName")}</label>
               <div className="field-row">
-                <input id={ids + "name"} className="control" placeholder={folder(key) ? key.name : t("home.folderPlaceholder")}
+                <input id={ids + "name"} className="control" placeholder={key.name}
                        value={name} onChange={e => { setName(e.target.value); setError(""); }} />
-                <button type="submit" className="btn" disabled={!name.trim()}>
-                  {folder(key) ? t("profiles.rename") : <><Icon name="plus" />{t("home.folder")}</>}
-                </button>
+                <button type="submit" className="btn" disabled={!name.trim()}>{t("profiles.rename")}</button>
               </div>
             </form>}
 
