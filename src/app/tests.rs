@@ -1041,6 +1041,29 @@ fn page_table_pins_previous_next_and_up_for_every_page() {
 }
 
 #[test]
+fn machine_detail_center_key_says_home_in_both_languages() {
+    for (lang, header, title, sub) in [
+        ("ko", "기기", "홈", "길게: 밝기 80"),
+        ("en", "Mac", "Home", "Hold: bright 80"),
+    ] {
+        let mut app = App::new(json!({"ui_lang":lang,"machines":[{"name":"Local"}]}));
+        app.go(Page::Machines);
+        app.press(0, Duration::ZERO);
+        assert_eq!(app.nav.page, Page::MachineDetail);
+        let tiles = crate::presentation::render(&app, 0).0;
+        let key = &tiles[&11];
+        assert_eq!(
+            (key.header.as_str(), key.title.as_str(), key.sub.as_str()),
+            (header, title, sub),
+            "{lang}"
+        );
+        // 표시만 바뀌었다: 짧게 누르면 여전히 홈으로 간다.
+        app.press(11, Duration::ZERO);
+        assert_eq!(app.nav.page, Page::Home, "{lang}");
+    }
+}
+
+#[test]
 fn page_table_pins_ids_feeds_and_page_count_text() {
     for parcels in [false, true] {
         let total = if parcels { 8 } else { 7 };
@@ -1067,6 +1090,11 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(intents.len(), usize::from(feed.is_some()));
             let tiles = crate::presentation::layout::page(&app, chrono::DateTime::UNIX_EPOCH).0;
             assert_eq!(tiles[&11].header, header, "{page:?}");
+            // 가운데 키는 짧게 누르면 홈, 길게 누르면 밝기다. 증시만 보기 전환이다.
+            if page != Page::Stocks {
+                assert_eq!(tiles[&11].title, "홈", "{page:?}");
+                assert!(tiles[&11].sub.starts_with("길게: 밝기 "), "{page:?}");
+            }
         }
         // 지원하지 않는 번호는 무시한다.
         // 지원하지 않는 번호는 `page:N` 할당에서 무시한다. 홈의 0번 칸은 원래 요약을 연다.

@@ -81,9 +81,10 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
             tile("한도", "홈", &brightness, DIM),
             ("다음", "▶", ""),
         ),
+        // 짧게 누르면 다른 기능 화면처럼 홈으로 간다(app/input.rs press).
         Page::MachineDetail => (
             ("뒤로", "◀", "머신"),
-            tile("기기", "갱신", &brightness, DIM),
+            tile("기기", "홈", &brightness, DIM),
             ("다음", "▶", "다음 기기"),
         ),
         page => {
