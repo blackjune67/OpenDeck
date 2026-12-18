@@ -56,7 +56,7 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
 test("only one tab shows at a time; a new visitor starts on General and the last tab is remembered", async (t) => {
   delete store["opendeck.settingsTab"];
   const s = await setup(t);
-  assert.deepEqual(s.rowPaths(), ["ui_lang", "screensaver_min", "screensaver_scene", "aquarium_fish"]);
+  assert.deepEqual(s.rowPaths(), ["ui_lang"]);
   assert.equal(s.tab("general").props["aria-selected"], true);
   assert.equal(s.tab("device").props.tabIndex, -1);
   await s.click(s.tab("device"));
@@ -88,7 +88,7 @@ test("feature switching is opt-in and saves only its device setting", async (t) 
 test("Claude usage is searchable, requires confirmation and never saves a settings draft", async (t) => {
   store["opendeck.settingsTab"] = "general";
   const s = await setup(t);
-  await s.change(s.control("aquarium_fish"), 18);
+  await s.change(s.control("ui_lang"), "ko");
   s.answers.push({ body: { state: "off" } });
   await s.change(s.all((p) => p.type === "search")[0], "클로드");
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -115,10 +115,10 @@ test("Claude usage is searchable, requires confirmation and never saves a settin
   assert.ok(s.dirty());
 });
 
-test("five services share the usage card, parcels stay separate and all use the settings switch", async (t) => {
+test("three services share the usage card, parcels stay separate and all use the settings switch", async (t) => {
   store["opendeck.settingsTab"] = "general";
   const s = await setup(t);
-  await s.change(s.control("aquarium_fish"), 18);
+  await s.change(s.control("ui_lang"), "ko");
   s.answers.push({ body: { state: "linked", checked: 1000, five: 0, week: 25 } },
     { body: { state: "live", checked: 1000, five: 25, week: 100 } });
   await s.click(s.tab("integrations"));
@@ -126,10 +126,10 @@ test("five services share the usage card, parcels stay separate and all use the 
   const cards = s.all((p) => p["aria-label"] === "Usage");
   assert.equal(cards.length, 1);
   const rows = cards[0].findAllByProps({ className: "usage-row" });
-  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Agy", "Flow", "Higgsfield"]);
+  assert.deepEqual(rows.map((r) => r.props["aria-label"]), ["Claude Code", "Codex", "Agy"]);
   const allRows = s.all((p) => p.className === "usage-row");
-  assert.equal(allRows.length, 6);
-  assert.equal(allRows[5].props["aria-label"], "Parcel tracking");
+  assert.equal(allRows.length, 4);
+  assert.equal(allRows[3].props["aria-label"], "Parcel tracking");
   assert.deepEqual(s.rowPaths(), []);
   for (const r of allRows) {
     const toggle = r.findByProps({ role: "switch" });
@@ -140,10 +140,6 @@ test("five services share the usage card, parcels stay separate and all use the 
   }
   for (const r of rows.slice(0, 3)) {
     assert.deepEqual(r.findAllByType("dt").map(s.text), ["5h remaining", "Weekly remaining", "Last updated"]);
-  }
-  for (const r of rows.slice(3)) {
-    assert.match(s.text(r), /Usage tracking is not yet supported/);
-    assert.equal(r.findAllByType("dl").length, 0);
   }
   assert.match(s.text(rows[1]), /5h remaining75%Weekly remaining0%/);
   assert.equal(s.control("codex.enabled"), undefined);
@@ -160,20 +156,20 @@ test("five services share the usage card, parcels stay separate and all use the 
   assert.ok(s.dirty());
   assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
   await s.click(s.tab("general"));
-  assert.equal(s.control("aquarium_fish").props.value, 18);
+  assert.equal(s.control("ui_lang").props.value, "ko");
 });
 
 test("search and confirmation for preferences never request usage or save other edits", async (t) => {
   store["opendeck.settingsTab"] = "general";
-  const s = await setup(t, settings({ "higgsfield.enabled": true }));
-  await s.change(s.control("aquarium_fish"), 18);
+  const s = await setup(t);
+  await s.change(s.control("ui_lang"), "ko");
   const search = s.all((p) => p.type === "search")[0];
-  const state = { "higgsfield.enabled": true };
-  for (const [q, path, next] of [["Flow", "flow.enabled", true], ["higgsfield.enabled", "higgsfield.enabled", false], ["택배", "parcels.enabled", true]]) {
+  const state = {};
+  for (const [q, path, next] of [["택배", "parcels.enabled", true], ["parcels.enabled", "parcels.enabled", false]]) {
     await s.change(search, q);
     const rows = s.all((p) => p.className === "usage-row");
     assert.equal(rows.length, 1);
-    assert.equal(s.all((p) => p["aria-label"] === "Usage").length, path === "parcels.enabled" ? 0 : 1);
+    assert.equal(s.all((p) => p["aria-label"] === "Usage").length, 0);
     assert.deepEqual(s.rowPaths(), []);
     const toggle = () => rows[0].findByProps({ role: "switch" });
     assert.equal(toggle().props.checked, !next);
@@ -192,7 +188,7 @@ test("search and confirmation for preferences never request usage or save other 
     assert.equal(s.all((p) => p.className?.includes("conflict")).length, 0);
   }
   await s.change(search, "");
-  assert.equal(s.control("aquarium_fish").props.value, 18);
+  assert.equal(s.control("ui_lang").props.value, "ko");
 });
 
 test("search finds disabled Codex without a usage request", async (t) => {
@@ -249,7 +245,7 @@ test("advanced settings stay folded until opened, and open by themselves when ch
 });
 
 test("search shows matches from every tab, by either language or the key, and clearing returns to the tab", async (t) => {
-  store["opendeck.settingsTab"] = "sound";
+  store["opendeck.settingsTab"] = "market";
   const s = await setup(t);
   const search = s.all((p) => p.type === "search")[0];
   await s.change(search, "brightness");
@@ -261,8 +257,8 @@ test("search shows matches from every tab, by either language or the key, and cl
   await s.change(s.all((p) => p.type === "search")[0], "zzz");
   assert.ok(s.button("Clear search"));
   await s.change(s.all((p) => p.type === "search")[0], "");
-  assert.equal(s.tab("sound").props["aria-selected"], true);
-  await s.change(s.all((p) => p.type === "search")[0], "fish");
+  assert.equal(s.tab("market").props["aria-selected"], true);
+  await s.change(s.all((p) => p.type === "search")[0], "ui_lang");
   await s.click(s.all((p) => p.className === "row-name row-jump")[0]);
   assert.equal(s.tab("general").props["aria-selected"], true, "a result opens its tab");
   assert.equal(s.all((p) => p.type === "search")[0].props.value, "");
@@ -307,25 +303,27 @@ test("Agy connects locally or over SSH, and cancel and disconnect never start a 
 });
 
 test("a dependent setting is locked while its switch is off and keeps its draft when switched back off", async (t) => {
-  store["opendeck.settingsTab"] = "sound";
-  const s = await setup(t, settings({ "sound.enabled": false, "sound.volume": 0.5 }));
-  assert.equal(s.control("sound.volume").props.disabled, true);
-  await s.change(s.control("sound.enabled"), true);
-  assert.equal(s.control("sound.volume").props.disabled, false);
-  await s.change(s.control("sound.volume"), 80);
-  await s.change(s.control("sound.enabled"), false);
-  assert.equal(s.control("sound.volume").props.disabled, true);
-  assert.equal(s.control("sound.volume").props.value, 80);
+  store["opendeck.settingsTab"] = "market";
+  const s = await setup(t, settings({ "market.enabled": false, "market.portfolio": ["AAPL"] }));
+  const chips = () => s.all((p) => p.className === "chip-item").map(s.text).join(" ");
+  assert.equal(s.control("market.portfolio").props.disabled, true);
+  await s.change(s.control("market.enabled"), true);
+  assert.equal(s.control("market.portfolio").props.disabled, false);
+  await s.change(s.control("market.portfolio"), "MSFT");
+  await s.key(s.control("market.portfolio"), "Enter");
+  await s.change(s.control("market.enabled"), false);
+  assert.equal(s.control("market.portfolio").props.disabled, true);
+  assert.match(chips(), /AAPL.*MSFT/);
 });
 
 test("out-of-range numbers block saving; putting a value back clears the change", async (t) => {
-  store["opendeck.settingsTab"] = "general";
+  store["opendeck.settingsTab"] = "dashboard";
   const s = await setup(t);
-  await s.change(s.control("aquarium_fish"), 120);
+  await s.change(s.control("dashboard_web.port"), 70000);
   assert.equal(s.save().props.disabled, true);
-  assert.ok(s.all((p) => p.id === "setting-aquarium_fish-error").length === 1);
-  assert.equal(s.tab("general").findAll((n) => n.props.className === "dot-count is-error").length, 1);
-  await s.change(s.control("aquarium_fish"), 14);
+  assert.ok(s.all((p) => p.id === "setting-dashboard_web-port-error").length === 1);
+  assert.equal(s.tab("dashboard").findAll((n) => n.props.className === "dot-count is-error").length, 1);
+  await s.change(s.control("dashboard_web.port"), 8765);
   assert.equal(s.dirty(), false);
 });
 
@@ -336,7 +334,7 @@ test("save sends only changed settings; a server error opens the setting's tab",
   await s.click(s.tab("device"));
   await s.click(s.all((p) => p.className === "advanced-toggle")[0]);
   await s.change(s.control("device.pid"), 26);
-  await s.click(s.tab("sound"));
+  await s.click(s.tab("market"));
   s.answers.push({ status: 400, body: { error: "invalid", errors: { "device.pid": "must be <= 10" } } });
   await s.click(s.save());
   assert.deepEqual(s.requests.at(-1), { url: "api/settings", method: "PUT", body: { values: { ui_lang: "ko", "device.pid": 26 } } });
@@ -351,17 +349,18 @@ test("save sends only changed settings; a server error opens the setting's tab",
 });
 
 test("an outside change during an edit warns instead of replacing the start values", async (t) => {
-  store["opendeck.settingsTab"] = "general";
+  store["opendeck.settingsTab"] = "device";
   const s = await setup(t);
-  await s.server(settings({ aquarium_fish: 3 }));
-  assert.equal(s.control("aquarium_fish").props.value, 3, "without a draft the screen follows the server");
-  await s.change(s.control("ui_lang"), "en");
-  await s.server(settings({ aquarium_fish: 5 }));
-  assert.equal(s.control("aquarium_fish").props.value, 3);
+  await s.server(settings({ device_brightness: 20 }));
+  const level = () => s.control("device_brightness").findAll((n) => n.props.role === "radio" && n.props["aria-checked"] === true).map((n) => n.props["data-value"]);
+  assert.deepEqual(level(), [20], "without a draft the screen follows the server");
+  await s.change(s.control("feature_page_switching"), true);
+  await s.server(settings({ device_brightness: 50 }));
+  assert.deepEqual(level(), [20]);
   assert.ok(s.button("Load new values (drop my changes)"));
   await s.click(s.button("Load new values (drop my changes)"));
   assert.equal(s.dirty(), false);
-  assert.equal(s.control("aquarium_fish").props.value, 5);
+  assert.deepEqual(level(), [50]);
 });
 
 test("changing the dashboard port asks first and names the new address", async (t) => {
@@ -390,7 +389,11 @@ test("chips add on Enter and skip duplicates", async (t) => {
 });
 
 test("a saved tab that no longer exists opens General", async (t) => {
-  store["opendeck.settingsTab"] = "agents";
-  const s = await setup(t);
-  assert.equal(s.tab("general").props["aria-selected"], true);
+  for (const gone of ["agents", "sound"]) {
+    store["opendeck.settingsTab"] = gone;
+    const s = await setup(t);
+    assert.equal(s.tab("general").props["aria-selected"], true, gone);
+    assert.equal(s.tab(gone), undefined, gone);
+    await act(async () => s.ui.unmount());
+  }
 });

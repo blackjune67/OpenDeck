@@ -25,7 +25,7 @@ test("every server setting is shown exactly once and every one has screen metada
 
 test("tabs follow the screen layout, with developer values under Advanced", () => {
   const tabs = buildTabs(schema);
-  assert.deepEqual(tabs.map((t) => t.id), ["general", "device", "dashboard", "machines", "market", "sound", "integrations"]);
+  assert.deepEqual(tabs.map((t) => t.id), ["general", "device", "dashboard", "machines", "market", "integrations"]);
   assert.deepEqual(placeOf(tabs, "log_level"), { tab: "dashboard", advanced: true });
   assert.deepEqual(placeOf(tabs, "device.vid"), { tab: "device", advanced: true });
   assert.deepEqual(placeOf(tabs, "device_brightness"), { tab: "device", advanced: false });
@@ -42,9 +42,9 @@ test("D200X button and knob settings are shown only when the deck has them", () 
 });
 
 test("a setting the screen does not know stays visible in its server group or its own tab", () => {
-  const extra = [...schema, { path: "sound.pitch", type: "int", group: "sound" }, { path: "lights.on", type: "bool", group: "lights" }];
+  const extra = [...schema, { path: "market.region", type: "string", group: "market" }, { path: "lights.on", type: "bool", group: "lights" }];
   const tabs = buildTabs(extra);
-  assert.deepEqual(placeOf(tabs, "sound.pitch"), { tab: "sound", advanced: false });
+  assert.deepEqual(placeOf(tabs, "market.region"), { tab: "market", advanced: false });
   assert.deepEqual(placeOf(tabs, "lights.on"), { tab: "lights", advanced: false });
   assert.equal(tabs.at(-1).known, false);
 });
@@ -63,25 +63,36 @@ test("the draft holds only values that differ from where the edit started", () =
 test("dependent settings wait for their switch; independent switches do not", () => {
   assert.equal(placeOf(buildTabs(schema), "agy.host").tab, "integrations");
   assert.equal(placeOf(buildTabs(schema), "agy.enabled").tab, "integrations");
-  assert.equal(blockedBy("sound.volume", {}), "sound.enabled");
   assert.equal(blockedBy("market.sectors", { "market.enabled": false }), "market.enabled");
-  for (const p of ["flow.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);
+  for (const p of ["codex.enabled", "parcels.enabled"]) assert.equal(blockedBy(p, {}), null, p);
   // The agent and studio settings were removed with their pages.
   for (const p of ["agent_source", "hooks.hosts", "studio.host", "studio.worktree_globs"]) assert.equal(placeOf(buildTabs(schema), p), null, p);
 });
 
+test("settings the deck never used are gone from the schema, the screen and both languages", () => {
+  for (const p of ["screensaver_min", "screensaver_scene", "aquarium_fish", "sound.enabled", "sound.volume", "flow.enabled", "higgsfield.enabled"]) {
+    assert.ok(!schema.some((s) => s.path === p), p);
+    assert.equal(placeOf(buildTabs(schema), p), null, p);
+    assert.ok(!(p in META) && !(p in ko.SETTINGS) && !(p in en.SETTINGS) && !(p in ko.HELP) && !(p in en.HELP), p);
+  }
+  assert.ok(!schema.some((s) => s.group === "sound"));
+  assert.ok(!("screensaver_scene" in ko.OPTIONS) && !("screensaver_scene" in en.OPTIONS));
+  assert.ok(!("sound" in ko.TABS) && !("sound" in en.TABS));
+  assert.ok(!Object.values(META).some((m) => "inactive" in m));
+});
+
 test("numbers are checked by type and range before saving", () => {
-  const fish = schema.find((s) => s.path === "aquarium_fish");
-  const volume = schema.find((s) => s.path === "sound.volume");
-  assert.equal(validate(fish, 14), null);
-  assert.equal(validate(fish, 1.5), "must be an integer");
-  assert.equal(validate(fish, ""), "must be an integer");
-  assert.equal(validate(fish, Number.NaN), "must be an integer");
-  assert.equal(validate(fish, 100), "must be <= 99");
-  assert.equal(validate(fish, -1), "must be >= 0");
-  assert.equal(validate(volume, 0.55), null);
-  assert.equal(validate(volume, ""), "must be a number");
-  assert.deepEqual(draftProblems(schema, { aquarium_fish: 120, ui_lang: "ko" }), { aquarium_fish: "must be <= 99" });
+  const iface = schema.find((s) => s.path === "device.interface");
+  const ratio = { path: "ratio", type: "number", min: 0, max: 1 };
+  assert.equal(validate(iface, 14), null);
+  assert.equal(validate(iface, 1.5), "must be an integer");
+  assert.equal(validate(iface, ""), "must be an integer");
+  assert.equal(validate(iface, Number.NaN), "must be an integer");
+  assert.equal(validate(iface, 256), "must be <= 255");
+  assert.equal(validate(iface, -1), "must be >= 0");
+  assert.equal(validate(ratio, 0.55), null);
+  assert.equal(validate(ratio, ""), "must be a number");
+  assert.deepEqual(draftProblems(schema, { "device.interface": 300, ui_lang: "ko" }), { "device.interface": "must be <= 255" });
 });
 
 test("chips trim, skip empty and duplicate items, and split on commas", () => {

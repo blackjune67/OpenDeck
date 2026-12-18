@@ -43,6 +43,10 @@ impl Deck {
                 "agent_source": "hooks",
                 "hooks": {"hosts": [null]},
                 "studio": {"enabled": true, "host": "studio-host"},
+                // 동작하지 않아 없앤 화면 보호기·소리·Flow·Higgsfield 설정. 마찬가지로 그대로 둔다.
+                "screensaver_min": 10, "screensaver_scene": "fire", "aquarium_fish": 14,
+                "sound": {"enabled": true, "volume": 0.6},
+                "flow": {"enabled": true}, "higgsfield": {"enabled": false},
             })
             .to_string(),
         )
@@ -465,6 +469,8 @@ fn settings_validate_persist_and_update_the_running_binary() {
     assert_eq!(keys.len(), 15);
     assert_eq!(keys["feature_page_switching"], "must be true or false");
     assert_eq!(keys["profiles.active"], "unknown setting");
+    assert_eq!(keys["screensaver_min"], "unknown setting");
+    assert_eq!(keys["sound.volume"], "unknown setting");
     // 없앤 작업 현황·워크트리 설정은 더 이상 받지 않는다.
     assert_eq!(keys["hooks.hosts"], "unknown setting");
     assert_eq!(keys["studio.host"], "unknown setting");
@@ -486,24 +492,35 @@ fn settings_validate_persist_and_update_the_running_binary() {
         "/api/settings",
         json!({"values":{
             "device_model":"D200X","ui_lang":"en","device_brightness":50,"feature_page_switching":true,
-            "d200x_wire.knob_base":19,"screensaver_scene":"fire","flow.enabled":true
+            "d200x_wire.knob_base":19,"parcels.enabled":true
         }}),
         200,
     );
     assert_eq!(saved["revision"], revision + 1);
     assert_eq!(saved["values"]["device_model"], "D200X");
-    assert_eq!(saved["values"]["screensaver_scene"], "fire");
+    assert_eq!(saved["values"]["parcels.enabled"], true);
     assert_eq!(saved["schema"], settings["schema"]);
     let disk = deck.disk();
     assert_eq!(disk["device_model"], "D200X");
     assert_eq!(disk["device_brightness"], 50);
     assert_eq!(disk["feature_page_switching"], true);
     assert_eq!(disk["d200x_wire"]["knob_base"], 19);
-    assert_eq!(disk["flow"]["enabled"], true);
+    assert_eq!(disk["parcels"]["enabled"], true);
     assert_eq!(disk["profiles"], before["profiles"]);
     assert_eq!(disk["input_actions"], before["input_actions"]);
     assert_eq!(disk["outside_dashboard"], 9);
-    for key in ["agent_source", "hooks", "studio"] {
+    for key in [
+        "agent_source",
+        "hooks",
+        "studio",
+        "screensaver_min",
+        "screensaver_scene",
+        "aquarium_fish",
+        "sound",
+        "flow",
+        "higgsfield",
+    ] {
+        assert!(!before[key].is_null(), "{key}");
         assert_eq!(disk[key], before[key], "{key}");
         assert!(saved["values"].get(key).is_none(), "{key}");
     }
@@ -512,6 +529,13 @@ fn settings_validate_persist_and_update_the_running_binary() {
         "hooks.hosts",
         "studio.enabled",
         "studio.host",
+        "screensaver_min",
+        "screensaver_scene",
+        "aquarium_fish",
+        "sound.enabled",
+        "sound.volume",
+        "flow.enabled",
+        "higgsfield.enabled",
     ] {
         assert!(saved["values"].get(key).is_none(), "{key}");
         assert!(saved["schema"]
@@ -558,7 +582,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
         state["live"],
         json!({
             "active_profile":"A","page":0,"connected":false,"model":"D200","model_source":"default",
-            "scene":null,"saver_active":false,"view":null
+            "view":null
         })
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 14);
@@ -824,7 +848,7 @@ fn sse_frames_follow_live_changes_saves_and_keepalives() {
     let mut stream = BufReader::new(response.into_reader());
     let initial = frame(&mut stream);
     assert_eq!(initial["live"], get(port, "/api/deck")["live"]);
-    assert_eq!(initial["live"].as_object().unwrap().len(), 8);
+    assert_eq!(initial["live"].as_object().unwrap().len(), 6);
     // Without a deck there is no location to show, in either response.
     assert_eq!(initial["live"]["view"], Value::Null);
     let seq = initial["seq"].as_u64().unwrap();
