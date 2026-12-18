@@ -32,7 +32,8 @@ test.after(() => vite.close());
 
 const options = (slot, value) => {
   const html = renderToStaticMarkup(h(LangProvider, null, h(ActionPicker, { slot, value, deck, onChange() {} })));
-  return [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
+  // The list's rows: role="option" with the value and the label the user reads.
+  return [...html.matchAll(/role="option" data-value="([^"]*)"[^>]*><span class="select-option-label">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
 };
 
 test("presses offer a single Switch profile and no per-profile entries", () => {

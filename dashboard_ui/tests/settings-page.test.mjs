@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { choices, choose, isSelect } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -60,7 +61,11 @@ async function setup(t, data = settings(), model = { model: "D200X", extra_input
     tab: (id) => all((p) => p.id === `settings-tab-${id}`)[0],
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
     async key(node, key) { await act(async () => { node.props.onKeyDown({ key, preventDefault() {} }); }); },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value, checked: value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return choose(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value, checked: value } }); });
+    },
     async server(state) { await act(async () => { client.setQueryData(["settings"], state); await new Promise((r) => setTimeout(r, 5)); }); },
     save: () => all((p) => p.className === "btn btn-primary")[0],
     dirty: () => all((p) => p.className?.startsWith("action-bar"))[0].props.className.includes("is-dirty"),

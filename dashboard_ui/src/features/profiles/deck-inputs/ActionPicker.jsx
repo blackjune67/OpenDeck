@@ -2,6 +2,7 @@ import React from "react";
 import { NONE, split } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { slotName } from "../../../shared/deck/slotLabels.js";
+import { Select } from "../../../shared/ui/Select.jsx";
 
 // layout: the value is a home-layout slot (format 2): "" leaves the slot empty and there is no
 // "key off" (an empty slot already does nothing).
@@ -27,16 +28,13 @@ export function ActionPicker({ slot, value, deck, onChange, disabled, layout = f
   const current = spec?.prefix ? base + ":" : base;
   return (
     <span className="picker">
-      <select
-        aria-label={label ?? slot}
+      <Select
+        label={label ?? slot}
         disabled={disabled}
         value={(layout || slot.startsWith("btn:")) && (!value || retired) ? "" : current}
-        onChange={(e) => onChange(e.target.value.endsWith(":") ? e.target.value + (arg || "1") : e.target.value)}
-      >
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>{o.label}</option>
-        ))}
-      </select>
+        options={options.map((o) => ({ value: o.id, label: o.label }))}
+        onChange={(v) => onChange(v.endsWith(":") ? v + (arg || "1") : v)}
+      />
       {spec?.prefix && (
         <input
           type="number"
