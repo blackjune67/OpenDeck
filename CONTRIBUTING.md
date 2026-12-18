@@ -87,6 +87,7 @@ cargo test --locked
 ## Review
 
 CI runs on every pull request. Maintainers review each pull request, and an automated reviewer (CodeRabbit) may comment.
+A pull request into `main` (a release) needs a CodeRabbit review before it can be merged: the **CodeRabbit reviewed** check stays red until one arrives. Comment `@coderabbitai review` to ask for it.
 Reply to or resolve review comments before merge.
 
 ---
@@ -94,6 +95,7 @@ Reply to or resolve review comments before merge.
 ## 한국어 요약
 
 - PR은 `develop` 브랜치로 보내 주세요. `main`은 배포용입니다.
+- `main`으로 가는 릴리스 PR은 CodeRabbit 리뷰가 있어야 병합할 수 있어요. 리뷰가 없으면 `@coderabbitai review` 댓글로 요청하세요.
 - 소스에서 실행하는 방법과 DMG 빌드 방법은 위의 Run from source, Build a DMG 절을 참고하세요.
 - 포크한 저장소에서 `develop`을 기준으로 브랜치를 만드세요. 변경 하나에 PR 하나를 권합니다.
 - PR 전에 위 명령으로 형식 검사, clippy, Rust 테스트, 대시보드 테스트를 실행해 주세요.

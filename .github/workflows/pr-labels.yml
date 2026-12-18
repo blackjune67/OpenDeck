@@ -1,0 +1,34 @@
+name: PR labels
+
+# Adds "internal" to the maintainer's PRs into develop (CodeRabbit skips them) and
+# "release" to every PR into main (CodeRabbit reviews them).
+# It only reads the event and edits labels: no PR code is checked out or run.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, edited]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  label:
+    name: Label PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Apply labels by base branch and author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE" = "main" ]; then
+            gh pr edit "$PR" --repo "$REPO" --add-label release --remove-label internal
+          elif [ "$BASE" = "develop" ] && [ "$AUTHOR" = "$OWNER" ]; then
+            gh pr edit "$PR" --repo "$REPO" --add-label internal
+          fi

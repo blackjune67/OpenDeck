@@ -1,0 +1,36 @@
+name: Release review
+
+# A PR into main must have a CodeRabbit review before it can be merged.
+# Make "CodeRabbit reviewed" a required check in main's branch protection.
+# It only reads the PR through the API: no PR code is checked out or run.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, labeled]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  coderabbit:
+    name: CodeRabbit reviewed
+    if: github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a CodeRabbit review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          count=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" \
+            --jq '[.[] | select(.user.login == "coderabbitai[bot]")] | length' | awk '{s+=$1} END {print s+0}')
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No CodeRabbit review yet. Comment \"@coderabbitai review\" on this PR, then this check re-runs when the review arrives."
+            exit 1
+          fi
+          echo "CodeRabbit reviews: $count"

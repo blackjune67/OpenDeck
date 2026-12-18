@@ -51,10 +51,12 @@ reviews:
     # main is reviewed by default. develop is listed for outside contributors' PRs.
     base_branches:
       - "develop"
-    # Internal PRs (the maintainer's account, including Claude sessions) skip automatic review.
-    # Release, hotfix and risky PRs ask for one with "@coderabbitai review".
-    ignore_usernames:
-      - "blackjune67"
+    # The "internal" label skips automatic review. The PR labels workflow adds it to the
+    # maintainer's PRs into develop. PRs into main get "release" instead and are reviewed;
+    # the release review check blocks a release PR until CodeRabbit has reviewed it.
+    # Ask for a review anywhere with "@coderabbitai review".
+    labels:
+      - "!internal"
     # Keep a long-running outside PR from using up the review quota.
     auto_pause_after_reviewed_commits: 3
 chat:
