@@ -17,6 +17,7 @@ pub use adapters::http::router::ApiRequest;
 use adapters::http::router::{endpoint, Endpoint};
 pub use adapters::media::MediaFiles;
 pub(crate) use domain::navigation::{reachable_exits, shared_navigation};
+pub(crate) use domain::press::tap as tap_key;
 
 /// The layout format of a config (1 before the migration of keys 1–10 into the layout).
 pub(crate) fn layout_format(cfg: &serde_json::Value) -> u64 {

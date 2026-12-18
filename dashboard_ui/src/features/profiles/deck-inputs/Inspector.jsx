@@ -4,6 +4,7 @@ import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
 import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
+import HoldPicker from "./HoldPicker.jsx";
 import { ActionPicker } from "./ActionPicker.jsx";
 import { RotatePicker } from "./Knob.jsx";
 import { GIF, GifFace, GifNotes, useGifUpload } from "./WideGif.jsx";
@@ -37,11 +38,14 @@ function ClockPicker({ styles, value, onChange, profileId, gifState }) {
   );
 }
 
-export default function Inspector({ selected, view, deck, cover, onChange, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange, profileId }) {
+const HOLD_DEFAULTS = { "btn:11": "press.brightnessDefault", "btn:13": "press.wideDefault" };
+
+export default function Inspector({ selected, view, deck, cover, onChange, onHold, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange, profileId }) {
   const t = useT();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
   const slots = kind === "knob" ? [`knob:${idx}:rotate`, `knob:${idx}:press`] : [selected];
+  const holdDefault = !view.assignments[selected] && HOLD_DEFAULTS[selected];
   const title = kind === "knob" ? t("slot.knob", { n: Number(idx) + 1 }) : slotName(selected, t);
   const app = view.assignments[selected]?.type === "app" ? view.assignments[selected] : null;
   const missing = useMissingApps([app]);
@@ -54,6 +58,7 @@ export default function Inspector({ selected, view, deck, cover, onChange, onCha
       </div>
       {slots.map((slot) => (
         <div key={slot} className={`assign${slots.length > 1 && slot === selected ? " is-selected" : ""}`}>
+          {!shared && <span className="field-label">{t("press.tap")}</span>}
           {slots.length > 1 && (
             <button type="button" className="assign-label" onClick={() => onSelect(slot)}>
               {t(`partTitle.${slot.split(":")[2]}`)}
@@ -67,15 +72,17 @@ export default function Inspector({ selected, view, deck, cover, onChange, onCha
             : <ActionPicker slot={slot} value={valueOf(slot)} deck={deck} onChange={(v) => onChange(slot, v)} />}
         </div>
       ))}
+      {kind === "btn" && Number(idx) < WIDE_KEY && <div>
+        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
+        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+      </div>}
+      {!shared && onHold && <HoldPicker slot={selected} value={view.holds?.[selected]} deck={deck}
+        defaultLabel={holdDefault ? t(holdDefault) : undefined} onChange={onHold} />}
       {cover && <p className="cover-warning" role="status"><Icon name="alert" />{cover}</p>}
       {selected === `btn:${WIDE_KEY}` && !valueOf(selected) && deck.clock_styles?.length > 0 && (
         <ClockPicker styles={deck.clock_styles} value={clockStyle} onChange={onClockChange}
                      profileId={profileId} gifState={deck.wide_gif} />
       )}
-      {kind === "btn" && Number(idx) < WIDE_KEY && <div>
-        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
-        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
-      </div>}
       {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
         <label className="swap">
           <span>{t("profiles.swapWith")}</span>

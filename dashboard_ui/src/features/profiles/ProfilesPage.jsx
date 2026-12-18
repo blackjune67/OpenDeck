@@ -131,7 +131,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const edit = (next) => { hold(); setDraft(next); };
   const goTo = (target) => { end(); setEditor(target); };
 
-  const blocked = blockedFolder(pages, view.assignments, view.global, extra);
+  const blocked = blockedFolder(pages, view.assignments, view.global, extra, view.holds);
   const save = async (after) => {
     if (blocked || savingRef.current) return false;
     savingRef.current = true;

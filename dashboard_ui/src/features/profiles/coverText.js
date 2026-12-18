@@ -1,10 +1,12 @@
 // Sentences for what a save takes away, shared by the keys tab's inspector and the save
 // confirmation. Wording matches the home tab's "hidden under this key" note.
+import { tapOf } from "../../domain/pressActions.js";
 import { isFolder } from "../../domain/folderTransfer.js";
 import { isLayoutAction } from "../../domain/deviceEditor.js";
 import { actionName, slotName } from "../../shared/deck/slotLabels.js";
 
 export function coverText({ i, item }, t) {
+  item = tapOf(item);
   const n = i + 1;
   if (isFolder(item)) return t("cover.folder", { n, name: item.name });
   if (item?.type === "app") return t("cover.app", { n, name: item.name });
@@ -33,6 +35,12 @@ const place = ({ folders, page, slot }, t) =>
 // One line of the save confirmation for an entry of draftChanges().
 export function changeText(c, deck, t) {
   switch (c.kind) {
+    case "hold":
+    case "homeHold": {
+      const key = c.where ? place(c.where, t) : slotName(c.slot, t);
+      return t("change.line", { where: key + " · " + t("press.hold"), from: actionName(c.from, deck, t),
+        to: actionName(c.to, deck, t) ?? t("profiles.none") });
+    }
     case "assign":
       return t("change.line", { where: slotName(c.slot, t), from: assignName(c.slot, c.from, deck, t), to: assignName(c.slot, c.to, deck, t) });
     case "home": return t("change.line", { where: place(c.where, t), from: homeName(c.from, deck, t), to: homeName(c.to, deck, t) });

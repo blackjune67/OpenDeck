@@ -70,7 +70,7 @@ fn hold_reason(value: &Value, rules: &Rules) -> Option<&'static str> {
     if (rules.action_spec)(action).is_none() {
         return Some("unknown_action");
     }
-    if !super::layout::valid_page_action(action, rules) {
+    if !super::press::valid_page_action(action, rules) {
         return Some("invalid_page");
     }
     None

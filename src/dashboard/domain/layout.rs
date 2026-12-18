@@ -26,13 +26,6 @@ pub(super) fn empty_home() -> Value {
 
 // Folders own their pages inline. This makes cycles impossible and gives
 // clones independent trees without references to another profile.
-/// `page:N` must name a screen of the deck; other values pass.
-pub fn valid_page_action(action: &str, rules: &Rules) -> bool {
-    action
-        .strip_prefix("page:")
-        .is_none_or(|n| n.parse::<u8>().is_ok_and(rules.valid_page))
-}
-
 // `actions`: whether the layout format lets a slot hold an action (`volume_up`,
 // `page:3`, `profile_next`). Format 1 keeps the shortcuts it always had.
 fn validate_pages(
@@ -56,6 +49,7 @@ fn validate_pages(
             ));
         }
         for key in list(page) {
+            let key = super::press::validate_key(key, rules)?;
             if let Some(id) = key.as_str() {
                 if id.is_empty()
                     || matches!(id, "up" | "home" | "page_prev" | "page_next")
@@ -65,7 +59,7 @@ fn validate_pages(
                     continue;
                 }
                 if actions {
-                    if !valid_page_action(id, rules) {
+                    if !super::press::valid_page_action(id, rules) {
                         return Err(DomainError::invalid(
                             "invalid_key",
                             format!("unknown page: {id}"),
@@ -254,6 +248,9 @@ pub fn assignments(
         return Err(DomainError::Fields(errors));
     }
     let mut candidate = cfg["profiles"]["items"][index].clone();
+    if let Some(holds) = body.get("long_press") {
+        super::press::apply(&mut candidate, holds, rules)?;
+    }
     if let Some(style) = body.get("clock_style") {
         if !rules.clock_styles.contains(&text(style)) {
             return Err(DomainError::invalid(

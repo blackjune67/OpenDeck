@@ -881,6 +881,9 @@ mod navigation_tests {
             .contains("child page 2"));
         assert_eq!(cfg, original);
         draft["home_pages"][0][0]["pages"][0][1]["pages"][2][3] = json!("page_next");
+        // On the last page Next cannot reach the exit on the first page.
+        assert!(assignments(&mut cfg, &draft, false).is_err());
+        draft["home_pages"][0][0]["pages"][0][1]["pages"][2][3] = json!("up");
         assert!(assignments(&mut cfg, &draft, false).is_ok());
         assert!(assignments(&mut cfg, &json!({"home_pages":pages}), false).is_err());
         for i in 10..14 {

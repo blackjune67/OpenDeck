@@ -48,6 +48,8 @@ test("draft checks page paths, hardware availability and nested traps before sav
   }
   assert.deepEqual(blockedFolder(root, disabled, { "knob:0:left": "up" }, true), trap);
   child.pages[2][0] = "page_next";
+  assert.deepEqual(blockedFolder(root, disabled, {}, false), trap, "last page does not wrap");
+  child.pages[2][0] = "up";
   assert.equal(blockedFolder(root, disabled, {}, false), null);
 });
 

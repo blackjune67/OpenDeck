@@ -1,3 +1,4 @@
+import { tapOf } from "../../../domain/pressActions.js";
 import React from "react";
 import AppPicker from "../app-picker/AppPicker.jsx";
 import { useT } from "../../../shared/i18n/i18n.jsx";
@@ -46,7 +47,7 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
     </div>
     {quickPages.map(({ page, name }) => {
       const key = isFeatureSetup(name);
-      const slot = pages[page]?.findIndex(k => key ? k === name : k?.pages && k.name === name);
+      const slot = pages[page]?.findIndex(k => key ? tapOf(k) === name : k?.pages && k.name === name);
       return slot >= 0 && <p key={page} className="quick-note" role="status">
         {t(key ? "quick.fullKey" : "quick.full", { name: label(name), page: page + 1, slot: slot + 1 })}
       </p>;

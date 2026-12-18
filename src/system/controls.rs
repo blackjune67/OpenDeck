@@ -284,13 +284,25 @@ fn korean_action(id: &str) -> Option<&'static str> {
     })
 }
 
+/// A short label shared by the main tile and the secondary hold hint.
+pub fn action_label(a: &str, en: bool) -> String {
+    let (base, arg) = a.split_once(':').unwrap_or((a, ""));
+    let label = action_spec(a).map_or(a, |spec| spec.1);
+    match base {
+        "page" if !arg.is_empty() && en => format!("Go to page {arg}"),
+        "page" if !arg.is_empty() => format!("{arg}페이지로 이동"),
+        _ if en => label.into(),
+        _ => korean_action(base).unwrap_or(label).into(),
+    }
+}
+
 /// A profile key's tile, named in the deck's language. The header is set here (raw),
 /// so the English pass in `locale::render` leaves it alone.
 pub fn action_tile(a: &str, en: bool) -> Tile {
     if let Some(t) = media_tile(a, en) {
         return t;
     }
-    let (base, arg) = a.split_once(':').unwrap_or((a, ""));
+    let base = a.split(':').next().unwrap_or(a);
     let (english, korean) = [
         ("device_brightness", ("DECK", "기기")),
         ("brightness", ("BRIGHT", "밝기")),
@@ -302,13 +314,7 @@ pub fn action_tile(a: &str, en: bool) -> Tile {
     .into_iter()
     .find(|(p, _)| base.starts_with(p))
     .map_or(("ACTION", "동작"), |(_, h)| h);
-    let label = action_spec(a).map_or(a, |spec| spec.1);
-    let title = match base {
-        "page" if !arg.is_empty() && en => format!("Go to page {arg}"),
-        "page" if !arg.is_empty() => format!("{arg}페이지로 이동"),
-        _ if en => label.into(),
-        _ => korean_action(base).unwrap_or(label).into(),
-    };
+    let title = action_label(a, en);
     let mut t = tile(if en { english } else { korean }, title, "", "#7aa2f7");
     t.bg = "#1a1b26".into();
     t.raw_header = true;

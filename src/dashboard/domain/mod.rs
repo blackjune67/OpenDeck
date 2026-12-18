@@ -10,6 +10,7 @@ pub mod format;
 pub mod layout;
 pub mod migration;
 pub mod navigation;
+pub mod press;
 pub mod profile;
 pub mod settings;
 

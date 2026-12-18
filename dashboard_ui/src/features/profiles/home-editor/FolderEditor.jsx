@@ -1,3 +1,4 @@
+import { tapOf, withHold } from "../../../domain/pressActions.js";
 import TransferControls from "./TransferControls.jsx";
 import FolderTrash from "./FolderTrash.jsx";
 import { deletionScope, trashFolder } from "../../../domain/folderTrash.js";
@@ -89,7 +90,7 @@ function Field({ label, htmlFor, children, hint }) {
 // selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
 // writes a layout value into it). `actionLabel(item)` names a device action held by a layout
 // slot (format 2), and is null for anything else.
-export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel }) {
+export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
   const t = useT();
   const dragged = React.useRef(null);
   const ids = React.useId();
@@ -124,7 +125,10 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
   if (!current?.[page]) return place ? <p className="preview-empty" role="status">{t("profiles.syncingHint")}</p> : null;
 
   const keys = current[page];
-  const key = keys[slot];
+  const key = tapOf(keys[slot]);
+  const hold = keys[slot]?.long_press;
+  const homeOptions = [...features, "page_prev", "page_next", "up", "home"];
+  if (key === "limits" || key === "agents") homeOptions.push(key);
   const reserved = i => reservedSlot(assignments, path, page, i);
   const parent = path.slice(0, -1);
   const transfer = (to, duplicate = false, from = { path, page, slot }, focus = slot) => {
@@ -168,7 +172,9 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
     onChange(next);
     select(slot);
   };
-  const replace = value => update(list => { list[page][slot] = value; });
+  const writeKey = value => update(list => { list[page][slot] = value; });
+  const replace = value => writeKey(withHold(value, hold));
+  const editHold = holdPicker?.(slot, hold, value => writeKey(withHold(key, value)));
   const submit = e => {
     e.preventDefault();
     const label = name.trim();
@@ -225,17 +231,19 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
             </div>
           </div>
           {/* D200 has no hardware Up: tell how the unassigned wide key leaves a folder. D200X has buttons and knobs. */}
-          {path.length > 0 && !extraInputs && !assignments?.["btn:13"] &&
+          {path.length > 0 && !extraInputs && (wideHoldUp ?? !assignments?.["btn:13"]) &&
             <p className="home-wide-hint"><Icon name="arrowUp" />{t("home.wideHoldUp")}</p>}
           <div className="home-screen">
             <div className="folder-slots">
-              {keys.map((item, i) => {
+              {keys.map((entry, i) => {
+                const item = tapOf(entry);
+                const held = holdLabel?.(entry?.long_press);
                 const locked = reserved(i);
-                const kind = locked ? " is-reserved" : !item ? " is-empty" : folder(item) ? " is-folder" : item.type === "app" ? " is-app" : "";
+                const kind = locked ? " is-reserved" : !entry ? " is-empty" : folder(item) ? " is-folder" : item.type === "app" ? " is-app" : "";
                 return <button key={i} type="button"
                   className={"home-key" + kind + (slot === i ? " is-selected" : "") + drop("slot" + i)}
                   aria-pressed={slot === i}
-                  draggable={!!item && !locked}
+                  draggable={!!entry && !locked}
                   onDragStart={e => {
                     onInteraction?.(true);
                     dragged.current = { path, page, slot: i };
@@ -249,8 +257,13 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                   onDoubleClick={() => { if (folder(item)) open(i); }}
                   title={folder(item) ? t("home.openHint", { name: item.name }) : undefined}>
                   <span className="key-num">{i + 1}</span>
-                  <SlotFace item={item} t={t} missing={missing.includes(item?.path)} actionLabel={actionLabel}
-                            reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />
+                  {held && <span className="hold-badge" title={t("press.hold") + " · " + held}>
+                    {item || locked ? `0.8s · ${held}` : t("press.hold")}
+                  </span>}
+                  {held && !item && !locked
+                    ? <span className="home-key-label">{held}</span>
+                    : <SlotFace item={item} t={t} missing={missing.includes(item?.path)} actionLabel={actionLabel}
+                                reservedLabel={locked ? assignmentLabel?.(i) || t("action.keyOff") : undefined} />}
                 </button>;
               })}
             </div>
@@ -274,29 +287,30 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
             </button>}
             <p className="muted">{t.inputs("home.assigned", extraInputs)}</p>
             {slotActions?.(slot)}
+            {editHold}
           </div> : <>
+            {holdPicker && folder(key) && <span className="field-label">{t("press.tap")}</span>}
             {folder(key)
               ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
                   <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
                 </button>
-              : <Field label={t("home.function")} htmlFor={ids + "fn"}
+              : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
                        hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
-                  <span className="picker">
+                  {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
                     <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
                       {key?.type === "app" && <option value="app">{key.name}</option>}
                       {actionLabel?.(key) && <option value={key}>{actionLabel(key)}</option>}
                       <option value="">{t("home.emptyOption")}</option>
-                      {key === "limits" && <option value="limits">{t("home.limits")}</option>}
-                      {key === "agents" && <option value="agents">{t("home.agents")}</option>}
-                      {[...features, "page_prev", "page_next", "up", "home"].map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
+                      {homeOptions.map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
                     </select>
-                  </span>
+                  </span>}
                   {(!key || key.type === "app") && <div className="field-row">
                     {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
                     <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
                   </div>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
+            {editHold}
 
             {folder(key) && <form className="home-field" onSubmit={submit}>
               <label className="field-label" htmlFor={ids + "name"}>{t("home.folderName")}</label>
@@ -334,7 +348,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
               </div>
             </Field>}
 
-            {key && <Field label={t("home.moveTitle")}>
+            {keys[slot] && <Field label={t("home.moveTitle")}>
               <TransferControls key={JSON.stringify([path, page, slot])}
                 {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
             </Field>}

@@ -1,3 +1,4 @@
+import { tapOf } from "./pressActions.js";
 import { containsName, isFolder } from "./folderTransfer.js";
 
 // Quick setup offers two groups. Feature keys go straight into an empty home slot, as one key;
@@ -53,7 +54,7 @@ function findFolder(pages, name) {
 // A feature key already on a home page (not inside a folder): [page, slot].
 function findHomeKey(pages, id) {
   for (const [p, page] of pages.entries()) {
-    const i = page.indexOf(id);
+    const i = page.findIndex(k => tapOf(k) === id);
     if (i >= 0) return [p, i];
   }
 }

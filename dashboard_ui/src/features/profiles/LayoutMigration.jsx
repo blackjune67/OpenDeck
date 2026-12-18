@@ -4,6 +4,7 @@ import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog.jsx";
 import { actionName } from "../../shared/deck/slotLabels.js";
+import { tapOf } from "../../domain/pressActions.js";
 import { isFolder } from "../../domain/folderTransfer.js";
 import { LAYOUT_FORMAT, layoutFormat } from "../../domain/deviceEditor.js";
 import { choose, defaultChoices, destinations, isHeld, moveTo, needsChoice, ready, resolutions } from "../../domain/layoutMigration.js";
@@ -24,7 +25,8 @@ function Entry({ entry, entries, choices, setChoices, deck, leftover }) {
   const t = useT();
   const n = entry.slot + 1;
   const assigned = valueName(entry.assigned, deck, t);
-  const item = valueName(entry.item, deck, t);
+  const held = actionName(entry.item?.long_press, deck, t);
+  const item = valueName(tapOf(entry.item), deck, t) + (held ? ` · ${t("press.hold")} · ${held}` : "");
   if (isHeld(entry)) {
     return <li className="migration-entry is-held" role="alert">
       <Icon name="alert" />{t("migration.held", { n, value: assigned, why: t(`migration.reason.${entry.reason}`) })}

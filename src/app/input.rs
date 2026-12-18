@@ -131,6 +131,11 @@ impl App {
                 }
                 return vec![];
             }
+            if slot.display {
+                if let Some(intents) = self.home_press(e) {
+                    return intents;
+                }
+            }
             let binding = if slot.display {
                 self.display_binding(e.index)
             } else {
@@ -168,7 +173,7 @@ impl App {
         } else if e.encoder || e.index != 14 {
             return vec![];
         }
-        // 이전·다음은 길게 누르기가 없으므로 누르는 순간 한 번만 처리한다.
+        // 길게 누르기 지정이 없는 이전·다음은 누르는 순간 한 번만 처리한다.
         if matches!(e.index, 10 | 12) {
             if e.action == 0 {
                 self.presses.pressed.remove(&e.index);
@@ -183,7 +188,7 @@ impl App {
             return vec![];
         }
         if e.action == 1 {
-            // A folder has no hold action. Switch before a clock tick can slip
+            // This folder has no hold action. Switch before a clock tick can slip
             // between down and up, and never release into the newly opened app.
             if self.nav.page == Page::Home && e.index < 10 && self.open_folder(e.index) {
                 self.presses.consumed.insert(e.index);
@@ -284,7 +289,7 @@ impl App {
     }
 
     /// 동작 하나를 실행한다. 키 할당과 홈 배치의 동작 칸이 같은 결과를 낸다.
-    fn run(&mut self, action: Action) -> Vec<Intent> {
+    pub(super) fn run(&mut self, action: Action) -> Vec<Intent> {
         match action {
             Action::System(job) => vec![Intent::System(job)],
             Action::Deck(d) => vec![Intent::Brightness(
