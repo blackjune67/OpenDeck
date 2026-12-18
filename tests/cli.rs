@@ -164,13 +164,26 @@ fn settings_removed_for_doing_nothing_are_ignored() {
             "sound":{"enabled":true,"volume":0.6},"flow":{"enabled":true},"higgsfield":{"enabled":true}}"#,
     );
     let empty = s.file("empty.json", "{}");
-    for page in ["0", "4"] {
-        assert_eq!(
-            s.snapshot(&["--config", path(&old), "--snapshot", page]),
-            s.snapshot(&["--config", path(&empty), "--snapshot", page]),
-            "page {page}"
-        );
-    }
+    // 시계 칸은 실행 시각에 따라 바뀌므로 홈은 키 1~10만, 요약은 시각을 고정한 fixture로 비교한다.
+    let home = |cfg: &Path| {
+        s.snapshot(&["--config", path(cfg), "--snapshot", "0"])["keys"]
+            .as_array()
+            .unwrap()[..10]
+            .to_vec()
+    };
+    assert_eq!(home(&old), home(&empty));
+    let usage = s.file("usage.json", r#"{"now":1800000000}"#);
+    let summary = |cfg: &Path| {
+        s.snapshot(&[
+            "--config",
+            path(cfg),
+            "--snapshot",
+            "1",
+            "--fixture",
+            path(&usage),
+        ])
+    };
+    assert_eq!(summary(&old), summary(&empty));
 }
 
 #[test]
