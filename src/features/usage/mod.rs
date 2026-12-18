@@ -16,5 +16,5 @@ pub mod fake;
 mod tests;
 
 pub use model::{Llm, ProviderId};
-pub use render::{column, detail, has_back_key, render};
+pub use render::{column, detail, grid, summary};
 pub use service::{fixtures, UsageService, CONFIG_KEYS};

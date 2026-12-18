@@ -35,6 +35,7 @@ fn render(
         .unwrap_or_else(util::now);
     match page {
         Page::Summary | Page::Limits => {
+            app.data.usage_updated_at = Some(now);
             app.data.llms = fixture
                 .as_ref()
                 .map(usage::fixtures)

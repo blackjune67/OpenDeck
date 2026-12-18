@@ -96,6 +96,16 @@ pub fn render(view: usize, s: &Snapshot, settings: &Settings) -> (Tiles, Wide) {
             Align::Left,
         );
     }
+    if let Some((position, total)) = settings.position(view) {
+        wide.push(
+            format!("{position}/{total}"),
+            436,
+            30,
+            20.,
+            DIM,
+            Align::Right,
+        );
+    }
     wide.push(
         format!("▲ {}", s.breadth.0),
         24,

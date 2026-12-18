@@ -28,6 +28,22 @@ def snapshot(binary, config, fixture, page, view=None):
     return json.loads(subprocess.check_output(args, text=True))
 
 
+def check_keys(native, expected, page, lang):
+    # The feature content follows the reference. OpenDeck owns its navigation row.
+    ko = lang == "ko"
+    machines = "머신" if ko else "Machines"
+    header = {1: "1/3 페이지", 2: "한도", 6: "3/3 페이지"} if ko else {1: "Page 1/3", 2: "Limits", 6: "Page 3/3"}
+    assert native[:10] == expected[:10], (lang, page, native, expected)
+    nav = [(k["header"], k["title"], k["sub"]) for k in native[10:]]
+    blank = ("", "", "")
+    assert nav == [
+        blank if page == 2 else ("이전" if ko else "Prev", "◀", machines if page == 6 else ""),
+        (header[page], "홈" if ko else "Home", ("길게: 밝기 80" if ko else "Hold: bright 80") if page == 2 else ""),
+        blank if page == 2 else ("다음" if ko else "Next", "▶", machines if page == 1 else ""),
+        blank,
+    ], (lang, page, nav)
+
+
 def market_keys(binary, config, fixture):
     stock = market.Quote("삼성전자", 1.2, "67,100", "005930")
     down = market.Quote("코스닥", -2.1, "11,000")
@@ -38,7 +54,6 @@ def market_keys(binary, config, fixture):
     for lang in ("ko", "en"):
         settings = {
             "ui_lang": lang,
-            "feature_page_switching": True,
             "market": {"enabled": True},
             "device_brightness": 50,
             "input_actions": {"btn:2": "volume_up", "btn:4": "media_next", "btn:7": "none"},
@@ -53,14 +68,12 @@ def market_keys(binary, config, fixture):
                         "indices": [dataclasses.asdict(ix) for ix in indices],
                         "breadth": [60, 32],
                     }))
-                    nxt = market.VIEW_LABEL[market.VIEWS[(i + 1) % 6]]
-                    # OpenDeck has no agent or worktree pages, so it counts seven pages.
-                    expected = {**pages.page_market(view, rows), **pages.nav(6, 7, 50, ("보기", f"→ {nxt}"))}
+                    expected = dashboard.screen_keys(pages.page_market(view, rows))
                     native = snapshot(binary, config, fixture, 6, view)
-                    assert native["keys"] == dashboard.screen_keys(expected), (lang, view, native["keys"], dashboard.screen_keys(expected))
+                    check_keys(native["keys"], expected, 6, lang)
                     wide = [row[0] for row in native["wide"]]
                     assert wide == ["KOSPI", "2,500.00", "+0.12%", "KOSDAQ", "789.30", "-1.20%",
-                                    "▲ 60", "▼ 32", i18n.tr(f"{market.VIEW_LABEL[view]} · 장중")]
+                                    f"{i+1}/{len(market.VIEWS)}", "▲ 60", "▼ 32", i18n.tr(f"{market.VIEW_LABEL[view]} · 장중")]
 
 
 def limit_keys(binary, config, fixture):
@@ -82,16 +95,16 @@ def limit_keys(binary, config, fixture):
         pages.LLM("AGY", "#7aa2f7", pages.Limit(.4, None, five), pages.Limit(.98, None, week)),
     ]
     for lang in ("ko", "en"):
-        config.write_text(json.dumps({"ui_lang": lang, "feature_page_switching": True}))
+        config.write_text(json.dumps({"ui_lang": lang}))
         with patch.object(i18n, "LANG", lang), patch.object(pages, "until", lambda dt, at=now: usage.until(dt, at)):
             for page in (1, 2):
                 body = pages.page_summary(models, StudioState(True, [], "hooks"), now) if page == 1 else pages.page_grid(models, now)
-                expected = dashboard.screen_keys({**body, **pages.nav(page, 7, 80)})
+                expected = dashboard.screen_keys(body)
                 if page == 1:
                     # OpenDeck has no agent status and reserves this key for service four.
                     expected[8] = {**expected[8], "header": "", "title": "", "sub": ""}
                 native = snapshot(binary, config, fixture, page)["keys"]
-                assert native == expected, (lang, page, native, expected)
+                check_keys(native, expected, page, lang)
 
 
 def local_mole(binary, config):

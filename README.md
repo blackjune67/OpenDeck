@@ -106,15 +106,15 @@ Choose **Show Settings File and Log** from the menu bar to locate `config.json` 
 | On the deck | What you can do |
 | --- | --- |
 | Home | Launch apps and open folders or features with keys 1–10. Keys 11–14 use the profile’s assignments or page defaults. |
-| Summary → Limits | Compare AI usage and weekly pace. Tap a service to see its 5-hour and weekly balances and reset times. To return to Summary, tap **Back** on key 5. When services fill all five columns, **Back** is on key 11. |
+| Summary → Limits | Press key 14 to switch between the clock and a recommended service, next reset and last refresh time. Select a service to see its 5-hour and weekly balances and reset times. Press key 14 in the detail view to return to Summary. |
 | Machines → Device detail | Check CPU, memory, disks and external volumes on this Mac or an SSH host. Select a machine for details and Mole cleanup. |
-| Stocks | View the Korean market heatmap and your portfolio using Naver data. Tap the center (12) or wide (14) key to cycle through enabled views in your chosen order. |
+| Stocks | View the Korean market heatmap and your portfolio using Naver data. Press key 14 to cycle through enabled views in your chosen order. The top right of the wide key shows the current view number. |
 
 - **Settings → Market** lets you enable views and reorder them by dragging or using the arrows. Choose 1–5 movers per row and up to 10 each of six-digit stock codes, sectors and indicators. Save to apply your choices across profiles. After enabling Market and saving, expand Watched sectors to load the full list.
 
-- **Go up one level** by holding the wide key (14) for at least 0.8 seconds and releasing it while it shows the clock or stock indices.
-- **Change pages** with Previous and Next on Home or inside a folder. In Stocks, keys 11 and 13 cycle backward and forward through enabled views. Turn on **Settings → Device → Switch screens with Previous and Next** and save to use these keys to move between Summary, Machines and Stocks.
-- **Change brightness** by holding the center key. It cycles through 20, 50, 80 and 100.
+- **Leave a folder** by holding the clock on key 14 for at least 0.8 seconds and releasing it.
+- **Change pages** with keys 11 and 13 between Summary (1/3), Machines (2/3) and Stocks (3/3). The dimmed arrow at either end keeps you on the current page. Key 12 returns to Home. On these three screens, holding a display key has the same effect as tapping it.
+- **Change brightness** by holding the center key on Home when it uses its default action. It cycles through 20, 50, 80 and 100.
 
 ### Customize your layout
 

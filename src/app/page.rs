@@ -22,12 +22,21 @@ impl Page {
         Page::MachineDetail,
     ];
 
-    /// 일반 기능 순환. 한도는 요약의 상세라 끼지 않는다.
-    const CYCLE: [Page; 3] = [Page::Summary, Page::Machines, Page::Stocks];
+    /// 화면 ID는 외부 계약이다. 버튼 순서와 페이지 표시는 이 목록만 따른다.
+    const FEATURES: [Page; 3] = [Page::Summary, Page::Machines, Page::Stocks];
 
-    /// 한도는 순환 대상에는 없지만 요약과 같은 전환 설정을 따른다.
-    pub fn uses_feature_switching(self) -> bool {
-        self == Page::Limits || Self::CYCLE.contains(&self)
+    pub fn feature_position(self) -> Option<(usize, usize)> {
+        Self::FEATURES
+            .iter()
+            .position(|&p| p == self)
+            .map(|i| (i + 1, Self::FEATURES.len()))
+    }
+
+    /// 첫 화면의 이전과 마지막 화면의 다음은 이동하지 않는다.
+    pub fn adjacent(self, direction: i8) -> Option<Page> {
+        let (position, _) = self.feature_position()?;
+        let index = (position - 1).checked_add_signed(direction as isize)?;
+        Self::FEATURES.get(index).copied()
     }
 
     /// 외부 ID
@@ -50,21 +59,6 @@ impl Page {
             Page::MachineDetail => Page::Machines,
             Page::Home | Page::Summary | Page::Limits | Page::Machines | Page::Stocks => Page::Home,
         }
-    }
-
-    /// 일반 기능 순환에서 `d`칸 옮긴 화면. 순환 밖의 화면은 다음이면 처음, 이전이면 마지막으로 간다.
-    /// 한도는 요약과 머신 사이에 있다.
-    pub fn step(self, d: i8) -> Page {
-        let cycle = &Self::CYCLE;
-        let position = match self {
-            Page::Limits => return if d < 0 { Page::Summary } else { Page::Machines },
-            Page::Summary | Page::Machines | Page::Stocks => {
-                cycle.iter().position(|p| *p == self).map(|i| i as i8)
-            }
-            Page::Home | Page::MachineDetail => None,
-        };
-        let p = position.unwrap_or(if d > 0 { -1 } else { 0 });
-        cycle[(p + d).rem_euclid(cycle.len() as i8) as usize]
     }
 }
 
@@ -97,16 +91,20 @@ mod tests {
     }
 
     #[test]
-    fn feature_cycle_skips_limits_and_wraps() {
-        let mut page = Page::Summary;
-        let mut seen = vec![];
-        for _ in 0..3 {
-            page = page.step(1);
-            seen.push(page);
+    fn feature_pages_have_stable_positions_and_do_not_wrap() {
+        for (i, page) in [Page::Summary, Page::Machines, Page::Stocks]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(page.feature_position(), Some((i + 1, 3)));
         }
-        assert_eq!(seen, [Page::Machines, Page::Stocks, Page::Summary]);
-        assert_eq!(Page::Summary.step(-1), Page::Stocks);
-        assert_eq!(Page::Limits.step(1), Page::Machines);
-        assert_eq!(Page::Limits.step(-1), Page::Summary);
+        assert_eq!(Page::Summary.adjacent(-1), None);
+        assert_eq!(Page::Stocks.adjacent(1), None);
+        assert_eq!(Page::Machines.adjacent(-1), Some(Page::Summary));
+        assert_eq!(Page::Machines.adjacent(1), Some(Page::Stocks));
+        for page in [Page::Home, Page::Limits, Page::MachineDetail] {
+            assert_eq!(page.feature_position(), None);
+            assert_eq!(page.adjacent(1), None);
+        }
     }
 }

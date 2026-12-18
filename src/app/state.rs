@@ -15,6 +15,7 @@ use std::{
 /// 배경 조회가 채우는 데이터
 pub struct Data {
     pub(crate) llms: Vec<usage::Llm>,
+    pub(crate) usage_updated_at: Option<i64>,
     pub(crate) machines: Vec<machines::Machine>,
     pub(crate) market: [market::Snapshot; market::VIEWS.len()],
 }
@@ -22,6 +23,7 @@ pub struct Data {
 /// 함께 바뀌는 탐색 상태. 밖에서는 [`App::nav`]로 읽기만 한다.
 pub struct Nav {
     pub(crate) page: Page,
+    pub(crate) summary_info: bool,
     /// 요약에서 연 한도 상세의 서비스. `None`이면 직접 연 한도 비교다.
     pub(crate) limit_focus: Option<usage::ProviderId>,
     /// 홈에서 들어간 폴더: (레이아웃 페이지, 칸)
@@ -61,6 +63,7 @@ impl App {
             en: locale::english(&cfg),
             nav: Nav {
                 page: Page::Home,
+                summary_info: false,
                 limit_focus: None,
                 folder_path: Vec::new(),
                 layout_page: 0,
@@ -73,6 +76,7 @@ impl App {
             presses: Presses::default(),
             data: Data {
                 llms: vec![],
+                usage_updated_at: None,
                 machines: machines::configured(&cfg),
                 market: Default::default(),
             },
@@ -166,7 +170,7 @@ impl App {
             if self.nav.page == Page::Stocks
                 && (view != self.nav.view
                     || before.changed(&after, view)
-                    || before.neighbors(view) != after.neighbors(view))
+                    || before.views != after.views)
             {
                 self.cancel_presses();
             }

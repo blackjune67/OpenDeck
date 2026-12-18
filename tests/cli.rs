@@ -226,7 +226,13 @@ fn all_ten_quotes_survive_home_assignments_and_navigation_shortcuts() {
         for (i, quote) in quotes.iter().enumerate() {
             assert_eq!(shot["keys"][i]["header"], quote["name"]);
         }
-        assert_eq!(shot["keys"][11]["title"], "보기");
+        assert_eq!(shot["keys"][11]["title"], "홈");
+        assert_eq!(shot["keys"][11]["header"], "3/3 페이지");
+        assert!(shot["wide"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line[0] == "1/6"));
     }
 }
 

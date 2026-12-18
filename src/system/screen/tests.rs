@@ -376,6 +376,29 @@ fn clock_ticks_do_not_replace_dedicated_views_or_key_bindings() {
     for action in [1, 0] {
         app.handle(
             Event {
+                index: 13,
+                action,
+                encoder: false,
+            },
+            false,
+        );
+    }
+    assert!(!app.clock_visible());
+    unchanged(&app);
+    for action in [1, 0] {
+        app.handle(
+            Event {
+                index: 13,
+                action,
+                encoder: false,
+            },
+            false,
+        );
+    }
+    assert!(app.clock_visible());
+    for action in [1, 0] {
+        app.handle(
+            Event {
                 index: 0,
                 action,
                 encoder: false,
@@ -723,15 +746,16 @@ fn sustained_page_writes() -> Result<()> {
 
 #[test]
 fn arrows_navigate_on_press_once_even_with_overlapping_releases() {
-    let mut app = App::new(json!({"feature_page_switching": true}));
+    let mut app = App::new(json!({}));
+    app.go(Page::Summary);
     for (index, action, page) in [
-        (12, 1, 1),
-        (12, 1, 1),
-        (10, 1, 6),
-        (12, 0, 6),
-        (10, 0, 6),
-        (12, 1, 1),
+        (12, 1, 4),
+        (12, 1, 4),
+        (10, 1, 1),
         (12, 0, 1),
+        (10, 0, 1),
+        (12, 1, 4),
+        (12, 0, 4),
     ] {
         app.handle(
             Event {

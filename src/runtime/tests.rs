@@ -31,7 +31,11 @@ fn results_from_an_older_config_are_dropped_without_reconnecting() {
     rt.pending.insert(Feed::Limits);
     rt.update(
         &mut app,
-        Update::Collected(Feed::Limits, started, Box::new(Update::Limits(usage()))),
+        Update::Collected(
+            Feed::Limits,
+            started,
+            Box::new(Update::Limits(usage(), 1_800_000_000)),
+        ),
     );
     assert!(app.data.llms.is_empty(), "stale result applied");
     // 연결이 없으면 다시 요청하지 않고 진행 표시만 푼다.
@@ -43,7 +47,11 @@ fn results_from_an_older_config_are_dropped_without_reconnecting() {
     rt.pending.insert(Feed::Limits);
     rt.update(
         &mut app,
-        Update::Collected(Feed::Limits, started, Box::new(Update::Limits(usage()))),
+        Update::Collected(
+            Feed::Limits,
+            started,
+            Box::new(Update::Limits(usage(), 1_800_000_000)),
+        ),
     );
     assert_eq!(app.data.llms.len(), 2);
     assert!(rt.pending.is_empty());
@@ -143,7 +151,7 @@ fn results_started_before_an_agy_target_switch_are_dropped() {
         Update::Collected(
             Feed::Limits,
             started.clone(),
-            Box::new(Update::Limits(usage())),
+            Box::new(Update::Limits(usage(), 1_800_000_000)),
         ),
     );
     assert!(app.data.llms.is_empty());
@@ -152,7 +160,11 @@ fn results_started_before_an_agy_target_switch_are_dropped() {
     app.cfg["agy"]["enabled"] = json!(false);
     rt.update(
         &mut app,
-        Update::Collected(Feed::Limits, started, Box::new(Update::Limits(usage()))),
+        Update::Collected(
+            Feed::Limits,
+            started,
+            Box::new(Update::Limits(usage(), 1_800_000_000)),
+        ),
     );
     assert!(app.data.llms.is_empty());
     assert!(rt.pending.is_empty());

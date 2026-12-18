@@ -8,7 +8,7 @@ use serde_json::Value;
 // Only the bottom row and device inputs persist across layout pages.
 // Follow page edges backwards from every exit to detect isolated cycles.
 // An unassigned wide key (btn:13) counts as Up: holding it goes up on the deck
-// (`App::wide_hold_goes_up`), which is how a D200 without Up on screen leaves a folder.
+// (`App::press`), which is how a D200 without Up on screen leaves a folder.
 pub fn shared_navigation(profile: &Value, extra: bool) -> Vec<&str> {
     let display = &profile["assignments"];
     let mut shared = Vec::new();

@@ -10,7 +10,7 @@ use serde_json::Value;
 pub enum Update {
     /// 조회 결과와 조회 시작 시점의 설정
     Collected(Feed, Value, Box<Update>),
-    Limits(Vec<usage::Llm>),
+    Limits(Vec<usage::Llm>, i64),
     Machines(Option<usize>, Vec<machines::Machine>),
     Market(usize, market::Snapshot),
     Toast(String, Vec<String>),
@@ -32,7 +32,8 @@ impl App {
     pub fn receive(&mut self, update: Update) -> Vec<Followup> {
         match update {
             Update::Collected(..) | Update::Dry(_) => vec![],
-            Update::Limits(m) => {
+            Update::Limits(m, collected_at) => {
+                self.data.usage_updated_at = Some(collected_at);
                 self.data.llms = m;
                 vec![Followup::Done(Feed::Limits)]
             }
