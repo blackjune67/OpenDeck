@@ -131,12 +131,17 @@
 .device-pill:hover, .device-pill:has(+ :popover-open) { background: var(--raised); }
 .device-pill .icon { width: 13px; height: 13px; transform: rotate(90deg); }
 
+/* The model menu hangs 4px under its button, like the app picker's menu: its left edge on the
+   button's, at least as wide as the button, and never past the window's edges. */
 .device-options {
   position: fixed;
-  inset: var(--menu-top) clamp(8px, var(--menu-right), 100vw - 136px) auto auto;
+  inset: var(--menu-top) auto auto clamp(8px, var(--menu-left), 100vw - 8px - var(--menu-width));
+  box-sizing: border-box;
+  min-width: var(--menu-width);
+  width: max-content;
+  max-width: calc(100vw - 16px);
   margin: 0;
   padding: 4px;
-  width: 128px;
   border: 1px solid var(--hair);
   border-radius: 10px;
   background: var(--raised);
@@ -144,29 +149,35 @@
   box-shadow: var(--float);
 }
 
-/* Follow the trigger when the window resizes or the toolbar scrolls. */
+/* Follow the trigger when the window resizes or the toolbar scrolls. A menu wider than the room
+   to its right lines up with the button's right edge instead. */
 @supports (position-anchor: --device-trigger) {
   .device-options {
     position-anchor: --device-trigger;
-    top: calc(anchor(bottom) + 6px);
-    right: clamp(8px, anchor(right), 100vw - 136px);
+    inset: calc(anchor(bottom) + 4px) auto auto anchor(left);
+    min-width: anchor-size(width);
+    position-try-fallbacks: flip-inline;
   }
 }
 
+/* Items: the model name starts where the button's label does (12px padding, 6px lamp, 8px gap,
+   less the menu's 1px border and 4px padding), in the label's size; the check, the chevron's
+   size, ends where the chevron does. */
 .device-options button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 7px 7px 7px 21px;
   border: 0;
   border-radius: var(--r-btn);
   background: transparent;
-  font: 510 13px/1.4 var(--mono);
+  font: 510 12px/1.4 var(--mono); /* the button's label size */
 }
 
 .device-options button:hover, .device-options button:focus-visible { background: var(--fill-4); }
-.device-options .icon { color: var(--indicator); }
+.device-options .icon { width: 13px; height: 13px; color: var(--indicator); } /* the chevron's size */
 
 .device-model {
   overflow: hidden;

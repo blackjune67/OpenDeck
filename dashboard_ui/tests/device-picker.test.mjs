@@ -49,3 +49,20 @@ test("the device picker only saves explicit D200 or D200X choices", async (t) =>
     ["api/settings", "PUT", { values: { device_model } }]));
   assert.deepEqual(reads, ["deck", "settings", "deck", "settings"]);
 });
+
+test("without anchor positioning the menu opens 4px under the button, from its left edge and as wide", async (t) => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
+  const { DevicePicker } = await vite.ssrLoadModule("/src/shared/deck/DevicePicker.jsx");
+  const props = {};
+  let ui;
+  t.after(async () => { act(() => ui?.unmount()); await vite.close(); });
+  const createNodeMock = () => ({ style: { setProperty: (k, v) => { props[k] = v; } } });
+  await act(async () => {
+    ui = create(h(QueryClientProvider, { client: new QueryClient() },
+      h(DevicePicker, { live: { model: "D200X", model_source: "manual", connected: true }, connected: true })), { createNodeMock });
+  });
+  const trigger = ui.root.findAllByType("button")[0];
+  const rect = { top: 12, bottom: 44, left: 922, right: 1017, width: 95 };
+  act(() => trigger.props.onClick({ currentTarget: { getBoundingClientRect: () => rect } }));
+  assert.deepEqual(props, { "--menu-top": "48px", "--menu-left": "922px", "--menu-width": "95px" });
+});
