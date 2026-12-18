@@ -1,11 +1,14 @@
 //! Native screen capture and image preparation.
 
+mod pacing;
+
 use crate::{
     app::{App, Page, View},
-    deck::{self, Device, Icons, Renderer, Tiles, Wide},
+    deck::{self, Device, Icons, Renderer, Tiles, TransferTime, Wide},
     presentation,
 };
 use anyhow::{bail, Context, Result};
+use pacing::{Pacing, Rate, Transfer};
 use std::{
     sync::{
         mpsc::{self, Receiver, SyncSender, TryRecvError},
@@ -90,6 +93,8 @@ pub struct Sent {
     pub preview: Option<Vec<u8>>,
 }
 
+type Completion = Result<(Done, TransferTime)>;
+
 enum Done {
     Screen(Sent),
     Animation(Arc<Frame>),
@@ -123,19 +128,19 @@ fn write(
     renderer: &Renderer,
     cache: &mut KeyCache,
     command: Command,
-) -> Result<Done> {
+) -> Completion {
     match command {
         Command::Wide(frame) => {
             let bytes = deck::bundle_wide(&renderer.wide(&frame.wide)?)?;
-            device
+            let timing = device
                 .send(0x000d, &bytes)
                 .with_context(|| format!("wide clock bytes={}", bytes.len()))?;
-            Ok(Done::Animation(frame))
+            Ok((Done::Animation(frame), timing))
         }
         Command::Screen(frame) => {
             let icons = cache.render(renderer, &frame)?;
             let bytes = deck::bundle_icons(&icons)?;
-            device
+            let timing = device
                 .send(1, &bytes)
                 .with_context(|| format!("page={} bytes={}", frame.page.id(), bytes.len()))?;
             let preview = frame
@@ -143,20 +148,17 @@ fn write(
                 .as_ref()
                 .map(|wide| renderer.wide(wide))
                 .transpose()?;
-            Ok(Done::Screen(Sent {
-                frame,
-                icons,
-                preview,
-            }))
+            Ok((
+                Done::Screen(Sent {
+                    frame,
+                    icons,
+                    preview,
+                }),
+                timing,
+            ))
         }
-        Command::Clock => {
-            device.keepalive()?;
-            Ok(Done::Clock)
-        }
-        Command::Brightness(level) => {
-            device.brightness(level)?;
-            Ok(Done::Brightness(level))
-        }
+        Command::Clock => Ok((Done::Clock, device.keepalive()?)),
+        Command::Brightness(level) => Ok((Done::Brightness(level), device.brightness(level)?)),
     }
 }
 
@@ -164,10 +166,11 @@ fn write(
 // While the writer is busy the main loop replaces wanted without queueing work.
 pub struct Output {
     tx: SyncSender<Command>,
-    rx: Receiver<Result<Done>>,
+    rx: Receiver<Completion>,
     busy: bool,
     writing_wide: bool,
     partial_enabled: bool,
+    pacing: Pacing,
     wanted: Option<Arc<Frame>>,
     sent: Option<Arc<Frame>>,
     brightness: u8,
@@ -205,7 +208,7 @@ impl Output {
         Ok(output)
     }
 
-    fn channels(brightness: u8) -> (Self, Receiver<Command>, mpsc::Sender<Result<Done>>) {
+    fn channels(brightness: u8) -> (Self, Receiver<Command>, mpsc::Sender<Completion>) {
         let (tx, commands) = mpsc::sync_channel(1);
         let (results, rx) = mpsc::channel();
         let now = Instant::now();
@@ -216,6 +219,7 @@ impl Output {
                 busy: false,
                 writing_wide: false,
                 partial_enabled: true,
+                pacing: Pacing::default(),
                 wanted: None,
                 sent: None,
                 brightness,
@@ -242,6 +246,9 @@ impl Output {
     }
 
     pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
+        if self.pacing.rate == Rate::Paused {
+            return;
+        }
         let Some(frame) = &mut self.wanted else {
             return;
         };
@@ -267,24 +274,46 @@ impl Output {
     }
 
     fn schedule(&mut self, now: Instant) -> Result<()> {
+        // Folders share Page::Home, so compare the complete view. If a probe
+        // was slow, recheck soon instead of waiting a full idle keepalive.
+        let navigating = self
+            .wanted
+            .as_ref()
+            .zip(self.sent.as_ref())
+            .is_some_and(|(wanted, sent)| wanted.page != sent.page || wanted.view != sent.view);
+        if navigating && self.pacing.waiting_for_probe() {
+            self.clock_due = self.clock_due.min(now + RECOVERY);
+        }
+        // Defer a routine keepalive at most one frame. Error recovery and
+        // checks after a stall still precede multi-packet screen transfers.
+        let prioritize_view = navigating
+            && !self.pacing.waiting_for_probe()
+            && now.saturating_duration_since(self.clock_due) < FRAME_GAP;
         if let Some(at) = self.probe_at {
             if now >= at {
                 self.dispatch(Command::Clock)?;
             }
         } else if self.applied != Some(self.brightness) {
             self.dispatch(Command::Brightness(self.brightness))?;
-        } else if now >= self.clock_due {
+        } else if now >= self.clock_due && !prioritize_view {
             self.dispatch(Command::Clock)?;
         } else if now >= self.next_frame && self.sent != self.wanted {
             if let Some(frame) = &self.wanted {
                 // A partial manifest must be relative to the last successful
                 // transmission, never to an intermediate frame we skipped.
-                let partial = self.partial_enabled
-                    && self
-                        .sent
-                        .as_ref()
-                        .is_some_and(|sent| frame.only_clock_changed(sent));
-                self.dispatch(if partial {
+                let animation = self.animation_pending();
+                // A dirty redraw can also produce a clock-only frame. Gate both
+                // paths, including the full-manifest fallback, at dispatch.
+                if self.pacing.waiting_for_probe() {
+                    return Ok(());
+                }
+                if animation {
+                    if !self.pacing.animation_due(now) {
+                        return Ok(());
+                    }
+                    self.pacing.started_animation(now);
+                }
+                self.dispatch(if animation && self.partial_enabled {
                     Command::Wide(frame.clone())
                 } else {
                     Command::Screen(frame.clone())
@@ -292,6 +321,57 @@ impl Output {
             }
         }
         Ok(())
+    }
+
+    fn finish(&mut self, done: Done, timing: TransferTime, now: Instant) -> Option<Sent> {
+        let mut completed = None;
+        let kind = match done {
+            Done::Animation(frame) => {
+                self.next_frame = now + WIDE_GAP;
+                self.sent = Some(frame);
+                self.failures = 0;
+                Transfer::Wide
+            }
+            Done::Screen(sent) => {
+                self.next_frame = now + FRAME_GAP;
+                self.failures = 0;
+                let previous = self.sent.replace(sent.frame.clone());
+                if previous.is_some_and(|prev| sent.frame.only_clock_changed(&prev)) {
+                    Transfer::FullAnimation
+                } else {
+                    completed = Some(sent);
+                    Transfer::Other
+                }
+            }
+            Done::Clock => {
+                self.clock_due = now + KEEPALIVE;
+                if self.probe_at.take().is_some() {
+                    self.next_frame = now + FRAME_GAP;
+                }
+                Transfer::Keepalive
+            }
+            Done::Brightness(level) => {
+                self.applied = Some(level);
+                Transfer::Other
+            }
+        };
+        let paused = self.pacing.rate == Rate::Paused;
+        self.pacing.observe(kind, timing);
+        if self.pacing.waiting_for_probe() && kind != Transfer::Keepalive {
+            self.clock_due = now;
+        }
+        // Drop ticks queued during a stall, preserving pending view or minute changes.
+        if (paused || self.pacing.rate == Rate::Paused) && self.animation_pending() {
+            self.wanted = self.sent.clone();
+        }
+        completed
+    }
+
+    fn animation_pending(&self) -> bool {
+        self.wanted
+            .as_ref()
+            .zip(self.sent.as_ref())
+            .is_some_and(|(wanted, sent)| wanted.only_clock_changed(sent))
     }
 
     pub fn poll(&mut self, now: Instant) -> Result<Option<Sent>> {
@@ -305,31 +385,9 @@ impl Output {
             self.busy = false;
             let wide = std::mem::take(&mut self.writing_wide);
             match result {
-                Ok(Done::Animation(frame)) => {
-                    self.next_frame = now + WIDE_GAP;
-                    self.sent = Some(frame);
-                    self.failures = 0;
-                }
-                Ok(Done::Screen(sent)) => {
-                    self.next_frame = now + FRAME_GAP;
-                    let animation_only = self
-                        .sent
-                        .as_ref()
-                        .is_some_and(|previous| sent.frame.only_clock_changed(previous));
-                    self.sent = Some(sent.frame.clone());
-                    self.failures = 0;
-                    if !animation_only {
-                        completed = Some(sent);
-                    }
-                }
-                Ok(Done::Clock) => {
-                    self.clock_due = now + KEEPALIVE;
-                    if self.probe_at.take().is_some() {
-                        self.next_frame = now + FRAME_GAP;
-                    }
-                }
-                Ok(Done::Brightness(level)) => self.applied = Some(level),
+                Ok((done, timing)) => completed = self.finish(done, timing, now),
                 Err(error) => {
+                    self.pacing.failed();
                     if wide {
                         // Probe before resending a complete page, and keep using
                         // the conservative full-frame path until reconnect.
@@ -362,7 +420,11 @@ mod tests {
     use crate::deck::Event;
     use serde_json::json;
 
-    fn ready() -> (Output, Receiver<Command>, mpsc::Sender<Result<Done>>) {
+    fn fast(done: Done) -> Completion {
+        Ok((done, TransferTime::default()))
+    }
+
+    fn ready() -> (Output, Receiver<Command>, mpsc::Sender<Completion>) {
         let (mut out, commands, results) = Output::channels(80);
         out.applied = Some(80);
         out.clock_due = Instant::now() + KEEPALIVE;
@@ -441,7 +503,7 @@ mod tests {
         let mut at = Instant::now();
         out.update(&app, wall);
         out.poll(at).unwrap();
-        results.send(Ok(screen(&commands, 0))).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
 
         out.animate_clock(&app, wall + chrono::Duration::milliseconds(200));
@@ -456,7 +518,7 @@ mod tests {
             panic!("expected a clock-only write")
         };
         out.animate_clock(&app, wall + chrono::Duration::milliseconds(267));
-        results.send(Ok(Done::Animation(frame))).unwrap();
+        results.send(fast(Done::Animation(frame))).unwrap();
         assert!(
             out.poll(at).unwrap().is_none(),
             "clock tick must not publish to the web"
@@ -470,7 +532,7 @@ mod tests {
         out.animate_clock(&app, wall + chrono::Duration::milliseconds(334));
         app.go(Page::Stocks);
         out.update(&app, wall);
-        results.send(Ok(Done::Animation(frame))).unwrap();
+        results.send(fast(Done::Animation(frame))).unwrap();
         assert!(
             out.poll(at).unwrap().is_none(),
             "clock tick must not publish to the web"
@@ -526,7 +588,7 @@ mod tests {
             "the two folders draw alike"
         );
         assert!(!wanted.only_clock_changed(&sent.frame));
-        results.send(Ok(first)).unwrap();
+        results.send(fast(first)).unwrap();
         let done = out.poll(at).unwrap().unwrap();
         assert_eq!(
             done.frame.view.as_ref(),
@@ -537,7 +599,7 @@ mod tests {
         out.poll(at).unwrap();
         // A full screen, not a clock-only write, so the new location is published.
         let next = screen(&commands, 0);
-        results.send(Ok(next)).unwrap();
+        results.send(fast(next)).unwrap();
         let done = out.poll(at).unwrap().unwrap();
         assert_eq!(done.frame.view.as_ref(), Some(&media));
         // A clock tick on the old location does not touch a frame for the new one.
@@ -555,7 +617,7 @@ mod tests {
         let mut at = Instant::now();
         out.update(&app, wall);
         out.poll(at).unwrap();
-        results.send(Ok(screen(&commands, 0))).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
         out.animate_clock(&app, wall + chrono::Duration::seconds(1));
         at += FRAME_GAP;
@@ -569,13 +631,13 @@ mod tests {
         at += RECOVERY;
         out.poll(at).unwrap();
         assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(Ok(Done::Clock)).unwrap();
+        results.send(fast(Done::Clock)).unwrap();
         out.poll(at).unwrap();
         for n in 2..=3 {
             at += FRAME_GAP;
             out.animate_clock(&app, wall + chrono::Duration::seconds(n));
             out.poll(at).unwrap();
-            results.send(Ok(screen(&commands, 0))).unwrap();
+            results.send(fast(screen(&commands, 0))).unwrap();
             out.poll(at).unwrap();
         }
     }
@@ -647,16 +709,16 @@ mod tests {
             assert!(out.poll(at).unwrap().is_none());
             assert!(commands.try_recv().is_err());
         }
-        results.send(Ok(first)).unwrap();
+        results.send(fast(first)).unwrap();
         assert_eq!(out.poll(at).unwrap().unwrap().frame.page, Page::Summary);
         assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
-        results.send(Ok(Done::Brightness(50))).unwrap();
+        results.send(fast(Done::Brightness(50))).unwrap();
         out.poll(at).unwrap();
         assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(Ok(Done::Clock)).unwrap();
+        results.send(fast(Done::Clock)).unwrap();
         at += FRAME_GAP;
         out.poll(at).unwrap();
-        results.send(Ok(screen(&commands, 0))).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
         let home = out.poll(at).unwrap().unwrap().frame;
         assert_eq!(
             [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
@@ -673,7 +735,7 @@ mod tests {
         let mut at = Instant::now();
         out.update(&app, chrono::DateTime::UNIX_EPOCH);
         out.poll(at).unwrap();
-        results.send(Ok(screen(&commands, 0))).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
         out.poll(at).unwrap();
         at += FRAME_GAP;
         app.go(Page::Machines);
@@ -689,11 +751,190 @@ mod tests {
         at += RECOVERY;
         out.poll(at).unwrap();
         assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
-        results.send(Ok(Done::Clock)).unwrap();
+        results.send(fast(Done::Clock)).unwrap();
         out.poll(at).unwrap();
         assert!(commands.try_recv().is_err());
         out.poll(at + FRAME_GAP).unwrap();
         screen(&commands, 0);
+    }
+
+    fn delayed(done: Done, ms: u64) -> Completion {
+        let elapsed = Duration::from_millis(ms);
+        Ok((
+            done,
+            TransferTime {
+                elapsed,
+                longest_write: elapsed,
+            },
+        ))
+    }
+
+    #[test]
+    fn stalled_wide_write_probes_without_replaying_ticks_or_losing_navigation() {
+        let (mut out, commands, results) = ready();
+        let mut app = App::new(json!({"ui_lang":"ko"}));
+        let wall = chrono::DateTime::UNIX_EPOCH;
+        let mut at = Instant::now();
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
+        out.poll(at).unwrap();
+
+        at += FRAME_GAP;
+        out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+        out.poll(at).unwrap();
+        let Command::Wide(frame) = commands.try_recv().unwrap() else {
+            panic!()
+        };
+        out.animate_clock(&app, wall + chrono::Duration::seconds(2));
+        results.send(delayed(Done::Animation(frame), 1000)).unwrap();
+        at += Duration::from_secs(1);
+        assert!(out.poll(at).unwrap().is_none());
+        assert_eq!(out.pacing.rate, Rate::Paused);
+        assert!(!out.animation_pending());
+        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+
+        results.send(delayed(Done::Clock, 986)).unwrap();
+        at += Duration::from_millis(986);
+        out.poll(at).unwrap();
+        for page in [Page::Machines, Page::Stocks] {
+            app.go(page);
+            out.update(&app, wall);
+            out.poll(at + FRAME_GAP).unwrap();
+            assert!(commands.try_recv().is_err());
+        }
+        at += KEEPALIVE;
+        out.poll(at).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+        results.send(fast(Done::Clock)).unwrap();
+        out.poll(at).unwrap();
+        results.send(fast(screen(&commands, 6))).unwrap();
+        assert_eq!(out.poll(at).unwrap().unwrap().frame.page, Page::Stocks);
+        assert_eq!(out.pacing.rate, Rate::Paused);
+
+        app.reset_home();
+        at += FRAME_GAP;
+        out.update(&app, wall);
+        out.poll(at).unwrap();
+        results.send(fast(screen(&commands, 0))).unwrap();
+        out.poll(at).unwrap();
+        out.animate_clock(&app, wall + chrono::Duration::seconds(10));
+        assert!(!out.animation_pending());
+        out.update(&app, wall + chrono::Duration::seconds(11));
+        out.poll(at + FRAME_GAP).unwrap();
+        assert!(commands.try_recv().is_err());
+        at += KEEPALIVE;
+        out.poll(at).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+        results.send(fast(Done::Clock)).unwrap();
+        out.poll(at).unwrap();
+        assert_eq!(out.pacing.rate, Rate::One);
+        assert!(commands.try_recv().is_err(), "discard stale redraw");
+        out.animate_clock(&app, wall + chrono::Duration::seconds(13));
+        out.poll(at).unwrap();
+        assert!(matches!(commands.try_recv(), Ok(Command::Wide(_))));
+    }
+
+    #[test]
+    fn folder_precedes_routine_keepalive_and_expedites_a_stalled_probe() {
+        for stalled in [false, true] {
+            let (mut out, commands, results) = ready();
+            let blank = json!(vec![""; 10]);
+            let mut home = blank.clone();
+            home[0] = json!({"name":"개발","pages":[blank]});
+            let mut app = App::new(json!({"profiles":{"active":"A","items":[
+                {"id":"A","home_pages":[home]}
+            ]}}));
+            let wall = chrono::DateTime::UNIX_EPOCH;
+            let mut at = Instant::now();
+            app.sync_view(true, 0);
+            out.update(&app, wall);
+            out.poll(at).unwrap();
+            results.send(fast(screen(&commands, 0))).unwrap();
+            out.poll(at).unwrap();
+            at += FRAME_GAP;
+            if stalled {
+                out.animate_clock(&app, wall + chrono::Duration::seconds(1));
+                out.poll(at).unwrap();
+                let Command::Wide(frame) = commands.try_recv().unwrap() else {
+                    panic!()
+                };
+                at += Duration::from_millis(8024);
+                results.send(delayed(Done::Animation(frame), 8024)).unwrap();
+            } else {
+                out.clock_due = at;
+            }
+            app.handle(
+                Event {
+                    index: 0,
+                    encoder: false,
+                    action: 1,
+                },
+                true,
+            );
+            app.sync_view(true, 0);
+            out.update(&app, wall + chrono::Duration::seconds(9));
+            out.poll(at).unwrap();
+            if stalled {
+                assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+                at += Duration::from_millis(990);
+                results.send(delayed(Done::Clock, 990)).unwrap();
+                out.poll(at).unwrap();
+                out.poll(at + RECOVERY - Duration::from_millis(1)).unwrap();
+                assert!(commands.try_recv().is_err());
+                at += RECOVERY;
+                out.poll(at).unwrap();
+                assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+                results.send(fast(Done::Clock)).unwrap();
+                out.poll(at).unwrap();
+            }
+            let folder = screen(&commands, 0);
+            results
+                .send(if stalled {
+                    delayed(folder, 938)
+                } else {
+                    fast(folder)
+                })
+                .unwrap();
+            let sent = out.poll(at).unwrap().unwrap();
+            assert_eq!(sent.frame.view.as_ref().unwrap().folder_path, [(0, 0)]);
+            assert!(matches!(commands.try_recv(), Ok(Command::Clock)));
+        }
+    }
+
+    #[test]
+    fn dirty_redraw_respects_backoff_even_when_partial_writes_are_disabled() {
+        for partial in [true, false] {
+            let (mut out, commands, results) = ready();
+            out.partial_enabled = partial;
+            let app = App::new(json!({}));
+            let wall = chrono::DateTime::UNIX_EPOCH;
+            let mut at = Instant::now();
+            out.update(&app, wall);
+            out.poll(at).unwrap();
+            results.send(fast(screen(&commands, 0))).unwrap();
+            out.poll(at).unwrap();
+            at += FRAME_GAP;
+            out.update(&app, wall + chrono::Duration::seconds(1));
+            out.poll(at).unwrap();
+            let done = match commands.try_recv().unwrap() {
+                Command::Wide(frame) if partial => Done::Animation(frame),
+                Command::Screen(frame) if !partial => Done::Screen(Sent {
+                    frame,
+                    icons: Icons::new(),
+                    preview: None,
+                }),
+                _ => panic!(),
+            };
+            results.send(delayed(done, 100)).unwrap();
+            assert!(out.poll(at).unwrap().is_none());
+            assert_eq!(out.pacing.rate, Rate::Five);
+            out.update(&app, wall + chrono::Duration::seconds(2));
+            out.poll(at + Duration::from_millis(199)).unwrap();
+            assert!(commands.try_recv().is_err());
+            out.poll(at + Duration::from_millis(200)).unwrap();
+            assert!(commands.try_recv().is_ok());
+        }
     }
 
     #[test]

@@ -29,6 +29,24 @@ fn folder_app() -> App {
 }
 
 #[test]
+fn folder_opens_on_down_and_does_not_trigger_the_same_slot_inside() {
+    for extra in [false, true] {
+        let mut app = folder_app();
+        for action in [1, 1, 0] {
+            assert!(app.handle(button(0, action), extra).is_empty());
+            assert_eq!(app.nav.folder_path, [(0, 0)]);
+            assert_eq!(app.nav.page, Page::Home);
+        }
+        app.handle(button(0, 1), extra);
+        app.handle(button(0, 0), extra);
+        assert_eq!(app.nav.page, Page::Stocks);
+        app.reset_home();
+        app.handle(button(0, 0), extra);
+        assert_eq!(app.nav.folder_path, [(0, 0)]);
+    }
+}
+
+#[test]
 fn clock_hold_goes_up_one_level() {
     let mut app = folder_app();
     app.press(0, Duration::ZERO);

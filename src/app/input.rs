@@ -170,6 +170,12 @@ impl App {
             return vec![];
         }
         if e.action == 1 {
+            // A folder has no hold action. Switch before a clock tick can slip
+            // between down and up, and never release into the newly opened app.
+            if self.nav.page == Page::Home && e.index < 10 && self.open_folder(e.index) {
+                self.presses.consumed.insert(e.index);
+                return vec![];
+            }
             if e.index == 13 && !self.wide_hold_goes_up() {
                 self.presses.consumed.insert(e.index);
                 return vec![];
@@ -270,17 +276,25 @@ impl App {
         }
     }
 
+    fn open_folder(&mut self, i: u8) -> bool {
+        let page = self.nav.layout_page;
+        let key = &self.shortcut_page()[i as usize];
+        if self.nav.folder_path.len() >= 2 || !key["pages"].is_array() || key["type"] == "app" {
+            return false;
+        }
+        self.nav.folder_path.push((page, i as usize));
+        self.nav.layout_page = 0;
+        true
+    }
+
     fn press_shortcut(&mut self, i: u8) -> Vec<Intent> {
+        // Also support devices that only send a release report.
+        if self.open_folder(i) {
+            return vec![];
+        }
         let key = &self.shortcuts()[i as usize];
         if key["type"] == "app" {
             return vec![Intent::LaunchApp(util::text(&key["path"]).into())];
-        }
-        if key["pages"].is_array() && self.nav.folder_path.len() < 2 {
-            self.nav
-                .folder_path
-                .push((self.nav.layout_page, i as usize));
-            self.nav.layout_page = 0;
-            return vec![];
         }
         // 배치 칸의 동작(이동·미디어·음량·밝기·프로필 등)은 키 할당과 같게 실행한다.
         // 형식 1의 배치에는 이동과 미디어만 들어 있어 예전과 같다.

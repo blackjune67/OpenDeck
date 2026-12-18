@@ -60,6 +60,8 @@ Brightness and volume keys work best with **Accessibility** permission, which al
 - On Stocks, tap the wide key to cycle through the same six views as the center key.
 - When the wide key (14) shows the clock or stock indices, hold it for 0.8 seconds and release to go up one level.
 
+`warning: slow HID` means your Mac is taking longer than expected to send data to the deck. OpenDeck slows the clock animation from 15 to 5 to 1 fps. During severe delays it pauses the animation and checks the connection. Once the deck responds promptly, OpenDeck sends the latest screen first and gradually restores the animation. If warnings persist, try connecting the deck directly to your Mac without a USB hub.
+
 ## Web dashboard
 
 | Screen | Use it to |

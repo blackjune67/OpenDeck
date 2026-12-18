@@ -520,6 +520,7 @@ fn reports(cmd: u16, data: &[u8]) -> Vec<[u8; 1025]> {
 }
 
 mod transfer;
+pub(crate) use transfer::{TransferTime, SLOW_WRITE};
 
 // macOS shared access is needed for separate read/write handles. Keep the
 // process lock until both are closed, including an in-flight write on teardown.
@@ -592,13 +593,13 @@ impl Device {
             .flatten()
             .unwrap_or_default()
     }
-    pub fn send(&self, cmd: u16, data: &[u8]) -> Result<()> {
+    pub fn send(&self, cmd: u16, data: &[u8]) -> Result<TransferTime> {
         transfer::send(cmd, data, |report| self.handle.write(report))
     }
-    pub fn brightness(&self, level: u8) -> Result<()> {
+    pub fn brightness(&self, level: u8) -> Result<TransferTime> {
         self.send(0x000a, level.min(100).to_string().as_bytes())
     }
-    pub fn keepalive(&self) -> Result<()> {
+    pub fn keepalive(&self) -> Result<TransferTime> {
         self.send(
             6,
             format!("2|0|0|{}|0", chrono::Local::now().format("%H:%M:%S")).as_bytes(),

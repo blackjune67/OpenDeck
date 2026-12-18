@@ -53,13 +53,17 @@ impl App {
             && (!self.nav.folder_path.is_empty() || self.nav.layout_page != 0)
     }
 
-    pub(crate) fn shortcuts(&self) -> [Value; 10] {
+    pub(in crate::app) fn shortcut_page(&self) -> &Value {
         let pages = self.layout_pages();
-        let page = if pages.is_array() {
+        if pages.is_array() {
             &pages[self.nav.layout_page]
         } else {
             &self.cfg["home_layout"]
-        };
+        }
+    }
+
+    pub(crate) fn shortcuts(&self) -> [Value; 10] {
+        let page = self.shortcut_page();
         std::array::from_fn(|i| {
             if page.is_array() {
                 page[i].clone()
