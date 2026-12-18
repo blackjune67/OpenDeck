@@ -33,14 +33,14 @@ pub fn valid_page_action(action: &str, rules: &Rules) -> bool {
         .is_none_or(|n| n.parse::<u8>().is_ok_and(rules.valid_page))
 }
 
-// `actions`: the config, when its layout format lets a slot hold an action (`volume_up`,
-// `page:3`, `profile:B`). Format 1 keeps the shortcuts it always had.
+// `actions`: whether the layout format lets a slot hold an action (`volume_up`,
+// `page:3`, `profile_next`). Format 1 keeps the shortcuts it always had.
 fn validate_pages(
     pages: &Value,
     depth: usize,
     names: &mut std::collections::HashSet<String>,
     rules: &Rules,
-    actions: Option<&Value>,
+    actions: bool,
 ) -> Result<(), DomainError> {
     if list(pages).is_empty() {
         return Err(DomainError::invalid(
@@ -64,7 +64,7 @@ fn validate_pages(
                 {
                     continue;
                 }
-                if let Some(cfg) = actions {
+                if actions {
                     if !valid_page_action(id, rules) {
                         return Err(DomainError::invalid(
                             "invalid_key",
@@ -72,14 +72,6 @@ fn validate_pages(
                         ));
                     }
                     if id != "none" && (rules.action_spec)(id).is_some() {
-                        if let Some(profile) = id.strip_prefix("profile:") {
-                            if !(rules.profile_exists)(cfg, profile) {
-                                return Err(DomainError::invalid(
-                                    "invalid_key",
-                                    format!("unknown profile: {profile}"),
-                                ));
-                            }
-                        }
                         continue;
                     }
                 }
@@ -136,11 +128,7 @@ fn validate_pages(
     Ok(())
 }
 
-fn validate_trash(
-    trash: &Value,
-    rules: &Rules,
-    actions: Option<&Value>,
-) -> Result<(), DomainError> {
+fn validate_trash(trash: &Value, rules: &Rules, actions: bool) -> Result<(), DomainError> {
     let invalid = || DomainError::invalid("invalid_trash", "Invalid folder trash");
     let mut ids = std::collections::HashSet::new();
     for entry in trash.as_array().ok_or_else(invalid)? {
@@ -168,17 +156,15 @@ fn validate_trash(
     Ok(())
 }
 
-/// Whether a profile of `cfg` would pass a save as it is: its layout, its folder trash and its
+/// Whether a profile would pass a save as it is: its layout, its folder trash and its
 /// navigation. `actions`: check it under the new layout format, where slots may hold actions.
 /// The migration checks its result with this.
 pub fn check_saved(
-    cfg: &Value,
     profile: &Value,
     extra: bool,
     actions: bool,
     rules: &Rules,
 ) -> Result<(), DomainError> {
-    let actions = actions.then_some(cfg);
     validate_pages(
         &profile["home_pages"],
         0,
@@ -192,7 +178,7 @@ pub fn check_saved(
     validate_navigation(profile, extra)
 }
 
-fn action_error(cfg: &Value, key: &str, value: &Value, rules: &Rules) -> Option<String> {
+fn action_error(key: &str, value: &Value, rules: &Rules) -> Option<String> {
     let Some(action) = value.as_str().filter(|s| !s.is_empty()) else {
         return Some("action must be a non-empty string".into());
     };
@@ -206,12 +192,6 @@ fn action_error(cfg: &Value, key: &str, value: &Value, rules: &Rules) -> Option<
         return Some(format!(
             "{action} is not a directional action (knob rotation accepts only directional actions)"
         ));
-    }
-    if let Some(id) = action
-        .strip_prefix("profile:")
-        .filter(|id| !(rules.profile_exists)(cfg, id))
-    {
-        return Some(format!("unknown profile: {id}"));
     }
     None
 }
@@ -235,7 +215,6 @@ pub fn assignments(
     };
     let allowed = slots(extra);
     let current = super::format::is_current(cfg);
-    let actions = current.then_some(&*cfg);
     let mut errors = Map::new();
     for (key, action) in display {
         let top = key
@@ -251,7 +230,7 @@ pub fn assignments(
         } else if action["type"] == "app" && key != "btn:13" {
             (!(rules.valid_app)(action)).then(|| "Invalid application shortcut".into())
         } else {
-            action_error(cfg, key, action, rules)
+            action_error(key, action, rules)
         };
         if let Some(message) = message {
             errors.insert(key.clone(), json!(message));
@@ -265,7 +244,7 @@ pub fn assignments(
         } else if !global(key) {
             Some("not a physical button / knob slot".into())
         } else {
-            action_error(cfg, key, action, rules)
+            action_error(key, action, rules)
         };
         if let Some(message) = message {
             errors.insert(key.clone(), json!(message));
@@ -285,13 +264,13 @@ pub fn assignments(
         candidate["clock_style"] = style.clone();
     }
     if let Some(pages) = body.get("home_pages") {
-        validate_pages(pages, 0, &mut Default::default(), rules, actions)?;
+        validate_pages(pages, 0, &mut Default::default(), rules, current)?;
         candidate["home_pages"] = pages.clone();
     }
     // Commit the inline trees and their restore locations with the same draft.
     // Each deleted tree has its own namespace, independent of live folders.
     if let Some(trash) = body.get("folder_trash") {
-        validate_trash(trash, rules, actions)?;
+        validate_trash(trash, rules, current)?;
         candidate["folder_trash"] = trash.clone();
     }
     if body.get("assignments").is_some() {

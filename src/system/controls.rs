@@ -2,7 +2,7 @@
 
 use crate::{
     deck::{tile, Event, Tile},
-    util::{list, output, run, text},
+    util::{list, output, run},
 };
 use serde_json::Value;
 use std::{
@@ -10,7 +10,7 @@ use std::{
     ffi::{c_char, c_void},
     process::Command,
     sync::{Arc, Condvar, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub const LEVELS: [u8; 4] = [20, 50, 80, 100];
@@ -113,9 +113,6 @@ pub fn next_profile(cfg: &Value) -> Option<&str> {
     let at = items.iter().position(|p| &p["id"] == current).unwrap_or(0);
     items[(at + 1) % items.len()]["id"].as_str()
 }
-pub fn profile_exists(cfg: &Value, id: &str) -> bool {
-    profiles(cfg).iter().any(|p| p["id"] == id)
-}
 pub fn assignment<'a>(cfg: &'a Value, key: &str) -> Option<&'a str> {
     let active = profile(cfg);
     let value = if key.starts_with("btn:") && !active.is_null() {
@@ -135,7 +132,7 @@ pub enum Job {
     Media(u32),
 }
 #[derive(Debug, PartialEq, Eq)]
-pub enum Action<'a> {
+pub enum Action {
     None,
     System(Job),
     Deck(i32),
@@ -144,14 +141,13 @@ pub enum Action<'a> {
     Up,
     Home,
     Refresh,
-    Profile(&'a str),
     /// The next profile in list order (`profile_next`). Presses only, never knob turns.
     ProfileNext,
 }
 /// macOS system key codes (NX_KEYTYPE_*) sent through `Job::Media`.
 pub const MUTE_KEY: u32 = 7;
 
-pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
+pub fn action(a: &str, rotation: bool) -> Option<Action> {
     let result = match a {
         "none" => Action::None,
         "volume_up" => Action::System(Job::Volume(1)),
@@ -171,11 +167,7 @@ pub fn action(a: &str, rotation: bool) -> Option<Action<'_>> {
         "page_prev" => Action::Next(-1),
         "refresh" => Action::Refresh,
         "profile_next" => Action::ProfileNext,
-        _ => match a.split_once(':')? {
-            ("page", n) => Action::Page(n.parse().ok()?),
-            ("profile", id) => Action::Profile(id),
-            _ => return None,
-        },
+        _ => Action::Page(a.strip_prefix("page:")?.parse().ok()?),
     };
     if rotation
         && !matches!(
@@ -206,8 +198,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         false,
     ),
     ("profile_next", "Switch profile", false, false),
-    // Kept for keys saved before `profile_next`: they still switch to one profile.
-    ("profile", "Switch to profile", false, true),
     ("volume_up", "Volume up", true, false),
     ("volume_down", "Volume down", true, false),
     ("brightness_up", "Screen brightness up", true, false),
@@ -296,7 +286,7 @@ fn korean_action(id: &str) -> Option<&'static str> {
 
 /// A profile key's tile, named in the deck's language. The header is set here (raw),
 /// so the English pass in `locale::render` leaves it alone.
-pub fn action_tile(cfg: &Value, a: &str, en: bool) -> Tile {
+pub fn action_tile(a: &str, en: bool) -> Tile {
     if let Some(t) = media_tile(a, en) {
         return t;
     }
@@ -316,11 +306,6 @@ pub fn action_tile(cfg: &Value, a: &str, en: bool) -> Tile {
     let title = match base {
         "page" if !arg.is_empty() && en => format!("Go to page {arg}"),
         "page" if !arg.is_empty() => format!("{arg}페이지로 이동"),
-        "profile" => profiles(cfg)
-            .iter()
-            .find(|p| p["id"] == arg)
-            .map_or(arg, |p| text(&p["name"]))
-            .into(),
         _ if en => label.into(),
         _ => korean_action(base).unwrap_or(label).into(),
     };
@@ -392,53 +377,6 @@ impl System {
     }
 }
 
-#[link(name = "ApplicationServices", kind = "framework")]
-extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
-    static kAXTrustedCheckOptionPrompt: *const c_void;
-}
-#[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
-    static kCFBooleanTrue: *const c_void;
-    static kCFTypeDictionaryKeyCallBacks: u8;
-    static kCFTypeDictionaryValueCallBacks: u8;
-    fn CFDictionaryCreate(
-        allocator: *const c_void,
-        keys: *const *const c_void,
-        values: *const *const c_void,
-        count: isize,
-        key_callbacks: *const c_void,
-        value_callbacks: *const c_void,
-    ) -> *const c_void;
-    fn CFRelease(object: *const c_void);
-}
-
-/// Asks macOS to show its Accessibility permission dialog. A process started from a terminal
-/// is judged by that terminal app, so that is the app the dialog names.
-fn request_accessibility() {
-    unsafe {
-        let keys = [kAXTrustedCheckOptionPrompt];
-        let values = [kCFBooleanTrue];
-        let options = CFDictionaryCreate(
-            std::ptr::null(),
-            keys.as_ptr(),
-            values.as_ptr(),
-            1,
-            (&raw const kCFTypeDictionaryKeyCallBacks).cast(),
-            (&raw const kCFTypeDictionaryValueCallBacks).cast(),
-        );
-        if !options.is_null() {
-            AXIsProcessTrustedWithOptions(options);
-            CFRelease(options);
-        }
-    }
-}
-
-const NO_OVERLAY_WARNING: &str = "warning: Accessibility permission is missing, so volume and \
-brightness change without the macOS overlay. Allow the app that starts opendeck (your \
-terminal, or opendeck itself) in System Settings > Privacy & Security > Accessibility, then \
-restart opendeck.";
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGMainDisplayID() -> u32;
@@ -697,24 +635,12 @@ fn send_media(
 
 #[derive(Default)]
 struct Mac {
-    trust: Option<(Instant, bool)>,
-    // Whether the missing-permission warning was given; once per run.
-    warned: bool,
     level: Option<f64>,
     display: Option<Option<libloading::Library>>,
 }
 impl Mac {
-    fn trusted(&mut self) -> bool {
-        if self
-            .trust
-            .is_none_or(|(t, _)| t.elapsed() >= Duration::from_secs(5))
-        {
-            self.trust = Some((Instant::now(), unsafe { AXIsProcessTrusted() }));
-        }
-        self.trust.unwrap().1
-    }
     fn perform(&mut self, job: Job) {
-        let trusted = self.trusted();
+        let trusted = super::control_permission::granted();
         let (steps, key, audio) = match job {
             Job::Volume(n) => (n, if n > 0 { 0 } else { 1 }, true),
             Job::Brightness(n) => (n, if n > 0 { 2 } else { 3 }, false),
@@ -728,7 +654,7 @@ impl Mac {
                     |k| {
                         if k == MUTE_KEY {
                             toggle_mute()
-                        } else {
+                        } else if trusted {
                             script_key(k)
                         }
                     },
@@ -736,11 +662,6 @@ impl Mac {
                 return;
             }
         };
-        if !trusted && !self.warned {
-            self.warned = true;
-            eprintln!("{NO_OVERLAY_WARNING}");
-            request_accessibility();
-        }
         let remaining = direct_step_count(steps, key, trusted, native_key, || {
             std::thread::sleep(Duration::from_millis(20))
         });
@@ -780,6 +701,7 @@ impl Mac {
                 .as_ref()
                 .and_then(|d| brightness(d, (delta / 16.) as f32))
                 .unwrap_or(false)
+                && trusted
             {
                 for _ in 0..remaining.unsigned_abs() {
                     script_key(key);
@@ -855,12 +777,12 @@ mod tests {
     fn assignments_profiles_models_and_overlays() {
         let config = json!({
             "device_brightness":50,"device_model":"D200X",
-            "input_actions":{"btn:0":"volume_up","phys:0":"profile:B","knob:0:right":"media_next"},
+            "input_actions":{"btn:0":"volume_up","phys:0":"profile_next","knob:0:right":"media_next"},
             "profiles":{"active":"B","items":[{"id":"A","assignments":{}},{"id":"B","assignments":{"btn:0":"brightness_down","btn:1":"none","btn:2":"device_brightness_up"}}]}
         });
         assert_eq!(level_index(&config), 1);
         assert!(has_extra_inputs(&config));
-        let display = |slot| action_tile(&config, assignment(&config, slot).unwrap(), true);
+        let display = |slot| action_tile(assignment(&config, slot).unwrap(), true);
         let brightness = display("btn:0");
         let deck = display("btn:2");
         assert_eq!(
@@ -914,13 +836,12 @@ mod tests {
         assert_eq!(action_spec("media_mute").map(|s| s.1), Some("Mute"));
         assert_eq!(media_label("media_mute", false), Some("소리 끄기"));
         assert_eq!(media_label("media_mute", true), Some("Mute"));
-        let tile = action_tile(&json!({}), "media_mute", true);
+        let tile = action_tile("media_mute", true);
         assert_eq!((tile.header.as_str(), tile.title.as_str()), ("Mute", ""));
         assert_eq!(tile.symbol, Some(crate::deck::Symbol::Mute));
         // An assigned media key looks the same as the media key on a home slot.
         assert_eq!(Some(tile), media_tile("media_mute", true));
         // Profile keys follow the deck language: Korean names and headers on a Korean deck.
-        let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","name":"Work"}]}});
         for (id, ko, en) in [
             (
                 "volume_up",
@@ -949,7 +870,6 @@ mod tests {
                 ("프로필", "프로필 전환"),
                 ("PROFILE", "Switch profile"),
             ),
-            ("profile:A", ("프로필", "Work"), ("PROFILE", "Work")),
             (
                 "page:3",
                 ("페이지", "3페이지로 이동"),
@@ -957,7 +877,7 @@ mod tests {
             ),
         ] {
             for (lang, (header, title)) in [(false, ko), (true, en)] {
-                let t = action_tile(&cfg, id, lang);
+                let t = action_tile(id, lang);
                 assert_eq!(
                     (t.header.as_str(), t.title.as_str()),
                     (header, title),

@@ -10,6 +10,7 @@ import {
   useBlocker,
 } from "@tanstack/react-router";
 import Layout from "./Layout.jsx";
+import { PermissionIntro, takeFirstLaunch } from "../features/settings/PermissionIntro.jsx";
 import StatusPage from "../features/status/StatusPage.jsx";
 import SettingsPage from "../features/settings/SettingsPage.jsx";
 import ProfilesPage from "../features/profiles/ProfilesPage.jsx";
@@ -19,6 +20,7 @@ import { ToastProvider } from "../shared/ui/Toast.jsx";
 import { LangProvider, useT } from "../shared/i18n/i18n.jsx";
 import "../styles/styles.css";
 
+const firstLaunch = takeFirstLaunch(window);
 const queryClient = new QueryClient();
 
 // 화면 코드에서 예외가 나도 빈 "Something went wrong!" 대신 다시 시도할 수 있게 한다
@@ -56,6 +58,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       <ToastProvider>
         <LiveProvider>
           <RouterProvider router={router} />
+          {firstLaunch && <PermissionIntro />}
         </LiveProvider>
       </ToastProvider>
     </LangProvider>

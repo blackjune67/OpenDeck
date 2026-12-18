@@ -107,7 +107,6 @@ static RULES: domain::Rules = domain::Rules {
     valid_app: crate::apps::valid,
     valid_icon,
     active_profile: crate::controls::profile,
-    profile_exists: crate::controls::profile_exists,
     valid_page: |id| crate::app::Page::try_from(id).is_ok(),
 };
 

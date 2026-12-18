@@ -61,7 +61,7 @@ final class OpenDeck: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         if let url = service.dashboard {
-            if settings == nil { settings = SettingsWindow(url: url, updates: updates) }
+            if settings == nil { settings = SettingsWindow(url: service.initialWindowURL(url), updates: updates) }
             settings?.present()
         } else {
             alert(label("The dashboard is unavailable. Check dashboard_web.enabled and the port in config.json, then restart OpenDeck.",

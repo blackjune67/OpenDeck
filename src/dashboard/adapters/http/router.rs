@@ -54,6 +54,7 @@ pub fn web_route(method: &Method, path: &str) -> WebRoute {
         WebRoute::Apps
     } else if path == "/api/settings"
         || path == "/api/claude"
+        || path == "/api/control-permission"
         || [
             "/api/apps/",
             "/api/deck",
@@ -94,6 +95,7 @@ pub fn body_error(path: &str) -> &'static str {
 /// up the device loop) and which go to the runtime.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ApiRoute {
+    ControlPermission,
     Claude,
     PickApp,
     MissingApps,
@@ -107,6 +109,7 @@ pub enum ApiRoute {
 
 pub fn api_route(method: &Method, path: &str) -> ApiRoute {
     match (method, path) {
+        (Method::Get | Method::Put, "/api/control-permission") => ApiRoute::ControlPermission,
         (Method::Get | Method::Put, "/api/claude") => ApiRoute::Claude,
         (Method::Post, "/api/apps/pick") => ApiRoute::PickApp,
         (Method::Post, "/api/apps/missing") => ApiRoute::MissingApps,

@@ -729,7 +729,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
         "PUT",
         "/api/deck/assignments",
         json!({
-            "assignments":{"btn:0":"profile:B"},"global_assignments":{"phys:0":"volume_up"}
+            "assignments":{"btn:0":"profile_next"},"global_assignments":{"phys:0":"volume_up"}
         }),
         200,
     );
@@ -738,17 +738,17 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
         "PUT",
         "/api/deck/assignments",
         json!({
-            "profile_id":"B","assignments":{"btn:0":"profile:B"}
+            "profile_id":"B","assignments":{"btn:0":"profile_next"}
         }),
         200,
     );
     let switched = api(port, "POST", "/api/profiles/switch", json!({"id":"B"}), 200);
     assert_eq!(switched["live"]["active_profile"], "B");
     assert_eq!(deck.disk()["profiles"]["active"], "B");
-    // D200 (no model set): knob and physical button slots are not listed, they do not exist there.
+    // Cycling profiles never targets a specific profile on either model.
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
-        json!({"assigned":["A/btn:0","btn:0"],"in_layout":[],"trash_full":false,"oldest":null})
+        json!({"assigned":[],"in_layout":[],"trash_full":false,"oldest":null})
     );
     api(
         port,
@@ -760,7 +760,7 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(
         get(port, "/api/profiles/B/delete-plan"),
         json!({
-            "assigned":["A/knob:1:press","A/btn:0","knob:1:press","btn:0"],"in_layout":[],"trash_full":false,"oldest":null
+            "assigned":[],"in_layout":[],"trash_full":false,"oldest":null
         })
     );
     api(
@@ -775,12 +775,12 @@ fn disconnected_deck_and_profile_trash_lifecycle() {
     assert_eq!(deleted["profiles"]["trash"][0]["id"], "B");
     assert_eq!(
         deleted["profiles"]["items"][0]["assignments"]["btn:0"],
-        "none"
+        "profile_next"
     );
     let restored = api(port, "POST", "/api/profiles/B/restore", Value::Null, 200);
     assert_eq!(
         restored["profiles"]["items"][1]["assignments"]["btn:0"],
-        "none"
+        "profile_next"
     );
     api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
     assert_eq!(
@@ -1556,7 +1556,7 @@ fn refactor_contracts_error_bodies_and_edge_routes() {
             "btn:0":"Invalid application shortcut",
             "btn:1":"action must be a non-empty string",
             "btn:2":"unknown action: bogus",
-            "btn:3":"unknown profile: ZZ",
+            "btn:3":"unknown action: profile:ZZ",
             "phys:0":"not a display button slot",
             "btn:99":"not a display button slot"
         }})
@@ -2012,6 +2012,19 @@ fn layout_migration_keeps_legacy_files_until_applied_then_backs_up_and_applies_o
     old[0] = json!("profile:B");
     let trash = json!([{"id":"t1","parentId":null,"page":0,"slot":8,
         "folder":{"name":"Old","pages":[old]}}]);
+    for invalid in [json!({"home_pages":pages}), json!({"folder_trash":trash})] {
+        let mut body = invalid;
+        body["profile_id"] = json!("A");
+        body["base_token"] = json!(now);
+        assert_eq!(
+            api(port, "PUT", "/api/deck/assignments", body, 422)["error"],
+            "invalid_key"
+        );
+    }
+    assert_eq!(std::fs::read(&deck.config).unwrap(), saved);
+    pages[0][4] = json!("profile_next");
+    let mut trash = trash;
+    trash[0]["folder"]["pages"][0][0] = json!("profile_next");
     api(
         port,
         "PUT",
@@ -2019,19 +2032,19 @@ fn layout_migration_keeps_legacy_files_until_applied_then_backs_up_and_applies_o
         json!({"profile_id":"A","base_token":now,"home_pages":pages,"folder_trash":trash}),
         200,
     );
+    // Cycling still works after deleting a profile, including in trashed folders.
     assert_eq!(
-        deck.disk()["profiles"]["items"][0]["home_pages"][0][4],
-        "profile:B"
+        get(port, "/api/profiles/B/delete-plan")["in_layout"],
+        json!([])
     );
-    // Deleting B empties every layout slot that switched to it, deleted folders included,
-    // and the plan names them first.
-    let plan = get(port, "/api/profiles/B/delete-plan");
-    assert_eq!(plan["in_layout"], json!(["A/1·5", "A/Old(trash) 1·1"]));
     api(port, "POST", "/api/profiles/switch", json!({"id":"A"}), 200);
     api(port, "DELETE", "/api/profiles/B", Value::Null, 200);
     let a = &deck.disk()["profiles"]["items"][0];
-    assert_eq!(a["home_pages"][0][4], "");
-    assert_eq!(a["folder_trash"][0]["folder"]["pages"][0][0], "");
+    assert_eq!(a["home_pages"][0][4], "profile_next");
+    assert_eq!(
+        a["folder_trash"][0]["folder"]["pages"][0][0],
+        "profile_next"
+    );
     // The next save is accepted: nothing points at the deleted profile.
     let now = token(&get(port, "/api/deck"), "A");
     api(
@@ -2044,60 +2057,34 @@ fn layout_migration_keeps_legacy_files_until_applied_then_backs_up_and_applies_o
 }
 
 #[test]
-fn deleting_a_profile_clears_trashed_references_so_a_reused_id_is_not_picked_up() {
+fn retired_profile_targets_cannot_be_saved_for_existing_profiles() {
     let port = available_port();
     let mut deck = Deck::start(port, true);
     deck.ready();
-    let b = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
-    let c = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
-    let (b, c) = (
-        b.as_str().unwrap().to_owned(),
-        c.as_str().unwrap().to_owned(),
-    );
+    api(port, "POST", "/api/profiles", Value::Null, 201);
     api(
         port,
         "PUT",
+        "/api/settings",
+        json!({"values":{"device_model":"D200X"}}),
+        200,
+    );
+    let before = deck.disk();
+    let err = api(
+        port,
+        "PUT",
         "/api/deck/assignments",
-        json!({"profile_id":c,"assignments":{"btn:10":format!("profile:{b}")}}),
-        200,
+        json!({
+            "profile_id":"A",
+            "assignments":{"btn:10":"profile:B"},
+            "global_assignments":{"phys:0":"profile:B","knob:1:press":"profile:B"}
+        }),
+        422,
     );
-    // C goes to the trash still switching to B; then B is deleted and purged.
-    api(
-        port,
-        "DELETE",
-        &format!("/api/profiles/{c}"),
-        Value::Null,
-        200,
-    );
-    api(
-        port,
-        "DELETE",
-        &format!("/api/profiles/{b}"),
-        Value::Null,
-        200,
-    );
-    let trashed = |disk: &Value, id: &str| {
-        disk["profiles"]["trash"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["id"] == id)
-            .cloned()
-            .unwrap()
-    };
-    assert_eq!(trashed(&deck.disk(), &c)["assignments"]["btn:10"], "none");
-    api(port, "DELETE", &format!("/api/trash/{b}"), Value::Null, 200);
-    // A new profile may get B's id; restoring C does not switch to it.
-    let reused = api(port, "POST", "/api/profiles", Value::Null, 201)["profile"]["id"].clone();
-    api(
-        port,
-        "POST",
-        &format!("/api/profiles/{c}/restore"),
-        Value::Null,
-        200,
-    );
-    let restored = get(port, &format!("/api/profiles/{c}"));
-    assert_eq!(restored["assignments"]["btn:10"], "none", "new id {reused}");
+    for slot in ["btn:10", "phys:0", "knob:1:press"] {
+        assert_eq!(err["errors"][slot], "unknown action: profile:B");
+    }
+    assert_eq!(deck.disk(), before);
 }
 
 /// Resolve every choice of a migration plan the simplest way and apply it.
@@ -2350,4 +2337,29 @@ fn market_settings_use_shared_defaults_and_apply_complete_patches_atomically() {
         deck.disk()["market"]["portfolio"],
         legacy["market"]["portfolio"]
     );
+}
+
+#[test]
+fn control_permission_check_is_read_only_and_actions_are_explicit() {
+    let port = available_port();
+    let mut deck = Deck::start(port, true);
+    deck.ready();
+    let before = deck.disk();
+    let path = "/api/control-permission";
+    let status = get(port, path);
+    assert!(status["granted"].is_boolean());
+    assert_eq!(status["packaged"], false);
+    assert!(matches!(
+        status["pane"].as_str(),
+        Some("accessibility" | "override" | "deviceControl" | "privacy")
+    ));
+    for invalid in [
+        json!({}),
+        json!({"action":"allow"}),
+        json!({"action":"settings","url":"other"}),
+    ] {
+        api(port, "PUT", path, invalid, 400);
+    }
+    request(port, "POST", path, None, 404);
+    assert_eq!(deck.disk(), before);
 }

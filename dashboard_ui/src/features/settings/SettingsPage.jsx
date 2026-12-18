@@ -1,3 +1,4 @@
+import ControlPermission from "./ControlPermission.jsx";
 import MarketSettings from "./market/MarketSettings.jsx";
 import Updates from "./Updates.jsx";
 import { useNativeDraft } from "../../shared/nativeUpdates.js";
@@ -216,6 +217,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
     ...(spec.path === "market.views" ? spec.options.flatMap((id) => [t("market.view." + id), other("market.view." + id)]) : []),
     ...(spec.indicators || []).map((item) => item.label),
   ]);
+  const showPermission = !!q && matches(q, "macos", [
+    t("permission.title"), other("permission.title"), t("permission.help"), other("permission.help"),
+    "손쉬운 사용", "accessibility",
+  ]);
   const showClaude = q ? matches(q, "claude statusline", [t("claude.title"), other("claude.title"), "클로드"]) : current === "integrations";
   // The Agy host is edited in its connection dialog. Both keys find the same row.
   const connections = (tabs.find((x) => x.id === "integrations")?.items || []).filter((s) => {
@@ -225,8 +230,10 @@ export function SettingsView({ onUnsaved = () => {} }) {
   });
   const integrations = <IntegrationCards claude={showClaude} specs={connections} values={server}
                                           saving={saving} onChange={changeConnection} />;
-  const results = q ? tabs.map((x) => ({ tab: x, specs: [...x.items, ...x.advanced].filter((s) => isDraftSetting(s) && found(s)) })).filter((r) => r.specs.length) : [];
-  const resultCount = results.reduce((n, r) => n + r.specs.length, Number(showClaude) + connections.length);
+  const results = q ? tabs.map((x) => ({
+    tab: x, specs: [...x.items, ...x.advanced].filter((s) => isDraftSetting(s) && found(s)),
+  })).filter((r) => r.specs.length || (r.tab.id === "device" && showPermission)) : [];
+  const resultCount = results.reduce((n, r) => n + r.specs.length, Number(showClaude) + Number(showPermission) + connections.length);
   const shown = tabs.find((x) => x.id === current);
   const items = shown.items.filter(isDraftSetting);
   const openAdv = !!advanced[current] || shown.advanced.some((s) => marked.has(s.path));
@@ -313,6 +320,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
                       <button key={s.path} type="button" className="market-result row-name row-jump"
                               onClick={() => reveal(s.path)}>{t.setting(s.path)}<Icon name="arrowRight" /></button>
                       : row(s, { jump: r.tab.id, showPath: true }))}
+                    {r.tab.id === "device" && showPermission && <ControlPermission />}
                   </section>
                 ))}
               </>
@@ -327,6 +335,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
                 {items.filter((s) => !META[s.path]?.dependsOn).map((s) => row(s))}
                 <MarketSettings specs={items} {...{ values, server, draft, errors, setValue, saving, focusPath }} names={data.market_names} />
               </> : items.map((s) => row(s))}
+              {shown.id === "device" && <ControlPermission />}
               {shown.advanced.length > 0 && (
                 <div className={`advanced${openAdv ? " is-open" : ""}`}>
                   <button type="button" className="advanced-toggle" aria-expanded={openAdv} aria-controls={`advanced-${shown.id}`}

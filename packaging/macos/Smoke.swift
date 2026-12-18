@@ -15,6 +15,17 @@ struct Smoke {
         let screen = try JSONSerialization.jsonObject(with: snapshot) as! [String: Any]
         precondition((screen["keys"] as? [Any])?.count == 14)
         let service = DeckService(home: home)
+        let fresh = DeckService(home: home.appendingPathComponent("fresh"))
+        let base = URL(string: "http://127.0.0.1:8765/")!
+        try fresh.prepareConfiguration()
+        // A startup failure before the first window must not lose the introduction.
+        let retry = DeckService(home: fresh.home)
+        try retry.prepareConfiguration()
+        precondition(retry.initialWindowURL(base).query == "firstLaunch=1")
+        precondition(retry.initialWindowURL(base) == base)
+        let next = DeckService(home: fresh.home)
+        try next.prepareConfiguration()
+        precondition(next.initialWindowURL(base) == base)
         let config = Data("""
         {"dashboard_web":{"port":0},"device":{"vid":65535,"pid":65535},"codex":{"enabled":false}}
         """.utf8)
@@ -29,6 +40,8 @@ struct Smoke {
         guard let url = service.dashboard else {
             throw NSError(domain: "No dashboard URL", code: 1)
         }
+        precondition(service.initialWindowURL(url) == url)
+        print("First launch, retry, relaunch and existing install verified")
         let html = try String(contentsOf: url, encoding: .utf8)
         precondition(html.contains("assets/index.js"))
         let configAfter = try JSONSerialization.jsonObject(with: Data(contentsOf: service.config)) as! [String: Any]
@@ -40,7 +53,10 @@ struct Smoke {
         precondition(profiles["active"] as? String == "A" && starter["id"] as? String == "A")
         precondition(starter["name"] as? String == "기본프로필")
         precondition(starter["home_pages"] as? [[String]] == [["summary", "machines", "stocks", "", "", "", "", "", "", ""]])
-        print("Starter profile and home slots verified")
+        for bindings in [starter["assignments"], starter["physical"], configAfter["input_actions"], state["global_assignments"]] {
+            precondition((bindings as? [String: Any])?.isEmpty == true)
+        }
+        print("Starter home and unassigned physical inputs verified")
         // A second app must not open the first one's dashboard or claim USB.
         let other = DeckService(home: home.appendingPathComponent("other"))
         try FileManager.default.createDirectory(at: other.directory, withIntermediateDirectories: true)
