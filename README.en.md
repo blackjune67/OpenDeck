@@ -83,6 +83,25 @@ Open **OpenDeck** from Applications. Choose **Request access** to see the macOS 
 
 Use **11** and **13** to move between Summary, Machines and Stocks. Press **12** to go Home. On Machines and Stocks, hold 12 to cycle deck brightness through 20 → 50 → 80 → 100.
 
+### Connect another Mac over SSH (Tailscale)
+
+The Machines page can also show another Mac. [Tailscale](https://tailscale.com) is the easiest way to reach a Mac outside your home network. The other Mac must run **macOS**.
+
+1. Sign in to Tailscale with the same account on both Macs and note the other Mac's Tailscale address (`100.x.y.z`).
+2. On **the other Mac**, turn on **System Settings → General → Sharing → Remote Login**. Turn it on there, not on the Mac running OpenDeck.
+3. In OpenDeck, open **Settings → Machines**, add a machine, enter `user@100.x.y.z` under **SSH** and click **Check connection**.
+4. The first time, you'll see **Unknown host**. On the other Mac, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. If the fingerprint matches, click **Trust this Mac**.
+5. If you see **Key needed**, click **Install key** and enter the other Mac's account password once. OpenDeck creates its own key (`~/.ssh/opendeck_ed25519`) and adds it to the other Mac. It never stores the password and leaves your existing SSH keys alone.
+
+| Status | What to check |
+| --- | --- |
+| Remote Login off | Remote Login is off on the other Mac. If it already looks on, turn it off and on again and check that your account is allowed. |
+| No response | The other Mac is asleep or Tailscale is disconnected. |
+| Host key changed | Make sure it's the same Mac. OpenDeck never accepts a changed key on its own. |
+| Password login blocked | Add the public key shown on screen to `~/.ssh/authorized_keys` on the other Mac yourself. |
+
+To undo, delete the line ending in `opendeck` from `~/.ssh/authorized_keys` on the other Mac.
+
 ## Updates and help
 
 Closing the settings window keeps the deck running. Use the OpenDeck menu bar icon to reopen **Settings…** or **Check for Updates…**.
