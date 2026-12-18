@@ -44,6 +44,7 @@ name="${host#*@}"
 if [ -n "$G" ]; then
   case "$name" in
     alias.test) echo "hostname 10.0.0.5"; echo "port 2222" ;;
+    hka.test) echo "hostname 10.0.0.7"; echo "port 22"; echo "hostkeyalias studio-key" ;;
     *) echo "hostname $name"; echo "port 22" ;;
   esac
   exit 0
@@ -56,7 +57,7 @@ case "$name" in
   slow.test) while [ ! -f "$D/release" ]; do sleep 0.05; done; echo "ssh: connect to host $name port 22: Operation timed out" >&2; exit 255 ;;
 esac
 case "$name" in
-  new.test|alias.test)
+  new.test|alias.test|hka.test)
     if ! grep -q ssh-ed25519 "$HOME/.ssh/known_hosts" 2>/dev/null; then
       echo "No ED25519 host key is known for $name and you have requested strict checking." >&2
       echo "Host key verification failed." >&2
@@ -75,7 +76,7 @@ if [ "$pub" = no ]; then
   HOME="$remote" eval "$cmd"
   exit $?
 fi
-if [ "$name" = ok.test ] || [ "$name" = linux.test ] || [ "$name" = new.test ] || [ "$name" = alias.test ]; then
+if [ "$name" = ok.test ] || [ "$name" = linux.test ] || [ "$name" = new.test ] || [ "$name" = alias.test ] || [ "$name" = hka.test ]; then
   :
 elif [ -n "$key" ] && [ -f "$key.pub" ] && grep -qF "$(cut -d' ' -f2 "$key.pub")" "$remote/.ssh/authorized_keys" 2>/dev/null; then
   :
@@ -83,7 +84,9 @@ else
   denied
 fi
 script=$(cat)
-if [ "$name" = linux.test ]; then echo Linux; exit 0; fi
+if [ "$name" = linux.test ]; then
+  case "$script" in *"exit 65"*) exit 65 ;; *) echo Linux; exit 0 ;; esac
+fi
 case "$script" in
   *"uname -s"*) printf 'Darwin\nStudio\n15.2\nApple M2\n17179869184\nno-mole\n' ;;
   *) printf '17179869184\n12\n40\n1000000000\n500000000\n1700000000\nnetwork\t1/2K 3/4K\n' ;;
@@ -307,6 +310,28 @@ fn trust_adds_one_line_only_for_the_fingerprint_seen_and_never_replaces_a_key() 
     assert!(std::fs::read_to_string(&known)
         .unwrap()
         .contains("\n[10.0.0.5]:2222 ssh-ed25519 "));
+    // A HostKeyAlias is the name ssh files the key under, without the port.
+    let (status, _) = rig.post(
+        "/api/machines/trust",
+        json!({"ssh":"hka.test","fingerprint":fp}),
+    );
+    assert_eq!(status, 200);
+    assert!(std::fs::read_to_string(&known)
+        .unwrap()
+        .contains("\nstudio-key ssh-ed25519 "));
+    // A known_hosts that cannot be read is never taken for "no key on file".
+    let before = std::fs::read(&known).unwrap();
+    std::fs::set_permissions(&known, std::fs::Permissions::from_mode(0o200)).unwrap();
+    let (status, body) = rig.post(
+        "/api/machines/trust",
+        json!({"ssh":"june@new.test","fingerprint":fp}),
+    );
+    std::fs::set_permissions(&known, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (500, Some("known_hosts_unreadable"))
+    );
+    assert_eq!(std::fs::read(&known).unwrap(), before);
 }
 
 #[test]
@@ -354,6 +379,14 @@ fn a_different_key_on_file_is_never_overwritten_even_when_hashed() {
 fn the_password_installs_the_key_once_and_appears_nowhere() {
     let rig = Rig::start(json!([{"name":"Studio","ssh":"june@key.test"}]));
     assert_eq!(rig.check("june@key.test")["reason"], "key_needed");
+    // Someone's key already there, its line not ended.
+    let remote_ssh = rig.dir.path().join("remote-key.test/.ssh");
+    std::fs::create_dir_all(&remote_ssh).unwrap();
+    std::fs::write(
+        remote_ssh.join("authorized_keys"),
+        "ssh-ed25519 AAAAold old@mac",
+    )
+    .unwrap();
     let mut answers = Vec::new();
     // Wrong twice, then right: counted, then reset.
     for left in [2, 1] {
@@ -384,7 +417,16 @@ fn the_password_installs_the_key_once_and_appears_nowhere() {
     }
     let public = std::fs::read_to_string(rig.home().join(".ssh/opendeck_ed25519.pub")).unwrap();
     let authorized = rig.file("remote-key.test/.ssh/authorized_keys");
-    assert_eq!(authorized, public, "added once, whole line, no duplicate");
+    assert_eq!(
+        authorized,
+        format!("ssh-ed25519 AAAAold old@mac\n{public}"),
+        "the old line kept, ours added once on its own line"
+    );
+    // The install was proven with OpenDeck's key, not any other way in.
+    assert!(rig
+        .file("ssh.log")
+        .lines()
+        .any(|l| l.contains("[-i]") && l.contains("[june@key.test] [/bin/bash]")));
     use std::os::unix::fs::PermissionsExt;
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&rig.home().join(".ssh/opendeck_ed25519")), 0o600);
@@ -535,7 +577,7 @@ fn the_deck_shows_why_a_machine_is_off() {
         let cfg = dir.join(format!("{lang}.json"));
         std::fs::write(
             &cfg,
-            json!({"ui_lang": lang, "machines":[{"name":"Studio","ssh":"june@refused.test"},{"name":"Air","ssh":"june@key.test"}]}).to_string(),
+            json!({"ui_lang": lang, "machines":[{"name":"Studio","ssh":"june@refused.test"},{"name":"Air","ssh":"june@key.test"},{"name":"Box","ssh":"june@linux.test"}]}).to_string(),
         )
         .unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_opendeck"))
@@ -557,8 +599,26 @@ fn the_deck_shows_why_a_machine_is_off() {
         );
         let shot: Value = serde_json::from_slice(&out.stdout).unwrap();
         let keys = shot["keys"].as_array().unwrap().clone();
-        (keys[0]["sub"].clone(), keys[1]["sub"].clone())
+        (
+            keys[0]["sub"].clone(),
+            keys[1]["sub"].clone(),
+            keys[2]["sub"].clone(),
+        )
     };
-    assert_eq!(shot("ko"), (json!("원격 로그인 꺼짐"), json!("키 필요")));
-    assert_eq!(shot("en"), (json!("Remote Login off"), json!("Key needed")));
+    assert_eq!(
+        shot("ko"),
+        (
+            json!("원격 로그인 꺼짐"),
+            json!("키 필요"),
+            json!("macOS 아님")
+        )
+    );
+    assert_eq!(
+        shot("en"),
+        (
+            json!("Remote Login off"),
+            json!("Key needed"),
+            json!("Not macOS")
+        )
+    );
 }

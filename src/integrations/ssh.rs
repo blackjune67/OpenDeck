@@ -163,53 +163,51 @@ fn command(host: &str, key: Option<&Path>, remote: &[&str]) -> Command {
     cmd
 }
 
-/// Runs `input` with `/bin/bash -s` on `host`: as before, and with OpenDeck's key only after
-/// the plain attempt was refused (see the module notes).
+/// Runs `input` with `/bin/bash -s` on `host` within `timeout` seconds in all: first as before
+/// (or with OpenDeck's key when only that worked for this host), then, if that login was
+/// refused, once the other way (see the module notes).
 pub fn exec(host: &str, input: &str, timeout: u64) -> Result<Output> {
     let key = home().map(|h| h.join(KEY)).filter(|k| k.is_file());
-    let remembered = MODE.lock().unwrap().get(host).copied();
-    let attempt = |dedicated: bool| {
-        run(
-            &mut command(
-                host,
-                key.as_deref().filter(|_| dedicated),
-                &["/bin/bash", "-s"],
-            ),
-            input,
-            timeout,
-        )
-    };
-    let remember = |out: &Output, dedicated: bool| {
-        let mut mode = MODE.lock().unwrap();
-        match ssh_error(out) {
-            None => {
-                mode.insert(host.into(), dedicated);
-            }
-            Some(Reason::KeyNeeded) => {
-                mode.remove(host);
-            }
-            Some(_) => {}
-        }
-    };
-    if remembered == Some(true) && key.is_some() {
-        let out = attempt(true)?;
-        remember(&out, true);
-        return Ok(out);
-    }
-    let out = attempt(false)?;
-    remember(&out, false);
-    // Only a refused login, before anything ran: an empty stdout. A script that ran and then
-    // printed "Permission denied" (a cleanup, say) is never run twice.
-    if remembered.is_none()
-        && key.is_some()
+    let deadline = Instant::now() + Duration::from_secs(timeout);
+    // Which way to try first: as before, unless this host is known to take only OpenDeck's key.
+    let first = key.is_some() && MODE.lock().unwrap().get(host) == Some(&true);
+    let out = attempt(host, input, key.as_deref().filter(|_| first), timeout)?;
+    remember(host, &out, first);
+    // The other way, once, only for a refused login before anything ran (empty stdout): a
+    // script that ran and then printed "Permission denied" (a cleanup, say) never runs twice.
+    let left = deadline.saturating_duration_since(Instant::now()).as_secs();
+    if (first || key.is_some())
+        && left > 0
         && out.stdout.is_empty()
         && ssh_error(&out) == Some(Reason::KeyNeeded)
     {
-        let retry = attempt(true)?;
-        remember(&retry, true);
+        let retry = attempt(host, input, key.as_deref().filter(|_| !first), left)?;
+        remember(host, &retry, !first);
         return Ok(retry);
     }
     Ok(out)
+}
+
+fn attempt(host: &str, input: &str, key: Option<&Path>, timeout: u64) -> Result<Output> {
+    run(
+        &mut command(host, key, &["/bin/bash", "-s"]),
+        input,
+        timeout,
+    )
+}
+
+/// Remembers the way that logged in; forgets it when that way was refused.
+fn remember(host: &str, out: &Output, dedicated: bool) {
+    let mut mode = MODE.lock().unwrap();
+    match ssh_error(out) {
+        None => {
+            mode.insert(host.into(), dedicated);
+        }
+        Some(Reason::KeyNeeded) => {
+            mode.remove(host);
+        }
+        Some(_) => {}
+    }
 }
 
 const CHECK: &str = r#"export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
@@ -241,19 +239,40 @@ fn last_line(stderr: &[u8]) -> String {
 /// `POST /api/machines/check`: connects as the deck would and says what is missing.
 /// `{ok, step, reason, detail, fingerprint?, summary?, warning?}`.
 pub fn check(ssh: &str, mole: bool) -> Value {
+    check_by(ssh, mole, None, Instant::now() + Duration::from_secs(LIMIT))
+}
+
+/// A check that ends by `deadline`, with only `key` when one is given (after an install).
+fn check_by(ssh: &str, mole: bool, key: Option<&Path>, deadline: Instant) -> Value {
     if !valid_address(ssh) {
         return failure(Reason::Address, "");
     }
-    let out = match exec(ssh, CHECK, LIMIT) {
+    let left = |at_most: u64| {
+        deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs()
+            .min(at_most)
+    };
+    let out = match key {
+        None => exec(ssh, CHECK, left(LIMIT)),
+        Some(key) => attempt(ssh, CHECK, Some(key), left(LIMIT)),
+    };
+    let out = match out {
         Ok(out) => out,
         Err(err) => return failure(Reason::Timeout, &err.to_string()),
     };
     if let Some(reason) = ssh_error(&out) {
         let mut answer = failure(reason, &last_line(&out.stderr));
-        if reason == Reason::HostUnknown {
-            answer["fingerprint"] = json!(scan(ssh).ok().map(|k| k.fingerprint));
+        if reason == Reason::HostUnknown && left(15) > 0 {
+            if let Ok(found) = scan(ssh, left(15)) {
+                answer["fingerprint"] = json!(found.fingerprint);
+                answer["key_type"] = json!(found.kind);
+            }
         }
         return answer;
+    }
+    if key.is_some() {
+        MODE.lock().unwrap().insert(ssh.into(), true);
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<_> = text.lines().map(str::trim).collect();
@@ -294,8 +313,9 @@ pub struct HostKey {
     pub fingerprint: String,
 }
 
-/// The real host name and port ssh would use for this destination (aliases, `Port`).
-fn resolve(ssh: &str) -> Result<(String, u16)> {
+/// The real host name and port ssh would use for this destination (aliases, `Port`), and
+/// the name its host key is filed under (`HostKeyAlias` when set).
+fn resolve(ssh: &str) -> Result<(String, u16, Option<String>)> {
     let out = run(Command::new("ssh").args(["-G", "--", ssh]), "", 10)?;
     let text = String::from_utf8_lossy(&out.stdout);
     let field = |name: &str| {
@@ -307,7 +327,11 @@ fn resolve(ssh: &str) -> Result<(String, u16)> {
     if !valid_address(host) || host.contains('@') {
         bail!("unusable hostname");
     }
-    Ok((host.into(), port))
+    let alias = field("hostkeyalias").filter(|a| !a.is_empty() && *a != "none");
+    if alias.is_some_and(|a| !valid_address(a)) {
+        bail!("unusable host key alias");
+    }
+    Ok((host.into(), port, alias.map(str::to_owned)))
 }
 
 /// Host key types in the order ssh itself prefers them (keyscan names RSA keys `ssh-rsa`).
@@ -334,14 +358,14 @@ fn fingerprint(kind: &str, blob: &str) -> Result<String> {
 }
 
 /// Scans the host's public key over the network, without trusting anything.
-pub fn scan(ssh: &str) -> Result<HostKey> {
-    let (host, port) = resolve(ssh)?;
+pub fn scan(ssh: &str, timeout: u64) -> Result<HostKey> {
+    let (host, port, alias) = resolve(ssh)?;
     let out = run(
         Command::new("ssh-keyscan")
             .args(["-T", "5", "-p", &port.to_string(), "--"])
             .arg(&host),
         "",
-        15,
+        timeout,
     )?;
     let text = String::from_utf8_lossy(&out.stdout);
     let keys: Vec<(&str, &str)> = text
@@ -360,7 +384,10 @@ pub fn scan(ssh: &str) -> Result<HostKey> {
         .copied()
         .context("no host key")?;
     Ok(HostKey {
-        pattern: if port == 22 {
+        // ssh looks a HostKeyAlias up as written, without the port.
+        pattern: if let Some(alias) = alias {
+            alias
+        } else if port == 22 {
             host.clone()
         } else {
             format!("[{host}]:{port}")
@@ -372,11 +399,12 @@ pub fn scan(ssh: &str) -> Result<HostKey> {
 }
 
 /// What `known_hosts` already says about a host: `ssh-keygen -F` also finds hashed lines.
-fn known(pattern: &str, file: &Path) -> Vec<(String, String)> {
-    if !file.is_file() {
-        return Vec::new();
+/// A file that cannot be read is an error, never "no key on file".
+fn known(pattern: &str, file: &Path) -> Result<Vec<(String, String)>> {
+    if !file.exists() {
+        return Ok(Vec::new());
     }
-    let Ok(out) = run(
+    let out = run(
         Command::new("ssh-keygen")
             .arg("-F")
             .arg(pattern)
@@ -384,10 +412,14 @@ fn known(pattern: &str, file: &Path) -> Vec<(String, String)> {
             .arg(file),
         "",
         10,
-    ) else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&out.stdout)
+    )?;
+    // 0: found, 1 with nothing said: not found; anything else (255, unreadable): an error.
+    match out.status.code() {
+        Some(0) => {}
+        Some(1) if out.stdout.is_empty() && out.stderr.is_empty() => return Ok(Vec::new()),
+        _ => bail!("ssh-keygen -F: {}", last_line(&out.stderr)),
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| {
@@ -396,7 +428,7 @@ fn known(pattern: &str, file: &Path) -> Vec<(String, String)> {
             let at = usize::from(f.first()?.starts_with('@'));
             Some((f.get(at + 1)?.to_string(), f.get(at + 2)?.to_string()))
         })
-        .collect()
+        .collect())
 }
 
 /// `POST /api/machines/trust`: adds the host key to `~/.ssh/known_hosts` only when a new scan
@@ -406,7 +438,7 @@ pub fn trust(ssh: &str, seen: &str, home: &Path) -> (u16, Value) {
     if !valid_address(ssh) {
         return (400, json!({"error": "address"}));
     }
-    let key = match scan(ssh) {
+    let key = match scan(ssh, 15) {
         Ok(key) => key,
         Err(_) => return (502, json!({"error": "scan_failed"})),
     };
@@ -417,7 +449,9 @@ pub fn trust(ssh: &str, seen: &str, home: &Path) -> (u16, Value) {
         );
     }
     let file = home.join(".ssh/known_hosts");
-    let on_file = known(&key.pattern, &file);
+    let Ok(on_file) = known(&key.pattern, &file) else {
+        return (500, json!({"error": "known_hosts_unreadable"}));
+    };
     if on_file
         .iter()
         .any(|(k, b)| *k == key.kind && *b == key.blob)
@@ -617,7 +651,10 @@ pub fn askpass(socket: &Path, prompt: &str) -> i32 {
 
 const INSTALL: &str = r#"umask 077
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/authorized_keys" && chmod 600 "$HOME/.ssh/authorized_keys" || exit 3
-grep -qF "$1" "$HOME/.ssh/authorized_keys" || printf '%s\n' "$2" >> "$HOME/.ssh/authorized_keys"
+f="$HOME/.ssh/authorized_keys"
+grep -qF "$1" "$f" && exit 0
+if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f"; fi
+printf '%s\n' "$2" >> "$f"
 "#;
 
 /// `POST /api/machines/install-key`: puts OpenDeck's public key in the remote
@@ -636,9 +673,11 @@ fn install(ssh: &str, password: &str, home: &Path) -> (u16, Value) {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
         return (400, json!({"error": "password"}));
     }
+    let deadline = Instant::now() + Duration::from_secs(LIMIT);
     if let Some((count, at)) = WRONG.lock().unwrap().get(ssh).copied() {
-        if count >= WRONG_LIMIT && at.elapsed() < LOCK {
-            let wait = (LOCK - at.elapsed()).as_secs() + 1;
+        let since = at.elapsed();
+        if count >= WRONG_LIMIT && since < LOCK {
+            let wait = LOCK.saturating_sub(since).as_secs() + 1;
             return (
                 200,
                 json!({"ok": false, "step": "install", "reason": "locked", "retry_after": wait}),
@@ -702,7 +741,9 @@ fn install(ssh: &str, password: &str, home: &Path) -> (u16, Value) {
     if out.status.success() {
         WRONG.lock().unwrap().remove(ssh);
         MODE.lock().unwrap().remove(ssh);
-        let mut verified = check(ssh, false);
+        // Proven only by a new login with OpenDeck's key; another key that works does not count.
+        let key = home.join(KEY);
+        let mut verified = check_by(ssh, false, Some(&key), deadline);
         verified["installed"] = json!(true);
         return (200, verified);
     }

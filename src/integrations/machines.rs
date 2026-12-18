@@ -11,7 +11,10 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
+/// Exit status of the probe on a host that is not macOS.
+const NOT_MAC: i32 = 65;
 const PROBE: &str = r#"
+[ "$(uname -s)" = Darwin ] || exit 65
 mem=$(sysctl -n hw.memsize) || exit 1
 # Delta mode reports traffic over the one-second interval in the second sample.
 sample=$(LC_ALL=C top -l 2 -n 0 -s 1 -c d)
@@ -201,6 +204,7 @@ impl Machine {
             Ok(out) if out.status.success() => self
                 .parse(String::from_utf8_lossy(&out.stdout).trim())
                 .map_or(Some(Reason::Unreadable), |()| None),
+            Ok(out) if out.status.code() == Some(NOT_MAC) => Some(Reason::NotMac),
             Ok(out) if out.status.code() == Some(255) && self.host().is_some() => {
                 Some(classify(&String::from_utf8_lossy(&out.stderr)))
             }
