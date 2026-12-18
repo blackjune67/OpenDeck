@@ -28,23 +28,19 @@ pub struct Slot {
     pub down: bool,
     pub rotation: bool,
 }
-pub fn model(product: &str, cfg: &Value) -> bool {
-    model_info(product, cfg).0 == "D200X"
+pub fn has_extra_inputs(cfg: &Value) -> bool {
+    model_info(cfg).0 == "D200X"
 }
-pub fn model_info(product: &str, cfg: &Value) -> (&'static str, &'static str) {
-    let product = product.to_uppercase().replace(' ', "");
-    if product.contains("D200X") {
-        ("D200X", "auto")
-    } else if product.contains("D200") {
-        ("D200", "auto")
-    } else {
-        match cfg["device_model"].as_str() {
-            Some("D200X") => ("D200X", "manual"),
-            Some("D200") => ("D200", "manual"),
-            _ => ("D200", "default"),
-        }
+
+pub fn model_info(cfg: &Value) -> (&'static str, &'static str) {
+    // Unset and legacy null settings enable only the shared screen keys.
+    match cfg["device_model"].as_str() {
+        Some("D200X") => ("D200X", "manual"),
+        Some("D200") => ("D200", "manual"),
+        _ => ("D200", "default"),
     }
 }
+
 pub fn decode(ev: Event, extra: bool, cfg: &Value) -> Option<Slot> {
     let idx = i64::from(ev.index);
     let wire = &cfg["d200x_wire"];
@@ -836,6 +832,26 @@ mod tests {
     }
 
     #[test]
+    fn only_explicit_d200x_enables_extra_inputs() {
+        for cfg in [
+            json!({}),
+            json!({"device_model":null}),
+            json!({"device_model":"auto"}),
+        ] {
+            assert_eq!(model_info(&cfg), ("D200", "default"));
+            assert!(!has_extra_inputs(&cfg));
+        }
+        assert_eq!(
+            model_info(&json!({"device_model":"D200"})),
+            ("D200", "manual")
+        );
+        assert_eq!(
+            model_info(&json!({"device_model":"D200X"})),
+            ("D200X", "manual")
+        );
+    }
+
+    #[test]
     fn assignments_profiles_models_and_overlays() {
         let config = json!({
             "device_brightness":50,"device_model":"D200X",
@@ -843,8 +859,7 @@ mod tests {
             "profiles":{"active":"B","items":[{"id":"A","assignments":{}},{"id":"B","assignments":{"btn:0":"brightness_down","btn:1":"none","btn:2":"device_brightness_up"}}]}
         });
         assert_eq!(level_index(&config), 1);
-        assert!(model("ulanzi", &config));
-        assert!(!model("D200", &config));
+        assert!(has_extra_inputs(&config));
         let display = |slot| action_tile(&config, assignment(&config, slot).unwrap(), true);
         let brightness = display("btn:0");
         let deck = display("btn:2");

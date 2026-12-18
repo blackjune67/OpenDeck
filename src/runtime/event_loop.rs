@@ -29,8 +29,8 @@ const IDLE_WAIT: Duration = Duration::from_millis(40);
 pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
     let dashboard = dashboard::Dashboard::new(config, &mut app.cfg);
     let (requests, incoming) = mpsc::sync_channel(REQUEST_QUEUE);
-    dashboard.publish(&mut app, "", false);
-    let _web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
+    dashboard.publish(&mut app, false);
+    let web = dashboard::web::start(&app.cfg, dashboard.live.clone(), move |request| {
         let (reply, response) = channel();
         if requests.try_send((request, reply)).is_err() {
             return dashboard::Reply::unavailable();
@@ -39,6 +39,14 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
             .recv_timeout(REPLY_TIMEOUT)
             .unwrap_or_else(|_| dashboard::Reply::unavailable())
     });
+    // The menu bar opens only its own dashboard. Exit before taking the
+    // device if another instance already owns the requested web port.
+    if web.is_none()
+        && app.cfg["dashboard_web"]["enabled"] != false
+        && std::env::var_os("OPENDECK_REQUIRE_DASHBOARD").as_deref() == Some("1".as_ref())
+    {
+        anyhow::bail!("OpenDeck dashboard failed to start");
+    }
     let mut rt = Runtime::new(home, dashboard);
     let start = Instant::now();
     let mut link = Link::new(start);
@@ -56,13 +64,13 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         let mut replies = Vec::new();
         let mut device_error = None;
         if schedule.config_due(Instant::now(), !requests.is_empty()) {
-            let synced = rt.sync_config(&mut app, &link.product, requests);
+            let synced = rt.sync_config(&mut app, requests);
             replies = synced.replies;
             device_error = synced.device_error;
             dirty |= synced.dirty;
         }
 
-        app.set_extra_inputs(controls::model(&link.product, &app.cfg));
+        app.set_extra_inputs(controls::has_extra_inputs(&app.cfg));
         if device_error.is_none() {
             let now = Instant::now();
             let gap = now.duration_since(previous_read);
@@ -74,7 +82,7 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
                     gap.as_micros()
                 );
             }
-            device_error = rt.read_input(&mut app, &link.product, start, &mut dirty);
+            device_error = rt.read_input(&mut app, start, &mut dirty);
         }
 
         while let Ok(update) = rt.recv.try_recv() {
@@ -100,8 +108,7 @@ pub fn run(mut app: App, home: PathBuf, config: PathBuf) -> Result<()> {
         if let Some(err) = device_error {
             link.disconnect(&mut rt, &mut app, err, Instant::now());
         }
-        rt.dashboard
-            .publish(&mut app, &link.product, rt.deck.is_some());
+        rt.dashboard.publish(&mut app, rt.deck.is_some());
         for (sender, result) in replies {
             let _ = sender.send(result);
         }
@@ -137,7 +144,6 @@ impl Runtime {
     fn read_input(
         &mut self,
         app: &mut App,
-        product: &str,
         start: Instant,
         dirty: &mut bool,
     ) -> Option<anyhow::Error> {
@@ -152,7 +158,7 @@ impl Runtime {
             }
             let input = Instant::now();
             let previous = debug(&app.cfg).then(|| app.view().cloned());
-            let extra = controls::model(product, &app.cfg);
+            let extra = controls::has_extra_inputs(&app.cfg);
             if debug(&app.cfg) {
                 let slot = controls::decode(e, extra, &app.cfg);
                 eprintln!(

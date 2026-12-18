@@ -186,8 +186,8 @@ fn attached_folder_round_trips() -> Result<()> {
         Some(path) => App::new(crate::config::load_config(std::path::Path::new(&path))?),
         None => fixture(),
     };
-    let (mut device, product) = crate::runtime::connect(&mut app)?;
-    let extra = crate::system::controls::model(&product, &app.cfg);
+    let mut device = crate::runtime::connect(&mut app)?;
+    let extra = crate::system::controls::has_extra_inputs(&app.cfg);
     let mut samples = [vec![], vec![]];
     let start = Instant::now();
     let mut failures = 0;

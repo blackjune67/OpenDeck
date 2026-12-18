@@ -15,19 +15,17 @@ pub struct Connection {
     pub(crate) output: screen::Output,
 }
 
-/// 기기를 열고 모델을 확인한 뒤 홈에서 시작한다.
-pub fn connect(app: &mut App) -> Result<(Connection, String)> {
+/// 기기를 열고 선택한 모델을 적용한 뒤 홈에서 시작한다.
+pub fn connect(app: &mut App) -> Result<Connection> {
     let (input, writer) = Device::open_pair(&app.cfg)?;
-    let product = input.product();
-    app.set_extra_inputs(controls::model(&product, &app.cfg));
+    app.set_extra_inputs(controls::has_extra_inputs(&app.cfg));
     let output = screen::Output::start(writer, LEVELS[app.bright_idx()])?;
     app.reset_home();
-    Ok((Connection { input, output }, product))
+    Ok(Connection { input, output })
 }
 
 /// 연결 상태와 재시도 일정
 pub(super) struct Link {
-    pub(super) product: String,
     pub(super) retry: Instant,
     last_error: Option<String>,
 }
@@ -35,7 +33,6 @@ pub(super) struct Link {
 impl Link {
     pub(super) fn new(now: Instant) -> Self {
         Self {
-            product: String::new(),
             retry: now,
             last_error: None,
         }
@@ -49,14 +46,13 @@ impl Link {
         }
         self.retry = now + RETRY;
         match connect(app) {
-            Ok((deck, name)) => {
+            Ok(deck) => {
                 rt.deck = Some(deck);
-                self.product = name;
                 self.last_error = None;
                 for intent in app.refreshes() {
                     rt.apply(app, intent)?;
                 }
-                rt.dashboard.publish(app, &self.product, true);
+                rt.dashboard.publish(app, true);
                 Ok(true)
             }
             Err(err) => {

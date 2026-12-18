@@ -191,10 +191,9 @@ export default function DeviceEditor({
                     bottom={<div className="deck-bottom" role="group" aria-label={t("profiles.sharedKeys")}>{SHARED.map(sharedKey)}</div>}
                     below={<>
                       {inputs}
-                      {/* Why keys 1–10 and 11–14 never trade places, said louder while one is dragged across. */}
-                      <p className={`scope-hint${refused || drag ? " is-alert" : ""}`} role={refused ? "alert" : undefined}>
-                        <Icon name="layers" />{t(refused || drag ? "profiles.scopeDrag" : "profiles.scopeHint")}
-                      </p>
+                      {(refused || drag) && <p className="scope-hint is-alert" role={refused ? "alert" : undefined}>
+                        <Icon name="layers" />{t("profiles.scopeDrag")}
+                      </p>}
                     </>}
                     panel={homeSlot == null ? inspector : null}
                     slotActions={inLayout ? layoutActions : slotActions}

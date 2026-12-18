@@ -9,6 +9,9 @@ use serde_json::{json, Map, Value};
 pub const MAX_ACTIVE: usize = 5;
 pub const MAX_TRASH: usize = 5;
 
+const STARTER_NAME: &str = "기본프로필";
+const PREVIOUS_HOME: [&str; 10] = ["summary", "", "", "machines", "", "stocks", "", "", "", ""];
+
 /// Bring a config to the current profile shape: at least one profile, a valid active id,
 /// a trash list, and per-profile home pages and physical inputs migrated from legacy fields.
 /// Unknown fields are kept.
@@ -89,7 +92,14 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
         .unwrap()
         .extend(globals.clone());
 
-    migrate_layouts(cfg, &globals, rules);
+    // A format-1 file can still overlay keys on its implicit home. Preserve
+    // those positions until the user explicitly resolves the migration.
+    let default_home = if fresh || super::format::is_current(cfg) {
+        rules.home_default
+    } else {
+        PREVIOUS_HOME
+    };
+    migrate_layouts(cfg, &globals, default_home);
     // Fresh means nothing to move, checked on the result too: no profile holds keys 1–10.
     let covered = |p: &Value| {
         p["assignments"].as_object().is_some_and(|m| {
@@ -104,9 +114,37 @@ pub fn normalize(cfg: &mut Value, rules: &Rules) {
     if fresh && !list(&cfg["profiles"]["items"]).iter().any(covered) {
         cfg["layout_format"] = json!(super::format::FORMAT);
     }
+    update_starter(cfg, rules);
 }
 
-fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules) {
+/// Keep the stable id used by knob shortcuts. Only adopt the new defaults once,
+/// and never rearrange a saved custom layout or a legacy profile with overlays.
+fn update_starter(cfg: &mut Value, rules: &Rules) {
+    if super::format::format(cfg) != super::format::FORMAT
+        || cfg["profiles"].get("starter_version").is_some()
+    {
+        return;
+    }
+    let profiles = &mut cfg["profiles"];
+    if list(&profiles["items"]).len() != 1 || !list(&profiles["trash"]).is_empty() {
+        return;
+    }
+    let first = &mut profiles["items"][0];
+    if first["id"] != "A" || first["name"] != "A" {
+        return;
+    }
+    first["name"] = json!(STARTER_NAME);
+    if first["home_pages"] == json!([PREVIOUS_HOME])
+        && first["assignments"]
+            .as_object()
+            .is_some_and(|keys| keys.is_empty())
+    {
+        first["home_pages"] = json!([rules.home_default]);
+    }
+    profiles["starter_version"] = json!(1);
+}
+
+fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, default_home: [&str; 10]) {
     // Keep legacy config intact. Once assigned, the home follows its owner,
     // including through profile switches and profile trash/restore.
     let owner = list(&cfg["profiles"]["items"])
@@ -117,7 +155,7 @@ fn migrate_layouts(cfg: &mut Value, globals: &Map<String, Value>, rules: &Rules)
             .iter()
             .all(|p| p.get("home_pages").is_none())
     });
-    let mut legacy = rules.home_default.map(String::from);
+    let mut legacy = default_home.map(String::from);
     if let Some(slots) = cfg["home_layout"].as_array() {
         legacy = std::array::from_fn(|i| {
             slots

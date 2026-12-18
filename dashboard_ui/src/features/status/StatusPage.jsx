@@ -2,7 +2,6 @@ import React from "react";
 import { Link } from "@tanstack/react-router";
 import { useDeck, useSyncedScreen } from "../../shared/deck/queries.js";
 import ScreenPreview from "../../shared/deck/ScreenPreview.jsx";
-import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { actionName, rotationName, slotName } from "../../shared/deck/slotLabels.js";
 import { useLive } from "../../shared/live/live.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
@@ -52,7 +51,7 @@ export default function StatusPage() {
   const { data: deck, isError } = useDeck();
   // 기기 위치(live.view)와 같은 화면만 보여 준다. 어긋나 있는 동안은 동기화 중으로 표시한다.
   const { screen, syncing, failed: syncFailed, retry } = useSyncedScreen(live);
-  const head = <PageHead title={t("status.title")} subtitle={t("status.subtitle")} />;
+  const head = <PageHead title={t("status.title")} />;
   if (isError && !deck) return <>{head}<p className="notice"><Icon name="alert" />{t("serverUnreachable")}</p></>;
   if (!deck) return <>{head}<Skeleton /></>;
   const dash = <span className="muted">—</span>;
@@ -77,10 +76,7 @@ export default function StatusPage() {
           </div>
           <span className="hero-label">{t("status.model")}</span>
           <span className="hero-value">{live ? live.model : "—"}</span>
-          {live && <ModelHint model={live.model} source={live.model_source} />}
-          <span className="hero-foot">
-            {t(connected ? "status.serverRunning" : live ? "status.serverError" : "status.waiting")} · <span className="mono">127.0.0.1</span>
-          </span>
+          {!connected && live && <span className="hero-foot" role="alert">{t("status.serverError")}</span>}
         </div>
         <div className="card stat">
           <span className="stat-icon"><Icon name="layers" /></span>
@@ -97,7 +93,6 @@ export default function StatusPage() {
               {t("status.livePreview")}
               {pageName && <span className="chip">{t("deck.pageChip", { name: pageName })}</span>}
             </h2>
-            <p className="card-sub">{t("status.livePreviewNote")}</p>
           </div>
           <Link to="/profiles" className="btn btn-quiet">{t("status.editKeys")}<Icon name="arrowRight" /></Link>
         </div>
@@ -115,12 +110,12 @@ export default function StatusPage() {
       <section className="shortcuts" aria-label={t("status.quick")}>
         <Link to="/profiles" className="card shortcut">
           <span className="shortcut-icon"><Icon name="keyboard" /></span>
-          <span className="shortcut-text"><b>{t("nav.profiles")}</b><span>{t.inputs("status.quickProfiles", deck?.model?.extra_inputs)}</span></span>
+          <span className="shortcut-text"><b>{t("nav.profiles")}</b></span>
           <Icon name="arrowRight" className="shortcut-arrow" />
         </Link>
         <Link to="/settings" className="card shortcut">
           <span className="shortcut-icon"><Icon name="sliders" /></span>
-          <span className="shortcut-text"><b>{t("nav.settings")}</b><span>{t("status.quickSettings")}</span></span>
+          <span className="shortcut-text"><b>{t("nav.settings")}</b></span>
           <Icon name="arrowRight" className="shortcut-arrow" />
         </Link>
       </section>

@@ -1,3 +1,5 @@
+import Updates from "./Updates.jsx";
+import { useNativeDraft } from "../../shared/nativeUpdates.js";
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
@@ -16,7 +18,8 @@ import IntegrationCards from "./IntegrationCards.jsx";
 import { useDeck } from "../../shared/deck/queries.js";
 
 const TAB_KEY = "opendeck.settingsTab";
-const isDraftSetting = (spec) => !META[spec.path]?.connection;
+// The top-bar selector applies device_model immediately on every page.
+const isDraftSetting = (spec) => spec.path !== "device_model" && !META[spec.path]?.connection;
 const readTab = () => { try { return localStorage.getItem(TAB_KEY); } catch { return null; } };
 const writeTab = (id) => { try { localStorage.setItem(TAB_KEY, id); } catch { /* 이번 화면에서만 기억 */ } };
 // Focus an element, or the first control inside it when it is a wrapper (choice rows, lists).
@@ -82,6 +85,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
   const [focusPath, setFocusPath] = React.useState(null);
 
   const dirty = Object.keys(draft).length > 0;
+  useNativeDraft(dirty);
   const server = data?.values;
   // Follow the server while nothing is being edited; during an edit keep the start values.
   React.useEffect(() => {
@@ -100,7 +104,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
     setFocusPath(null);
   }, [focusPath]);
 
-  const head = <PageHead title={t("settings.title")} subtitle={t("settings.subtitle")} />;
+  const head = <PageHead title={t("settings.title")} />;
   if (isError && !data)
     return (
       <>{head}
@@ -228,7 +232,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
 
   return (
     <>
-      <PageHead title={t("settings.title")} subtitle={t("settings.subtitle")}>
+      <PageHead title={t("settings.title")}>
         <label className="search settings-search">
           <Icon name="search" />
           <input type="search" placeholder={t("settings.search")} aria-label={t("settings.search")} value={query}
@@ -302,8 +306,8 @@ export function SettingsView({ onUnsaved = () => {} }) {
           </div>
         ) : (
           <section id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${current}`} className="settings">
-            {t.tabDesc(shown.id) && <p className="view-desc">{t.tabDesc(shown.id)}</p>}
             {integrations}
+            {shown.id === "general" && <Updates />}
             {(items.length > 0 || shown.advanced.length > 0) && <div className="card group">
               {items.map((s) => row(s))}
               {shown.advanced.length > 0 && (
@@ -326,9 +330,7 @@ export function SettingsView({ onUnsaved = () => {} }) {
 
       <div className={`action-bar${dirty ? " is-dirty" : ""}`}>
         <span className="action-status">
-          {dirty
-            ? <><span className="dirty-dot" aria-hidden="true" />{t("settings.changes", { n: Object.keys(draft).length })}</>
-            : <span className="muted">{t("settings.subtitle")}</span>}
+          {dirty && <><span className="dirty-dot" aria-hidden="true" />{t("settings.changes", { n: Object.keys(draft).length })}</>}
           {problemCount > 0 && <span className="error-text" role="alert"><Icon name="alert" />{t("settings.invalidBlock")}</span>}
           {fieldErrors.length > 0 && (
             <button type="button" className="btn btn-sm btn-quiet error-text" onClick={() => reveal(fieldErrors[0])}>

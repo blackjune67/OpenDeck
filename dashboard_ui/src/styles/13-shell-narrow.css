@@ -20,7 +20,7 @@
 }
 
 @media (max-width: 640px) {
-  .device-pill .device-state {
+  .brand-name {
     display: none;
   }
 }

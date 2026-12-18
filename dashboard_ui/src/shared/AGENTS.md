@@ -22,7 +22,7 @@ shared/
 | Deck and screen query keys | `deck/queries.js` |
 | Browser/device live updates | `live/live.jsx` |
 | Screen icon URLs, revision and rendering | `deck/ScreenPreview.jsx` |
-| Shared slot labels and model hints | `deck/slotLabels.js`, `deck/ModelHint.jsx` |
+| Shared slot labels and model hints | `deck/slotLabels.js`, `deck/DevicePicker.jsx` |
 | English/Korean strings and language preference | `i18n/{en,ko}.js`, `i18n/i18n.jsx` |
 
 ## CONVENTIONS

@@ -36,12 +36,12 @@
   },
   {
     "path": "device_model",
-    "type": "enum_null",
+    "type": "enum",
     "options": [
       "D200",
       "D200X"
     ],
-    "default": null,
+    "default": "D200",
     "group": "device"
   },
   {

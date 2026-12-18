@@ -38,9 +38,8 @@ function EnumSelect({ id, spec, value, onChange, disabled, describedBy, label })
     <select id={id} className="control" value={value ?? ""} disabled={disabled} aria-describedby={describedBy} aria-label={label}
             onChange={(e) => {
               const v = e.target.value;
-              onChange(v === "" ? null : kind === "enum_int" ? Number(v) : v);
+              onChange(kind === "enum_int" ? Number(v) : v);
             }}>
-      {kind === "enum_null" && <option value="">{t("settings.autoDetect")}</option>}
       {spec.options.map((o) => <option key={o} value={o}>{t.option(spec.path, o)}</option>)}
     </select>
   );
@@ -197,7 +196,7 @@ export function Field({ spec, meta = {}, ...props }) {
   const kind = spec.type;
   if (kind === "bool") return <Switch {...props} />;
   if (kind === "int" || kind === "number") return <NumberField spec={spec} {...props} />;
-  if (kind === "enum" || kind === "enum_int" || kind === "enum_null") {
+  if (kind === "enum" || kind === "enum_int") {
     if (meta.widget === "segmented") return <Segmented spec={spec} {...props} />;
     return <EnumSelect spec={spec} {...props} />;
   }

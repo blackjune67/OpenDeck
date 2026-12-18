@@ -39,7 +39,6 @@ export default function QuickSetup({ pages, assignments, onChange, quickPages = 
   return <div className="quick-setup">
     <div className="quick-head">
       <span className="quick-title"><Icon name="sparkles" />{t("quick.title")}</span>
-      <span className="quick-desc">{t("quick.desc")}</span>
     </div>
     <div className="quick-chips" role="group" aria-label={t("quick.title")}>
       <span className="quick-group" role="group" aria-label={t("quick.features")}>{featureSetups.map(chip)}</span>

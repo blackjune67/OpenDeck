@@ -14,8 +14,8 @@ pub const HOME_ITEMS: [(&str, Page, &str, &str, &str); 4] = [
 ];
 /// 없앤 바로 가기. 저장된 설정에 남아 있으면 웹 저장은 받아 주고, 기기에서는 빈 칸으로 둔다.
 pub const RETIRED_HOME_ITEMS: [&str; 1] = ["agents"];
-/// 한도는 요약에서 열고, 다른 바로 가기는 원래 위치에 둔다.
-pub const HOME_DEFAULT: [&str; 10] = ["summary", "", "", "machines", "", "stocks", "", "", "", ""];
+/// 홈 첫 세 칸은 요약, 머신, 주식 순서다. 한도는 요약에서 연다.
+pub const HOME_DEFAULT: [&str; 10] = ["summary", "machines", "stocks", "", "", "", "", "", "", ""];
 
 impl App {
     /// 지금 화면이 들어올 때 새로 받아야 하는 데이터

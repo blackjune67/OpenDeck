@@ -1,3 +1,4 @@
+import { useNativeDraft } from "../../shared/nativeUpdates.js";
 import React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { blockedFolder } from "../../domain/navigation.js";
@@ -9,7 +10,6 @@ import { draftChanges } from "../../domain/draftChanges.js";
 import { changeText } from "./coverText.js";
 import { sendJson } from "../../shared/api/client.js";
 import { DECK_KEY, useDeck, useSyncedScreen } from "../../shared/deck/queries.js";
-import { ModelHint } from "../../shared/deck/ModelHint.jsx";
 import { useLive } from "../../shared/live/live.jsx";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
@@ -50,7 +50,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const { data: deck, isError } = useDeck();
   const live = streamed ?? deck?.live;
   // 장치가 지금 보여 주는 화면(읽기 전용)과, 그 화면이 기기의 현재 위치(live.view)와 같은지.
-  const { screen, syncing, failed: syncFailed, retry: retrySync } = useSyncedScreen(live);
+  const { screen, failed: syncFailed, retry: retrySync } = useSyncedScreen(live);
   const device = deviceOf(live);
   const [storedEditor, setEditor] = React.useState(following);
   const editor = followOnMove(storedEditor, device);
@@ -72,6 +72,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
   const [clash, setClash] = React.useState(null); // 저장 충돌: { latest, token, mine, theirs, both }
   const [replaced, setReplaced] = React.useState(null); // 같은 ID로 다시 만들어진 프로필에 저장하려 한 경우의 ID
 
+  useNativeDraft(dirty);
   React.useEffect(() => { onDirty?.(dirty); }, [dirty]);
   // "Created again" belongs to the draft that hit it: once no changes are left, it is over.
   React.useEffect(() => { if (!dirty) setReplaced(null); }, [dirty]);
@@ -308,19 +309,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
 
   return (
     <>
-      <PageHead title={t("profiles.title")}>
-        <div className="page-meta">
-          <span className="chip"><Icon name="cpu" />{deck.model.model}<span className="muted">{t.option("model_source", deck.model.source)}</span></span>
-          {device.connected && !syncing && screen?.page_name && <span className="chip"><Icon name="hash" />{t("deck.pageChip", { name: screen.page_name })}</span>}
-          {live && (
-            <span className={`chip${live.connected ? " is-on" : ""}`}>
-              <span className={`lamp${live.connected ? " is-on" : ""}`} aria-hidden="true" />
-              {t(live.connected ? "profiles.connected" : "profiles.disconnected")}
-            </span>
-          )}
-        </div>
-      </PageHead>
-      <ModelHint model={deck.model.model} source={deck.model.source} />
+      <PageHead title={t("profiles.title")} />
       <div className="edit-where" role="status">
         <span>{t(editor.follow ? "profiles.followingDeck" : editor.browseFrom ? "profiles.browsing" : "profiles.editingPinned", { name: serverProfile.name })}</span>
         {!editor.follow && device.connected && (

@@ -436,7 +436,7 @@ fn blocked_writer_keeps_only_latest_home_and_serializes_controls() {
     let home = out.poll(at).unwrap().unwrap().frame;
     assert_eq!(
         [0, 1, 2, 3, 5].map(|i| home.tiles[&i].title.as_str()),
-        ["요약", "", "", "머신", "주식"]
+        ["요약", "머신", "주식", "", ""]
     );
     assert!(matches!(commands.try_recv(), Ok(Command::Brightness(50))));
     results.send(fast(Done::Brightness(50))).unwrap();
@@ -690,7 +690,7 @@ fn persistent_failure_returns_to_reconnect() {
 fn sustained_page_writes() -> Result<()> {
     let cfg = crate::config::load_config(std::path::Path::new("config.json"))?;
     let mut app = App::new(cfg);
-    let (mut deck, _) = crate::runtime::connect(&mut app)?;
+    let mut deck = crate::runtime::connect(&mut app)?;
     let start = Instant::now();
     let mut slowest = Duration::ZERO;
     let mut failures = 0;

@@ -8,7 +8,6 @@ use tiny_http::Method;
 struct Rig {
     app: App,
     dashboard: Dashboard,
-    product: &'static str,
     connected: bool,
 }
 
@@ -35,14 +34,15 @@ fn request(base: &str, method: &str, path: &str, body: Value, status: u16) -> Va
 #[test]
 fn http_assignments_drive_input_and_current_icons() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::new(json!({"input_actions": {"btn:0": "page:3"}, "ui_lang": "en"}));
+    let mut app = App::new(
+        json!({"device_model":"D200X", "input_actions": {"btn:0": "page:3"}, "ui_lang": "en"}),
+    );
     let dashboard = Dashboard::new(dir.path().join("config.json"), &mut app.cfg);
     let live = dashboard.live.clone();
-    dashboard.publish(&mut app, "D200X", true);
+    dashboard.publish(&mut app, true);
     let rig = Arc::new(Mutex::new(Rig {
         app,
         dashboard,
-        product: "D200X",
         connected: true,
     }));
     let server_rig = rig.clone();
@@ -51,17 +51,16 @@ fn http_assignments_drive_input_and_current_icons() {
         let Rig {
             app,
             dashboard,
-            product,
             connected,
         } = &mut *rig;
-        dashboard.api(req, app, product, *connected).0
+        dashboard.api(req, app, *connected).0
     })
     .unwrap();
     let base = format!("http://{}", server.addr());
     let state = request(&base, "GET", "/api/deck", Value::Null, 200);
     assert_eq!(
         state["model"],
-        json!({"model":"D200X","source":"auto","extra_inputs":true})
+        json!({"model":"D200X","source":"manual","extra_inputs":true})
     );
     assert_eq!(state["slots"].as_array().unwrap().len(), 25);
     let actions = state["actions"].as_array().unwrap();
@@ -242,6 +241,36 @@ fn http_assignments_drive_input_and_current_icons() {
 }
 
 #[test]
+fn starter_defaults_apply_once_without_replacing_personal_layouts() {
+    let home = json!([["summary", "machines", "stocks", "", "", "", "", "", "", ""]]);
+    let old = json!([["summary", "", "", "machines", "", "stocks", "", "", "", ""]]);
+    for pages in [None, Some(old.clone()), Some(home.clone())] {
+        let mut cfg = pages.map_or_else(|| json!({}), |pages| json!({
+            "layout_format":2,"profiles":{"items":[{"id":"A","name":"A","home_pages":pages}]}
+        }));
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg["profiles"]["active"], "A");
+        let profile = &mut cfg["profiles"]["items"][0];
+        assert_eq!(profile["name"], "기본프로필");
+        assert_eq!(profile["home_pages"], home);
+        profile["name"] = json!("A");
+        profile["home_pages"] = old.clone();
+        let before = cfg.clone();
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg, before);
+    }
+    let custom = json!([["summary",{"name":"Dev","pages":[vec!["";10]]},"","machines","","stocks","","","",""]]);
+    for (name, pages) in [("Work", old), ("A", custom)] {
+        let mut cfg = json!({"layout_format":2,"profiles":{"items":[{"id":"A","name":name,"home_pages":pages}]}});
+        domain::profile::normalize(&mut cfg, &RULES);
+        assert_eq!(cfg["profiles"]["items"][0]["home_pages"], pages);
+        if name == "Work" {
+            assert_eq!(cfg["profiles"]["items"][0]["name"], name);
+        }
+    }
+}
+
+#[test]
 fn only_a_new_config_starts_in_the_new_layout_format() {
     let mut fresh = json!({"ui_lang": "ko", "device_brightness": 50});
     domain::profile::normalize(&mut fresh, &RULES);
@@ -268,6 +297,7 @@ fn only_a_new_config_starts_in_the_new_layout_format() {
 #[test]
 fn folder_migration_preserves_one_active_home_and_independent_inputs() {
     let mut cfg = json!({
+        "device_model":"D200X",
         "home_layout":["", "stocks", "limits"],
         "input_actions":{"phys:0":"media_next","knob:1:press":"page_prev"},
         "profiles":{"active":"B","items":[
@@ -298,7 +328,7 @@ fn folder_migration_preserves_one_active_home_and_independent_inputs() {
         confirm_trash_full: false,
         rev: None,
     };
-    dashboard.api(req, &mut app, "D200X", true);
+    dashboard.api(req, &mut app, true);
     assert_eq!(
         crate::controls::assignment(&app.cfg, "phys:0"),
         Some("media_next")
@@ -408,7 +438,8 @@ fn migration_does_not_reseed_empty_profiles_after_switch_or_restart() {
             );
             assert_eq!(profile["physical"]["phys:1"], "volume_down");
             let expected = if profile["id"] == "B" {
-                json!([crate::app::HOME_DEFAULT])
+                // Format 1 overlays keep their original positions.
+                json!([["summary", "", "", "machines", "", "stocks", "", "", "", ""]])
             } else {
                 json!([vec![""; 10]])
             };
@@ -422,8 +453,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
     use tiny_http::Method::{Post, Put};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
-    let mut cfg =
-        json!({"input_actions":{"btn:4":"page:3","phys:0":"volume_up","knob:1:press":"page_prev"}});
+    let mut cfg = json!({"device_model":"D200X","input_actions":{"btn:4":"page:3","phys:0":"volume_up","knob:1:press":"page_prev"}});
     let mut dashboard = Dashboard::new(path.clone(), &mut cfg);
     let mut app = App::new(cfg);
     let mut send = |method, endpoint: &str, body, status| {
@@ -434,7 +464,7 @@ fn migration_clone_is_independent_and_plain_creation_stays_empty() {
             confirm_trash_full: false,
             rev: None,
         };
-        let reply = dashboard.api(req, &mut app, "D200X", true).0;
+        let reply = dashboard.api(req, &mut app, true).0;
         assert_eq!(
             reply.status,
             status,
@@ -571,8 +601,7 @@ fn attached_folder_round_trip() {
         {"id":"A","home_pages":[blank,blank]}, {"id":"B","home_pages":[["limits","","","","","","","","",""],blank]}
     ]}}));
     let mut dashboard = Dashboard::new(path.clone(), &mut app.cfg);
-    let (mut device, product) = connect(&mut app).unwrap();
-    eprintln!("Connected {product}");
+    let mut device = connect(&mut app).unwrap();
     let mut save = |app: &mut App, deck: Option<&mut Connection>, body: Value| {
         let previous = app.cfg.clone();
         let (method, route) = if body.get("id").is_some() {
@@ -589,7 +618,6 @@ fn attached_folder_round_trip() {
                 rev: None,
             },
             app,
-            &product,
             deck.is_some(),
         );
         assert_eq!(
@@ -705,7 +733,7 @@ fn attached_folder_round_trip() {
         pages[0][1] = json!(id);
         save(&mut app, None, json!({"home_pages":pages}));
     }
-    let (mut reopened, _) = connect(&mut app).unwrap();
+    let mut reopened = connect(&mut app).unwrap();
     assert_eq!(app.shortcuts()[1], "summary");
     check_folder(&show(&app, &mut reopened, (0, 0, 0)), 0);
 }
@@ -856,7 +884,7 @@ fn web_state_keeps_numeric_page_ids_and_blank_machine_detail_name() {
         assert_eq!(state["page_name"].as_str(), name, "{page:?}");
         let mut app = App::new(json!({}));
         app.preview(page, 0);
-        assert_eq!(live_state(&app, "", false)["page"], json!(page.id()));
+        assert_eq!(live_state(&app, false)["page"], json!(page.id()));
     }
 }
 
@@ -878,7 +906,7 @@ fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
             confirm_trash_full: false,
             rev: None,
         };
-        let reply = dashboard.api(req, app, "D200", connected).0;
+        let reply = dashboard.api(req, app, connected).0;
         serde_json::from_slice::<Value>(&reply.body).unwrap()
     };
     // Disconnected: no location on either side.
@@ -902,7 +930,7 @@ fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
             );
         }
     }
-    dashboard.publish(&mut app, "D200", true);
+    dashboard.publish(&mut app, true);
     let live = deck(&mut dashboard, &mut app, true)["live"]["view"].clone();
     assert_eq!(live["profile_id"], "A");
     assert_eq!(live["page"], 0);
@@ -923,7 +951,7 @@ fn live_and_screen_views_share_one_location_until_the_deck_moves_on() {
 
     // The deck goes up; the live view moves first and no longer matches the screen.
     app.reset_home();
-    dashboard.publish(&mut app, "D200", true);
+    dashboard.publish(&mut app, true);
     let moved = deck(&mut dashboard, &mut app, true)["live"]["view"].clone();
     assert_ne!(moved["view_id"], live["view_id"]);
     assert_eq!(moved["folder_path"], json!([]));

@@ -23,25 +23,18 @@ pub(super) struct Synced {
 impl Runtime {
     /// 바깥에서 바뀐 설정 파일을 먼저 반영하고, 웹 요청을 차례로 처리한다.
     /// `previous`를 요청마다 앞으로 옮겨 같은 변경을 두 번 반영하지 않는다.
-    pub(super) fn sync_config(
-        &mut self,
-        app: &mut App,
-        product: &str,
-        requests: Vec<Request>,
-    ) -> Synced {
+    pub(super) fn sync_config(&mut self, app: &mut App, requests: Vec<Request>) -> Synced {
         let mut synced = Synced::default();
         let mut previous = app.cfg.clone();
         if self.dashboard.refresh(&mut app.cfg) {
             synced.device_error = self.reload_config(app, &previous).err();
-            self.dashboard.publish(app, product, self.deck.is_some());
+            self.dashboard.publish(app, self.deck.is_some());
             self.dashboard.live.bump();
             previous = app.cfg.clone();
             synced.dirty = true;
         }
         for (request, sender) in requests {
-            let (result, bump) = self
-                .dashboard
-                .api(request, app, product, self.deck.is_some());
+            let (result, bump) = self.dashboard.api(request, app, self.deck.is_some());
             synced.replies.push((sender, result));
             let changed = previous != app.cfg;
             synced.dirty |= changed;
@@ -51,7 +44,7 @@ impl Runtime {
                     .err()
                     .or(synced.device_error);
             }
-            self.dashboard.publish(app, product, self.deck.is_some());
+            self.dashboard.publish(app, self.deck.is_some());
             if bump {
                 self.dashboard.live.bump();
             }

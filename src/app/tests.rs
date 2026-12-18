@@ -619,7 +619,7 @@ fn summary_opens_a_service_and_detail_follows_it_across_refreshes() {
         "codex":{"primary":{"used_percent":70,"resets_at":now+86400}},
         "agy":{}
     }));
-    assert_eq!(app.shortcuts()[1], "");
+    assert_eq!(app.shortcuts()[1], "machines");
     for i in [0, 1] {
         for action in [1, 0] {
             assert!(app.handle(button(i, action), false).is_empty());
@@ -739,7 +739,13 @@ fn home_layout_moves_tiles_and_presses() {
     let mut app = App::new(json!({"ui_lang":"ko"}));
     let (tiles, _) = render(&app, 1700000000);
     assert_eq!(tiles[&0].title, "요약");
-    assert_eq!(tiles[&5].title, "주식");
+    assert_eq!(tiles[&1].title, "머신");
+    assert_eq!(tiles[&2].title, "주식");
+    for (i, page) in [(0, Page::Summary), (1, Page::Machines), (2, Page::Stocks)] {
+        app.press(i, Duration::ZERO);
+        assert_eq!(app.nav.page, page);
+        app.go(Page::Home);
+    }
     app.cfg["home_layout"] = json!(["stocks", "", "summary", "nope"]);
     let (tiles, _) = render(&app, 1700000000);
     assert_eq!(tiles[&0].title, "주식");

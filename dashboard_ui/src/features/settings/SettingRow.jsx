@@ -18,7 +18,7 @@ export function SettingRow({ spec, value, changed, error, blocker, disabled, sho
   const off = disabled || !!blocker;
   // Only for values with a meaningful default: on a switch it is the toggle itself, and on a
   // list or text it would mean "clear everything".
-  const resettable = ["int", "number", "enum", "enum_int", "enum_null"].includes(spec.type) && spec.default !== undefined;
+  const resettable = ["int", "number", "enum", "enum_int"].includes(spec.type) && spec.default !== undefined;
   const atDefault = !resettable || same(value, spec.default);
   const isStacked = stacked(spec, meta);
   // Lists and switches carry their own labels; the row name labels the rest.
