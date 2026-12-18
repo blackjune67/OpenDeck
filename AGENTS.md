@@ -45,6 +45,10 @@ Reference centrality unmeasured; entry points and imports mapped from source syn
 | `Dashboard::api` | method | `src/dashboard/mod.rs` | — | Handle runtime-bound web requests |
 | `router` | module-local value | `dashboard_ui/src/app/main.jsx` | — | Compose the status, settings, and profiles routes |
 
+## FEATURE WORKFLOW
+- Before starting a new feature, fetch the latest `origin/develop` and create a dedicated branch and Git worktree for that feature. Use a different base if the user specifies one.
+- Make and test feature changes in that worktree. Before integration, check for new upstream commits and verify the combined changes. If a dashboard bundle conflicts, merge the sources and regenerate the tracked bundle.
+
 ## CONVENTIONS
 - Rust owns the live config; the browser edits drafts and submits changes through the local API.
 - A UI source change must be rebuilt into the tracked bundle before rebuilding the distributed binary. The embed contract uses `index.html`, `assets/index.js`, and `assets/index.css`.
