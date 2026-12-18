@@ -27,12 +27,16 @@ function Extras({ view, deck, selected, onSelect }) {
         <div className="extras-items">
           {[0, 1].map((i) => {
             const slot = `phys:${i}`;
+            // A round button, like the deck's; its name and function sit under it, as a knob's do.
             return (
-              <button key={slot} type="button" className={`phys${selected === slot ? " is-selected" : ""}`}
-                      aria-label={slotName(slot, t)} aria-pressed={selected === slot} onClick={() => onSelect(slot)}>
-                <span className="key-num">B{i + 1}</span>
-                <Cap value={view.global[slot]} deck={deck} />
-              </button>
+              <div key={slot} className="phys-input">
+                <span className="phys-face">
+                  <button type="button" className={`phys${selected === slot ? " is-selected" : ""}`}
+                          aria-label={slotName(slot, t)} aria-pressed={selected === slot} onClick={() => onSelect(slot)} />
+                </span>
+                <span className="knob-name">B{i + 1}</span>
+                <span className="knob-caps"><Cap value={view.global[slot]} deck={deck} /></span>
+              </div>
             );
           })}
         </div>

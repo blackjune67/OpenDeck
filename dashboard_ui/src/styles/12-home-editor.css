@@ -922,13 +922,24 @@
   aspect-ratio: auto;
 }
 
+/* The D200X buttons and knobs: a panel as wide as the device screen above it (.home-screen).
+   Its contents span the key grid (.folder-slots, at most 720px, centered inside the screen's
+   1px border and 16px padding), buttons at the grid's left edge and knobs at its right. */
 .home-main .extras {
-  margin-top: 4px;
-  padding: 14px 16px;
+  justify-content: space-between;
+  max-width: none;
+  margin: 4px 0 0;
+  padding: 14px max(16px, calc((100% - 722px) / 2));
   background: var(--deck-body);
   border: 1px solid rgba(255, 255, 255, 0.04);
   border-radius: var(--r-lg);
-  max-width: none;
+}
+
+/* Narrow windows: the screen's padding drops to 8px; keep the contents on the key grid. */
+@media (max-width: 690px) {
+  .home-main .extras {
+    padding: 12px 8px;
+  }
 }
 
 .home-main .deck-note {
