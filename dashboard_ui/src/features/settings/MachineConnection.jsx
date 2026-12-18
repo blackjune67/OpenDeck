@@ -9,6 +9,12 @@ import { hasAddress, nextStep } from "../../domain/machineConnection.js";
 // not), then the step that fixes what failed: trust a new host, or install OpenDeck's key
 // with the Mac's password once. The password lives only in this dialog's state, is cleared
 // the moment it is sent or the dialog closes, and never goes through the query cache.
+// The host key file on the Mac whose fingerprint was shown (ssh-keyscan's type name).
+const hostKeyFile = (type) => {
+  const kind = type?.startsWith("ecdsa") ? "ecdsa" : type === "ssh-rsa" ? "rsa" : "ed25519";
+  return `/etc/ssh/ssh_host_${kind}_key.pub`;
+};
+
 export default function MachineConnection({ ssh, mole, disabled }) {
   const t = useT();
   const address = typeof ssh === "string" ? ssh.trim() : "";
@@ -17,29 +23,35 @@ export default function MachineConnection({ ssh, mole, disabled }) {
   const [dialog, setDialog] = React.useState(null); // "trust" | "install"
   const [password, setPassword] = React.useState("");
   const [copied, setCopied] = React.useState(false);
-  // A result belongs to the address it was made for.
+  // A result belongs to the address it was made for: an answer that arrives after the address
+  // changed is dropped, and so is anything it would have started.
+  const current = React.useRef(address);
+  current.current = address;
   React.useEffect(() => { setResult(null); setDialog(null); setPassword(""); setCopied(false); }, [address]);
   if (!hasAddress(address)) return null;
 
   const post = async (path, body) => {
     setBusy(true);
+    let r;
     try {
-      const r = await sendJson("POST", `api/machines/${path}`, body, { fallbackBody: {} });
-      return r;
+      r = await sendJson("POST", `api/machines/${path}`, body, { fallbackBody: {} });
     } catch {
-      return { ok: false, status: 0, body: {} };
+      r = { ok: false, status: 0, body: {} };
     } finally {
       setBusy(false);
     }
+    return current.current === body.ssh ? r : null;
   };
   const check = async () => {
     setCopied(false);
     const r = await post("check", { ssh: address, mole: !!mole });
+    if (!r) return;
     setResult(r.status === 409 ? { ok: false, reason: "busy" } : r.ok ? r.body : { ok: false, reason: "failed" });
   };
   const trust = async () => {
     setDialog(null);
     const r = await post("trust", { ssh: address, fingerprint: result.fingerprint });
+    if (!r) return;
     if (r.ok) return check();
     setResult({ ok: false, reason: r.body?.error === "host_changed" ? "host_changed" : r.body?.error === "fingerprint_mismatch" ? "fingerprint_mismatch" : "trust_failed" });
   };
@@ -50,6 +62,7 @@ export default function MachineConnection({ ssh, mole, disabled }) {
     setDialog(null);
     if (!typed) return;
     const r = await post("install-key", { ssh: address, password: typed });
+    if (!r) return;
     setResult(r.status === 409 ? { ok: false, reason: "busy" } : r.ok ? r.body : { ok: false, reason: "failed" });
   };
   const close = () => { setPassword(""); setDialog(null); };
@@ -108,7 +121,7 @@ export default function MachineConnection({ ssh, mole, disabled }) {
           { label: t("machine.trust"), onClick: trust },
           { label: t("dialog.cancel"), onClick: close },
         ]}>
-          <p>{t("machine.trustBody", { host: address })}</p>
+          <p>{t("machine.trustBody", { host: address, file: hostKeyFile(result.key_type) })}</p>
           <p><code className="machine-fingerprint-big">{result.fingerprint}</code></p>
         </ConfirmDialog>
       )}

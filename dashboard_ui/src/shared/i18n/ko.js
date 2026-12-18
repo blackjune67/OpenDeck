@@ -75,7 +75,7 @@ export const MESSAGES = {
   "machine.fingerprint": "호스트 키 지문(SHA256)",
   "machine.trust": "이 Mac을 신뢰",
   "machine.trustTitle": "이 Mac을 신뢰할까요?",
-  "machine.trustBody": "{host}의 지문이 그 Mac의 지문과 같은지 확인하세요. 그 Mac의 터미널에서 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 로 볼 수 있어요.",
+  "machine.trustBody": "{host}의 지문이 그 Mac의 지문과 같은지 확인하세요. 그 Mac의 터미널에서 ssh-keygen -lf {file} 로 볼 수 있어요.",
   "machine.install": "키 등록",
   "machine.installTitle": "OpenDeck 키 등록",
   "machine.installBody": "{host} 계정의 비밀번호를 한 번 입력하면 OpenDeck 전용 공개 키(~/.ssh/opendeck_ed25519.pub)를 그 Mac에 등록해요.",

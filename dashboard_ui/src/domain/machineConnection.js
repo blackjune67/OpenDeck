@@ -27,7 +27,8 @@ export function nextAlerts(seen, alerts, machines) {
   let next = alerts.filter((a) => names.has(a.name));
   const now = {};
   for (const m of list) {
-    now[m.name] = m.state;
+    // "unknown" comes between probes (after a settings change): keep the last real state.
+    now[m.name] = m.state === "unknown" ? (seen[m.name] ?? "unknown") : m.state;
     if (m.state === "online") next = next.filter((a) => a.name !== m.name);
     else if (m.state === "offline" && seen[m.name] === "online" && !next.some((a) => a.name === m.name))
       next = [...next, { name: m.name, reason: m.reason ?? null }];

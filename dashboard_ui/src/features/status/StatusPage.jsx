@@ -21,8 +21,8 @@ function Machines({ machines }) {
         <Link to="/settings" className="btn btn-quiet" onClick={openMachineSettings}>{t("machine.openSettings")}<Icon name="arrowRight" /></Link>
       </div>
       <ul className="machine-list">
-        {machines.map((m) => (
-          <li key={m.name} className={`machine-item is-${m.state}`}>
+        {machines.map((m, i) => (
+          <li key={`${i}:${m.name}`} className={`machine-item is-${m.state}`}>
             <span className={`lamp${m.state === "online" ? " is-on" : ""}`} aria-hidden="true" />
             <b>{m.name}</b>
             <span className="machine-state">

@@ -34,6 +34,11 @@ test("a notice is raised once when a connected machine drops, and cleared when i
   assert.deepEqual(step([{ name: "A", state: "offline", reason: "unreachable" }]), [{ name: "A", reason: "unreachable" }], "not repeated");
   assert.equal(s.alerts.length, 1);
   assert.deepEqual(step([{ name: "A", state: "online" }]), [], "back online clears it");
+  // A settings change resets every machine to "unknown" until the next probe; that is not a
+  // new start: a drop after it is still a drop.
+  step([{ name: "A", state: "unknown" }]);
+  assert.deepEqual(step([{ name: "A", state: "offline", reason: "refused" }]), [{ name: "A", reason: "refused" }]);
+  step([{ name: "A", state: "online" }]);
   step([{ name: "A", state: "offline", reason: "key_needed" }]);
   assert.deepEqual(step([]), [], "a removed machine clears it");
 });
@@ -72,7 +77,7 @@ test("no address, no check; a check names the step and offers trust with the fin
   const none = await setup(t, { ssh: "", mole: false });
   assert.equal(none.ui.toJSON(), null);
   const s = await setup(t, { ssh: " june@new.test ", mole: true });
-  s.answers.push({ body: { ok: false, step: "host_key", reason: "host_unknown", detail: "Host key verification failed.", fingerprint: "SHA256:abc" } });
+  s.answers.push({ body: { ok: false, step: "host_key", reason: "host_unknown", detail: "Host key verification failed.", fingerprint: "SHA256:abc", key_type: "ecdsa-sha2-nistp256" } });
   await s.click("Check connection");
   assert.deepEqual(s.requests[0], { url: "api/machines/check", method: "POST", raw: s.requests[0].raw, body: { ssh: "june@new.test", mole: true } });
   assert.match(s.shown(), /Unknown host/);
@@ -80,6 +85,7 @@ test("no address, no check; a check names the step and offers trust with the fin
   await s.click("Trust this Mac");
   assert.equal(s.all((p) => p.role === "dialog").length, 1);
   assert.match(s.text(s.all((p) => p.role === "dialog")[0]), /SHA256:abc/);
+  assert.match(s.text(s.all((p) => p.role === "dialog")[0]), /ssh-keygen -lf \/etc\/ssh\/ssh_host_ecdsa_key\.pub/, "the file of the key shown");
   s.answers.push({ body: { ok: true, added: true } }, { body: { ok: true, step: "done", summary: { name: "Studio", macos: "15.2", cpu: "Apple M2", memory_gb: 16 }, warning: "mole_missing" } });
   await act(async () => { await s.all((p) => p.role === "dialog")[0].findAllByType("button")[0].props.onClick(); });
   await s.settle();
@@ -149,4 +155,34 @@ test("a Mac that refuses passwords shows the public key to copy; busy and lock a
   s.answers.push({ body: { ok: false, step: "install", reason: "locked", retry_after: 42 } });
   await s.click("Check connection");
   assert.match(s.shown(), /Try again in 42 s/);
+});
+
+test("an answer for an address that has since changed is dropped", async (t) => {
+  const s = await setup(t, { ssh: "june@a.test", mole: false });
+  let release;
+  globalThis.fetch = async (url, init = {}) => {
+    s.requests.push({ url, body: JSON.parse(init.body) });
+    await new Promise((r) => { release = r; });
+    return { ok: true, status: 200, json: async () => ({ ok: true, step: "done", summary: { name: "A", macos: "15", cpu: "M1", memory_gb: 8 } }) };
+  };
+  await act(async () => { s.button("Check connection").props.onClick(); });
+  await s.rerender({ ssh: "june@b.test", mole: false });
+  await act(async () => { release(); });
+  await s.settle();
+  assert.equal(s.requests.length, 1);
+  assert.doesNotMatch(s.shown(), /Connected|A · macOS/, "a.test's answer is not shown under b.test");
+});
+
+test("a link can switch the settings tab while settings is open", async () => {
+  const { openSettingsTab, TAB_EVENT, TAB_KEY } = await vite.ssrLoadModule("/src/shared/settingsTab.js");
+  const seen = [];
+  const listeners = {};
+  globalThis.addEventListener = (n, f) => { listeners[n] = f; };
+  globalThis.dispatchEvent = (e) => { listeners[e.type]?.(e); return true; };
+  globalThis.addEventListener(TAB_EVENT, (e) => seen.push(e.detail));
+  openSettingsTab("machines");
+  assert.deepEqual(seen, ["machines"]);
+  assert.equal(store[TAB_KEY], "machines");
+  delete globalThis.addEventListener;
+  delete globalThis.dispatchEvent;
 });

@@ -75,7 +75,7 @@ export const MESSAGES = {
   "machine.fingerprint": "Host key fingerprint (SHA256)",
   "machine.trust": "Trust this Mac",
   "machine.trustTitle": "Trust this Mac?",
-  "machine.trustBody": "Check that this fingerprint for {host} matches the Mac's own. On that Mac run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub in Terminal.",
+  "machine.trustBody": "Check that this fingerprint for {host} matches the Mac's own. On that Mac run ssh-keygen -lf {file} in Terminal.",
   "machine.install": "Install key",
   "machine.installTitle": "Install OpenDeck's key",
   "machine.installBody": "Type the password of the {host} account once to add OpenDeck's own public key (~/.ssh/opendeck_ed25519.pub) to that Mac.",

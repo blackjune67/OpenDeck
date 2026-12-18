@@ -1,4 +1,4 @@
-// The settings page opens the tab it last showed; send the person straight to Machines.
-export function openMachineSettings() {
-  try { globalThis.localStorage?.setItem("opendeck.settingsTab", "machines"); } catch { /* storage off */ }
-}
+import { openSettingsTab } from "../../shared/settingsTab.js";
+
+// Links about a machine land on Settings → Machines, also when Settings is already open.
+export const openMachineSettings = () => openSettingsTab("machines");
