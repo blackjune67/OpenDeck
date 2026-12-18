@@ -747,6 +747,88 @@
   align-self: flex-start;
 }
 
+/* A folder's panel: open, folder settings, button actions, move or duplicate, trash. */
+.folder-section {
+  gap: 12px;
+}
+.folder-section-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 590;
+}
+.folder-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+/* The long-press picker is a row of this section, not a section of its own. */
+.folder-actions .press-hold {
+  padding-top: 0;
+  border-top: 0;
+}
+.folder-fixed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.folder-fixed-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.folder-fixed-lock {
+  display: inline-flex;
+  color: var(--muted);
+}
+.folder-fixed-lock .icon {
+  width: 13px;
+  height: 13px;
+}
+.folder-manage {
+  gap: 10px;
+}
+.folder-manage > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 590;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.folder-manage > summary::-webkit-details-marker {
+  display: none;
+}
+.folder-manage > summary:hover {
+  color: var(--text);
+}
+.folder-manage > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.folder-manage > summary .icon {
+  transition: transform 0.15s ease;
+}
+.folder-manage[open] > summary .icon {
+  transform: rotate(90deg);
+}
+.folder-manage[open] {
+  display: flex;
+}
+.folder-manage:not([open]) {
+  display: block;
+}
+
 /* folder trash (only while it holds something) */
 .folder-bin {
   display: grid;
