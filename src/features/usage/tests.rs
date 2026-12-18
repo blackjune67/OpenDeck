@@ -75,12 +75,10 @@ fn quota_inputs_pace_recommendation_and_next_reset() {
     ] {
         assert_eq!(grid[&i].title, expected);
     }
-    let summary = summary(&m, now, Some(now), false).0;
-    assert_eq!(summary[&3].title, "CODEX");
-    assert_eq!(
-        (&*summary[&4].title, &*summary[&4].sub),
-        ("1h00m", "CLAUDE")
-    );
+    let (summary, wide) = summary(&m, now, Some(now), true);
+    let wide = wide.unwrap();
+    assert!(wide.0[1].0.starts_with("CODEX  "));
+    assert_eq!(wide.0[3].0, "CLAUDE  1h00m");
     assert_eq!(summary[&5].sub, "2일 뒤 바닥");
     assert_eq!(summary[&7].sub, "정보 없음");
     assert_eq!(pace(m[0].windows[1], now).unwrap().round(), 10.);

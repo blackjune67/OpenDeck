@@ -78,7 +78,11 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
     if let Some((title, lines)) = app.toast() {
         wide = Wide::message(title, lines);
     }
-    let brightness = format!("길게: 밝기 {}", LEVELS[app.bright_idx()]);
+    let brightness = if nav.page.home_key_adjusts_brightness() {
+        format!("길게: 밝기 {}", LEVELS[app.bright_idx()])
+    } else {
+        String::new()
+    };
     let (left, center, right) = match nav.page {
         Page::Home => {
             let count = util::list(app.layout_pages()).len().max(1);
@@ -116,7 +120,7 @@ pub fn page(app: &App, wall: chrono::DateTime<chrono::Utc>) -> (Tiles, Wide) {
             };
             (
                 arrow(-1, "이전", "◀"),
-                tile(format!("{position}/{total} 페이지"), "홈", "", DIM),
+                tile(format!("{position}/{total} 페이지"), "홈", &brightness, DIM),
                 arrow(1, "다음", "▶"),
             )
         }

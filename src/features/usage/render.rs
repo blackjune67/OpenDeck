@@ -218,41 +218,25 @@ fn services(llms: &[Llm], now: i64, grid: bool) -> Tiles {
     p
 }
 
-/// 4·5·10번에 서비스가 있어도 와이드에서는 같은 추천과 리셋 정보를 확인할 수 있다.
+/// 위 열 칸은 서비스 전용이다. 추천·리셋·갱신은 와이드를 열 때만 계산한다.
 pub fn summary(
     llms: &[Llm],
     now: i64,
     updated_at: Option<i64>,
     show_info: bool,
 ) -> (Tiles, Option<Wide>) {
-    let mut tiles = services(llms, now, false);
-    let best = recommend(llms);
-    let reset = next_reset(llms, now).map(|(name, t)| (name, until(Some(t), now)));
-    let updated = updated_at
-        .and_then(|at| DateTime::from_timestamp(at, 0))
-        .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
-        .unwrap_or_else(|| "-".into());
-    if llms.len() < COLUMNS - 1 {
-        if let Some((m, r)) = best {
-            tiles.insert(
-                3,
-                tile(
-                    "지금 쓰기 좋은",
-                    m.name,
-                    format!("여유 {}", percent(Some(r))),
-                    m.color,
-                ),
-            );
-        }
-    }
-    if llms.len() < COLUMNS {
-        if let Some((name, left)) = &reset {
-            tiles.insert(4, tile("다음 리셋", left, *name, DIM));
-        }
-        tiles.insert(9, tile("갱신", &updated, "30초마다", DIM));
-    }
-
+    let tiles = services(llms, now, false);
     let wide = show_info.then(|| {
+        let best = recommend(llms);
+        let reset = next_reset(llms, now).map(|(name, t)| (name, until(Some(t), now)));
+        let time = updated_at
+            .and_then(|at| DateTime::from_timestamp(at, 0))
+            .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
+            .unwrap_or_else(|| "-".into());
+        let updated = format!(
+            "{time} ({}초마다 갱신)",
+            crate::features::REFRESH_INTERVAL.as_secs()
+        );
         let mut wide = Wide::default();
         let best_text = best.map(|(m, r)| format!("{}  {}", m.name, percent(Some(r))));
         let reset_text = reset.map(|(name, left)| format!("{name}  {left}"));

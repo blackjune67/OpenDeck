@@ -277,7 +277,7 @@ fn market_retains_view_switching_and_has_an_escape() {
         app.handle(button(13, 0), false).as_slice(),
         [Intent::Refresh(Feed::Market(3))]
     ));
-    app.press(11, LONG);
+    app.press(11, Duration::ZERO);
     assert!(matches!(
         app.handle(button(13, 1), false).as_slice(),
         [Intent::System(controls::Job::Volume(1))]
@@ -341,7 +341,7 @@ fn feature_navigation_keeps_physical_page_keys_and_home_knob() {
     app.set_extra_inputs(false);
     app.go(Page::Stocks);
     assert_eq!(app.fallback_home(), None);
-    app.press(11, LONG);
+    app.press(11, Duration::ZERO);
     assert_eq!(app.nav.page, Page::Home);
     app.cfg["profiles"]["items"][0]["assignments"] = json!({"btn:13":"none"});
     app.cfg["profiles"]["items"][0]["home_pages"] =
@@ -671,14 +671,12 @@ fn summary_wide_toggles_live_overview_without_selecting_a_provider() {
         assert_eq!((app.nav.page, app.nav.limit_focus), (Page::Summary, None));
         let (same, info) = render(&app, now);
         assert_eq!(same, tiles);
-        assert_eq!(info.0[1].0, format!("{}  80%", tiles[&3].title));
-        assert_eq!(
-            info.0[3].0,
-            format!("{}  {}", tiles[&4].sub, tiles[&4].title)
-        );
-        assert_eq!(info.0[5].0, tiles[&9].title);
-        assert_ne!(tiles[&9].title, "-");
-        assert_eq!(render(&app, now + 90).1 .0[5].0, tiles[&9].title);
+        for i in [3, 4, 9] {
+            assert_eq!(tiles[&i], deck::Tile::default());
+        }
+        assert_eq!(info.0[1].0, "CLAUDE  80%");
+        assert_eq!(info.0[3].0, "CLAUDE  1h00m");
+        assert_eq!(render(&app, now + 90).1 .0[5].0, info.0[5].0);
         app.press(13, held);
         assert!(app.clock_visible());
         assert_eq!(render(&app, now).1, clock);
@@ -878,7 +876,7 @@ fn page_six_tile_actions_and_wide_rotation() {
             matches!(app.press(13,Duration::ZERO).as_slice(),[Intent::Refresh(Feed::Market(v))] if *v==(view+1)%6)
         );
     }
-    app.press(11, LONG);
+    app.press(11, Duration::ZERO);
     assert_eq!(app.nav.page, Page::Home);
     assert_eq!(app.nav.view, 0);
 }
@@ -1033,10 +1031,14 @@ fn feature_paging_stops_at_edges_and_keeps_the_launching_folder() {
 }
 
 #[test]
-fn basic_feature_inputs_ignore_hold_duration_and_home_assignments() {
+fn basic_feature_inputs_ignore_home_assignments_and_only_hold_for_brightness() {
     for extra in [false, true] {
         for page in [Page::Summary, Page::Machines, Page::Stocks] {
             for index in 0..14 {
+                if index == 11 && matches!(page, Page::Machines | Page::Stocks) {
+                    // The exception has its own test covering the brightness cycle.
+                    continue;
+                }
                 let run = |duration| {
                     let mut app = folder_app();
                     app.cfg["profiles"]["items"][0]["assignments"][format!("btn:{index}")] =
@@ -1069,6 +1071,54 @@ fn basic_feature_inputs_ignore_hold_duration_and_home_assignments() {
                 assert_eq!(run(Duration::ZERO), run(LONG), "{page:?} key {index}");
             }
         }
+    }
+}
+
+#[test]
+fn machine_and_stock_home_keys_show_current_brightness_and_cycle_on_hold() {
+    for extra in [false, true] {
+        for page in [Page::Machines, Page::Stocks] {
+            let mut app = folder_app();
+            let old = app.cfg.clone();
+            app.cfg["ui_lang"] = json!("ko");
+            app.cfg["profiles"]["items"][0]["assignments"]["btn:11"] = json!("volume_up");
+            app.cfg["device_brightness"] = json!(20);
+            app.apply_config(&old);
+            app.go(page);
+            for (index, level) in [20, 50, 80, 100].into_iter().enumerate() {
+                let tiles = render(&app, 0).0;
+                assert_eq!(tiles[&11].sub, format!("길게: 밝기 {level}"));
+                assert!(app.handle(button(11, 1), extra).is_empty());
+                *app.presses.pressed.get_mut(&11).unwrap() -= LONG;
+                let intents = app.handle(button(11, 0), extra);
+                let [Intent::Brightness(next)] = intents.as_slice() else {
+                    panic!("expected only brightness")
+                };
+                assert_eq!(*next, (index + 1) % 4);
+                app.set_brightness(*next);
+                assert_eq!(app.nav.page, page);
+            }
+            assert_eq!(render(&app, 0).0[&11].sub, "길게: 밝기 20");
+            app.press(11, LONG - Duration::from_millis(1));
+            assert_eq!(app.nav.page, Page::Home);
+        }
+    }
+}
+
+#[test]
+fn summary_refresh_line_uses_local_collection_time_and_actual_interval() {
+    use chrono::TimeZone;
+    let at = chrono::Local
+        .with_ymd_and_hms(2026, 12, 18, 18, 8, 0)
+        .earliest()
+        .unwrap()
+        .timestamp();
+    for (lang, expected) in [("ko", "18:08 (30초마다 갱신)"), ("en", "18:08 (every 30s)")] {
+        let mut app = App::new(json!({"ui_lang":lang}));
+        app.go(Page::Summary);
+        app.press(13, Duration::ZERO);
+        app.receive(Update::Limits(vec![], at));
+        assert_eq!(render(&app, at + 120).1 .0[5].0, expected);
     }
 }
 
@@ -1137,7 +1187,7 @@ fn page_table_pins_ids_feeds_and_page_count_text() {
             assert_eq!(tiles[&11].title, "홈", "{page:?}");
             assert_eq!(
                 tiles[&11].sub.starts_with("길게: 밝기 "),
-                page.feature_position().is_none()
+                page != Page::Summary
             );
         }
         // 지원하지 않는 번호는 `page:N` 할당에서 무시한다. 홈의 0번 칸은 원래 요약을 연다.
@@ -1236,25 +1286,11 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
             assert_eq!(tiles[&(col as u8)].header, *name, "{n}");
             assert_eq!(tiles[&(col as u8 + 5)].header, format!("{name} 페이스"));
         }
-        let header = |i: u8| tiles.get(&i).map_or("", |t| t.header.as_str());
-        // 추천·다음 리셋·갱신 시각은 빈 열에만 나온다.
-        match n {
-            3 => {
-                assert_eq!(
-                    (header(3), tiles[&3].title.as_str()),
-                    ("지금 쓰기 좋은", "CLAUDE")
-                );
-                assert_eq!((header(4), tiles[&4].sub.as_str()), ("다음 리셋", "CLAUDE"));
-                assert_eq!(header(9), "갱신");
-            }
-            4 => {
-                assert_eq!((header(4), tiles[&4].sub.as_str()), ("다음 리셋", "KIMI"));
-                assert_eq!(header(9), "갱신");
-            }
-            _ => {
-                for extra in ["지금 쓰기 좋은", "다음 리셋", "갱신"] {
-                    assert!((0..10).all(|i| header(i) != extra), "{extra}");
-                }
+        for col in n as u8..5 {
+            for index in [col, col + 5] {
+                assert_eq!(tiles[&index], deck::Tile::default());
+                assert!(app.press(index, Duration::ZERO).is_empty());
+                assert_eq!(app.nav.page, Page::Summary);
             }
         }
         // 서비스가 다섯 열을 다 써도 추천과 리셋을 와이드에서 볼 수 있다.
@@ -1270,13 +1306,6 @@ fn three_to_five_services_fill_columns_and_open_their_detail() {
         assert!(tiles
             .values()
             .all(|t| !t.header.contains("작업") && !t.title.contains("작업")));
-        // 빈 칸은 동작하지 않는다.
-        if n < 5 {
-            for key in [n as u8, n as u8 + 5] {
-                assert!(app.press(key, Duration::ZERO).is_empty());
-                assert_eq!(app.nav.page, Page::Summary);
-            }
-        }
         for (col, name) in names.iter().take(n).enumerate() {
             for slot in [col as u8, col as u8 + 5] {
                 app.press(slot, Duration::ZERO);
@@ -1716,7 +1745,7 @@ fn single_view_and_blank_mover_slots_are_inert() {
         assert!(app.press(13, held).is_empty());
     }
     assert!(app.data.market[2].quotes.is_some());
-    app.press(11, LONG);
+    app.press(11, Duration::ZERO);
     assert!(app.nav.folder_path.is_empty());
     assert_eq!(app.nav.page, Page::Home);
     let old = app.cfg.clone();
@@ -1730,7 +1759,7 @@ fn single_view_and_blank_mover_slots_are_inert() {
     assert_eq!(render(&app, 0).0[&0].sub, "설정에서 증시 켜기");
     assert!(app.press(13, Duration::ZERO).is_empty());
     assert_eq!(app.nav.page, Page::Stocks);
-    app.press(11, LONG);
+    app.press(11, Duration::ZERO);
     assert_eq!(app.nav.page, Page::Home);
 }
 
