@@ -45,7 +45,7 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=26.0
 cargo build --locked --release --target aarch64-apple-darwin --target-dir "$root/target"
 install -m 755 target/aarch64-apple-darwin/release/opendeck "$contents/Helpers/opendeck"
-xcrun swiftc "${swift[@]}" "$src"/{App,Service,SettingsWindow,Updates}.swift -o "$contents/MacOS/OpenDeck"
+xcrun swiftc "${swift[@]}" "$src"/{App,Service,SettingsWindow,UploadPanel,Updates}.swift -o "$contents/MacOS/OpenDeck"
 xcrun swift "$src/Icon.swift" "$work/OpenDeck.iconset"
 iconutil -c icns "$work/OpenDeck.iconset" -o "$contents/Resources/OpenDeck.icns"
 cp "$src/Info.plist" "$contents/Info.plist"

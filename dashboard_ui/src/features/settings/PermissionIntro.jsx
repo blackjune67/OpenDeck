@@ -23,34 +23,34 @@ function IntroDialog({ close }) {
   const t = useT();
   const ref = React.useRef(null);
   const { data, status, busy, failed, acted, act, refetch } = useControlPermission();
-  const granted = status === "granted";
-  const skip = !acted && (granted || status === "error" || data?.packaged === false);
+  // System Settings owns the next step, even if macOS still reports "missing".
+  // Keep the intro only when the request or the handoff itself failed.
+  const handedOff = acted && !busy && !failed;
+  const skip = handedOff || status === "granted" || data?.packaged === false || (!acted && status === "error");
   React.useEffect(() => {
     if (skip) close();
     else if (status !== "checking" && !ref.current?.open) ref.current?.showModal();
   }, [skip, status, close]);
 
   if (skip || status === "checking") return null;
-  const action = status === "error" ? "retry" : acted ? "permission.settings" : "permission.request";
+  const retrySettings = acted && failed;
   return (
     <dialog className="dialog permission-intro" ref={ref} aria-labelledby="permission-title" onCancel={close}>
       <h3 id="permission-title">
-        <Icon name={granted ? "checkCircle" : "sliders"} />
-        {t(granted ? "permission.intro.allowed" : "permission.intro.title")}
+        <Icon name="sliders" />
+        {t("permission.intro.title")}
       </h3>
-      {!granted && <>
-        <p>{t("permission.intro.body")}</p>
-        <p role="status">{acted
-          ? t("permission.guide", { pane: t("permission." + data.pane), app: "OpenDeck" })
-          : t("permission.intro.hint")}</p>
-        {failed && <p className="error-text" role="alert">{t("permission.failed")}</p>}
-      </>}
+      <p>{t("permission.intro.body")}</p>
+      <p role="status">{retrySettings
+        ? t("permission.guide", { pane: t("permission." + data.pane), app: "OpenDeck" })
+        : t("permission.intro.hint")}</p>
+      {failed && <p className="error-text" role="alert">{t("permission.failed")}</p>}
       <div className="dialog-buttons">
-        <button type="button" className="btn" onClick={close}>
-          {t(granted ? "permission.intro.done" : "permission.intro.later")}
+        <button type="button" className="btn" onClick={close}>{t("permission.intro.later")}</button>
+        <button type="button" className="btn btn-primary" disabled={busy}
+          onClick={() => status === "error" ? refetch() : act(retrySettings ? "settings" : "request")}>
+          {t(status === "error" ? "retry" : retrySettings ? "permission.settings" : "permission.request")}
         </button>
-        {!granted && <button type="button" className="btn btn-primary" disabled={busy}
-          onClick={() => status === "error" ? refetch() : act(acted ? "settings" : "request")}>{t(action)}</button>}
       </div>
     </dialog>
   );
