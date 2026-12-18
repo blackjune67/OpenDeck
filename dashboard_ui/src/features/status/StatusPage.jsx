@@ -8,6 +8,32 @@ import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
 import { PageHead } from "../../shared/ui/PageHead.jsx";
 import { Skeleton } from "../../shared/ui/Skeleton.jsx";
+import { openMachineSettings } from "./machineLinks.js";
+
+// Each configured machine's connection: connected, not checked yet, or off with the reason.
+function Machines({ machines }) {
+  const t = useT();
+  if (!machines?.length) return null;
+  return (
+    <section className="card machines-card" aria-labelledby="machines-title">
+      <div className="card-head">
+        <h2 id="machines-title" className="card-title">{t("machine.title")}</h2>
+        <Link to="/settings" className="btn btn-quiet" onClick={openMachineSettings}>{t("machine.openSettings")}<Icon name="arrowRight" /></Link>
+      </div>
+      <ul className="machine-list">
+        {machines.map((m) => (
+          <li key={m.name} className={`machine-item is-${m.state}`}>
+            <span className={`lamp${m.state === "online" ? " is-on" : ""}`} aria-hidden="true" />
+            <b>{m.name}</b>
+            <span className="machine-state">
+              {m.state === "offline" ? t(`machine.reason.${m.reason || "failed"}`) : t(`machine.state.${m.state}`)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 // D200X 의 물리 버튼 2개와 노브 3개를 실제 기기처럼 한 줄로(버튼 1, 2, 노브 1, 2, 3) 그린다.
 // 각 컨트롤 아래에 지금 활성 프로필에서 맡은 기능을 적는다. 좁으면 줄을 바꾼다.
@@ -106,6 +132,8 @@ export default function StatusPage() {
           {controls && <DeckControls {...controls} />}
         </div>
       </section>
+
+      <Machines machines={live?.machines} />
 
       <section className="shortcuts" aria-label={t("status.quick")}>
         <Link to="/profiles" className="card shortcut">
