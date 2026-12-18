@@ -53,7 +53,7 @@ Ulanzi Studio와 실행 중인 OpenDeck을 종료한 뒤 두 방법 중 하나�
    grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -
    ```
 
-3. DMG를 열고 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그한 뒤 디스크 이미지를 추출하세요.
+3. DMG를 열고 **OpenDeck**을 **응용 프로그램(Applications)** 폴더로 드래그한 뒤 디스크 이미지를 꺼내세요.
 
 ### Homebrew
 
