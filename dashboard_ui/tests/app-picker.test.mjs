@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { appMenu } from "./select.mjs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,6 +15,12 @@ test("app keys show retained icons, missing status, re-pick and fallback-only up
     const render = item => renderToStaticMarkup(h(QueryClientProvider, { client },
       h(Editor, { pages: [[item, ...Array(9).fill("")]], assignments: {} })));
     assert.match(render(""), /Pick installed app/);
+    // The installed-app button comes before the tap it fills, also with press actions.
+    const first = (html) => html.indexOf("Short press") > 0 && html.indexOf("Pick installed app") < html.indexOf("Short press");
+    const withPress = renderToStaticMarkup(h(QueryClientProvider, { client },
+      h(Editor, { pages: [["", ...Array(9).fill("")]], assignments: {}, holdPicker: () => h("p", null, "Hold section") })));
+    assert.ok(first(withPress), "app button, then tap");
+    assert.ok(withPress.indexOf("Short press") < withPress.indexOf("Hold section"), "tap, then hold");
     assert.doesNotMatch(render(key), /type="file"|App not found/);
     client.setQueryData(["missingApps", [key.path]], [key.path]);
     const missing = render(key);
@@ -41,7 +48,7 @@ test("picking an app that the server cannot find shows the missing message; othe
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let ui;
     await act(async () => { ui = create(h(QueryClientProvider, { client }, h(AppPicker, { app: null, pages: {}, onPick() {} }))); });
-    await act(async () => { ui.root.findByProps({ "aria-haspopup": "listbox" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { appMenu(ui.root).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
     await act(async () => { ui.root.findByProps({ role: "option" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
     const alert = ui.root.findByProps({ role: "alert" });
     assert.equal(alert.children.join(""), text);
@@ -80,7 +87,7 @@ test("the open picker starts on My apps with counts, switches tabs, and searches
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let ui;
   await act(async () => { ui = create(h(QueryClientProvider, { client }, h(AppPicker, { app: null, pages: {}, onPick() {} }))); });
-  await act(async () => { ui.root.findByProps({ "aria-haspopup": "listbox" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { appMenu(ui.root).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
   const text = (n) => (typeof n === "string" ? n : (n.children || []).map(text).join(""));
   const tabs = () => ui.root.findAllByProps({ role: "tab" }).filter((n) => typeof n.type === "string");
   const options = () => ui.root.findAllByProps({ role: "option" }).filter((n) => typeof n.type === "string").map((n) => n.props.title);

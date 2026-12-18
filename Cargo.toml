@@ -1,11 +1,11 @@
 [package]
 name = "opendeck"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 
 [package.metadata.macos]
-build-number = 131
+build-number = 132
 
 [dependencies]
 anyhow = "1"

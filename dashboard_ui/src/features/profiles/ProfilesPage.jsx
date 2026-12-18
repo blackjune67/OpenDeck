@@ -347,7 +347,7 @@ export default function ProfilesPage({ leave, onDirty } = {}) {
                       }}
                       onPurge={(p) => act("DELETE", `api/trash/${p.id}`, undefined, t("profiles.purged"))} />
 
-      <DeviceEditor key={editId} deck={deck} profile={serverProfile} draft={draft} view={view}
+      <DeviceEditor key={editId} saving={saving} revision={deck.profiles.base_tokens?.[editId] ?? server} deck={deck} profile={serverProfile} draft={draft} view={view}
                     display={display} place={place} selected={place.selected ?? "btn:0"} extraInputs={extraInputs}
                     deckAway={!editor.follow && !deckIsThere(place, device)} syncFailed={syncFailed} onRetry={retrySync}
                     onEditHome={() => navigate({ path: [], page: 0, slot: 0 })}

@@ -30,6 +30,8 @@
 
 /* quick setup */
 .quick-setup {
+  /* Rows wrap by the card's own width, not the window's. */
+  container: quick-setup / inline-size;
   display: grid;
   gap: 12px;
   padding: 16px 18px;
@@ -109,24 +111,121 @@
   font-size: 13px;
 }
 
+/* Under the chips: a thin rule, then the input or note with its buttons right after it. */
 .setup-plan {
   display: grid;
-  gap: 12px;
-  padding: 14px;
-  background: var(--card-2);
-  border: 1px solid var(--hair);
-  border-radius: var(--r);
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+/* A note or the app picker, then cancel and the main action, from the left. */
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setup-row > .quick-note {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.setup-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.setup-note .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+/* The new folder: label, field, buttons; the note under the field. */
+.setup-field {
+  display: grid;
+  grid-template-columns: auto minmax(200px, 340px) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  justify-content: start;
+}
+
+.setup-field > .setup-label {
+  margin-right: 8px;
+}
+
+.setup-field > .setup-note {
+  grid-column: 2 / -1;
+}
+
+.setup-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.setup-input > .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--text-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.setup-input > .control {
+  width: 100%;
+  min-height: 40px;
+  padding-left: 38px;
+}
+
+/* Too narrow for the field at 200px beside the buttons: the buttons go under the field. */
+@container quick-setup (max-width: 620px) {
+  .setup-field {
+    grid-template-columns: auto minmax(0, 340px);
+  }
+
+  .setup-field > .setup-actions {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 2px;
+  }
+
+  .setup-field > .setup-note {
+    grid-column: 2;
+  }
+}
+
+/* Narrower still: the label goes above the field. */
+@container quick-setup (max-width: 380px) {
+  .setup-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup-field > .setup-actions,
+  .setup-field > .setup-note {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  /* The note stays under the field, the buttons under the note (tab order is unchanged). */
+  .setup-field > .setup-actions {
+    order: 1;
+  }
 }
 
 .setup-preview {
   display: grid;
   gap: 8px;
-}
-
-.setup-name {
-  display: grid;
-  gap: 6px;
-  max-width: 320px;
 }
 
 .setup-plan > .error-text {
@@ -192,9 +291,13 @@
 
 .setup-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex: none;
+  align-items: center;
   gap: 8px;
+}
+
+.setup-actions .btn {
+  min-height: 38px;
 }
 
 /* main area + inspector */
@@ -292,6 +395,22 @@
   color: var(--bg);
 }
 
+.page-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.transfer-page.is-remove:enabled:is(:hover, :focus-visible) {
+  color: var(--danger);
+  border-color: currentColor;
+}
+
+.transfer-page:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.transfer-page.is-remove,
 .transfer-page.is-add {
   border-style: dashed;
 }
@@ -520,7 +639,9 @@
 
 .home-inspector .inspector-head + .home-field,
 .home-inspector .inspector-head + .folder-open,
-.inspector .inspector-head + .home-field {
+.inspector .inspector-head + .home-field,
+/* The installed-app button opens the tap section: no rule between them. */
+.press-app + .home-field {
   padding-top: 0;
   border-top: 0;
 }
@@ -606,14 +727,19 @@
 }
 
 /* The list opens directly under its button (a native select popup can't be placed). */
+/* Placed by useListPlacement (shared with every single-choice list): fixed in the top layer,
+   4px under the button, 300px wide or the button's width, kept 8px inside the window. */
 .app-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
   z-index: 45;
   display: flex;
   flex-direction: column;
-  width: min(300px, calc(100vw - 32px));
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  color: var(--text);
   overflow: hidden;
   background: var(--card);
   border: 1px solid var(--hair-strong);
@@ -689,6 +815,8 @@
 }
 
 .app-menu-list {
+  flex: 1 1 auto;
+  min-height: 0;
   max-height: 264px;
   margin: 0;
   padding: 4px;
@@ -743,6 +871,88 @@
 
 .danger-zone .btn {
   align-self: flex-start;
+}
+
+/* A folder's panel: open, folder settings, button actions, move or duplicate, trash. */
+.folder-section {
+  gap: 12px;
+}
+.folder-section-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 590;
+}
+.folder-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+/* The long-press picker is a row of this section, not a section of its own. */
+.folder-actions .press-hold {
+  padding-top: 0;
+  border-top: 0;
+}
+.folder-fixed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.folder-fixed-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.folder-fixed-lock {
+  display: inline-flex;
+  color: var(--muted);
+}
+.folder-fixed-lock .icon {
+  width: 13px;
+  height: 13px;
+}
+.folder-manage {
+  gap: 10px;
+}
+.folder-manage > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 590;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.folder-manage > summary::-webkit-details-marker {
+  display: none;
+}
+.folder-manage > summary:hover {
+  color: var(--text);
+}
+.folder-manage > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.folder-manage > summary .icon {
+  transition: transform 0.15s ease;
+}
+.folder-manage[open] > summary .icon {
+  transform: rotate(90deg);
+}
+.folder-manage[open] {
+  display: flex;
+}
+.folder-manage:not([open]) {
+  display: block;
 }
 
 /* folder trash (only while it holds something) */

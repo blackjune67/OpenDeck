@@ -70,9 +70,13 @@ function restoreIds(v, out = new Set()) {
 // a folder deleted elsewhere is in the latest trash and not in its layout, so my layout with
 // the latest trash would hold it twice.
 function movesFolders(start, edit) {
-  const before = new Set((start.trash || []).map((e) => e.id));
-  const after = new Set((edit.trash || []).map((e) => e.id));
-  if ([...after].some((id) => !before.has(id))) return true; // a folder went to the trash
+  // A deleted page also moves the original restore addresses of existing entries.
+  const original = new Map((start.trash || []).map(e => [e.id, e]));
+  for (const entry of edit.trash) {
+    const old = original.get(entry.id);
+    if (!old || old.parentId !== entry.parentId || old.page !== entry.page || old.pageRemoved !== entry.pageRemoved) return true;
+  }
+  const after = new Set(edit.trash.map(e => e.id));
   const inLayout = restoreIds(edit.pages);
   // A trash entry gone because its folder came back; one deleted for good is not.
   return (start.trash || []).some((e) => !after.has(e.id) && (!e.folder?.restoreId || inLayout.has(e.folder.restoreId)));
@@ -126,7 +130,16 @@ export function reapply(origin, latest, draft, picked) {
       else target[slot] = v;
     } else if (kind === "clock") next.clockStyle = edit.clockStyle;
     else if (kind === "home") next.pages = edit.pages;
-    else if (kind === "trash") { next.trash = edit.trash; next.pages ??= latest.home_pages; }
+    else if (kind === "trash") {
+      // A coordinate adjustment must not bring back an entry purged elsewhere.
+      // Keep local additions and any actual restores that our layout supersedes.
+      const original = new Set(start.trash.map(entry => entry.id));
+      const remaining = new Set((latest.folder_trash || []).map(entry => entry.id));
+      const restored = restoreIds(latest.home_pages);
+      next.trash = edit.trash.filter(entry => !original.has(entry.id) || remaining.has(entry.id) ||
+        restored.has(entry.folder?.restoreId));
+      next.pages ??= latest.home_pages;
+    }
   }
   return next;
 }

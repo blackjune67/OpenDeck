@@ -2,6 +2,7 @@
 // stream (LiveProvider) separately from the deck and screen reads, which lag behind it.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { choices, choose, isSelect } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -75,7 +76,11 @@ async function setup(t, { extra = false } = {}) {
       await this.state(view);
       await this.settle();
     },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return choose(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value } }); });
+    },
     all: (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props)),
     async settle() { await act(async () => { await tick(); await tick(); }); },
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {} }); }); },
@@ -163,7 +168,7 @@ const withHome = (state, home_pages, token = "t1", extra = {}) => ({
     base_tokens: { A: token },
   },
 });
-const functionSelect = (s) => s.all((p) => p.className === "home-inspector")[0].findAll((n) => n.type === "select")[0];
+const functionSelect = (s) => s.all((p) => p.className === "home-inspector")[0].findAll((n) => isSelect(n))[0];
 const saveButton = (s) => s.cls("action-bar")[0].findAll((n) => n.type === "button")[1];
 const dialogButtons = (s) => s.all((p) => p.role === "dialog")[0]?.findAll((n) => n.type === "button") || [];
 
@@ -478,5 +483,45 @@ test("a late screen after retries refreshes only the missing layout once", async
   assert.match(s.text(s.cls("home-key")[0]), /Stocks/);
   await s.event("screen");
   assert.equal(reads, 1);
+  assert.equal(s.server.puts.length, 0);
+});
+
+test("a live deck move during page confirmation cannot redirect a folder deletion", async t => {
+  const s = await setup(t, { extra: true });
+  const dev = at("dev-page2", [[0, 0]], 1);
+  const rows = devAndMedia();
+  rows[0][0].pages.push(row("stocks"));
+  s.server.deck = withHome(deckState(dev, true), rows);
+  await s.move(dev);
+  await s.click(s.cls("is-remove")[0]);
+  await s.move(at("media", [[0, 1]]));
+  assert.match(s.text(s.cls("dialog")[0]), /Dev.*2/);
+  await s.click(dialogButtons(s)[0]);
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(s.cls("is-remove")[0].props.disabled, true);
+  assert.equal(s.server.puts.length, 0);
+
+  s.server.deck = withHome(s.server.deck, devAndMedia(), "t2");
+  await s.click(saveButton(s));
+  await s.click(dialogButtons(s)[0]);
+  await s.settle();
+  assert.deepEqual(s.server.puts[0].home_pages, devAndMedia());
+  assert.match(s.text(s.cls("home-key")[0]), /이전|Previous|prev/i);
+  await s.move(at("feature", [], 0, 6));
+  assert.equal(s.cls("is-remove").length, 0);
+});
+
+test("an open transfer list holds the folder until dismissed without moving anything", async t => {
+  const s = await setup(t);
+  const dev = at("dev-list", [[0, 0]]);
+  s.server.deck = withHome(deckState(dev), devAndMedia());
+  await s.move(dev);
+  const destination = () => s.cls("transfer-destination")[0].findByProps({ role: "combobox" });
+  await s.click(destination());
+  await s.move(at("media-list", [[0, 1]]));
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(destination().props["aria-expanded"], true);
+  await act(async () => destination().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }));
+  assert.match(s.text(s.cls("home-key")[0]), /이전|Previous|prev/i);
   assert.equal(s.server.puts.length, 0);
 });

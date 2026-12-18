@@ -2,6 +2,7 @@
 // (domain) and the profile screen in both formats.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { choices, choose as chooseIn, isSelect } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -106,9 +107,13 @@ async function setup(t, deck) {
   const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
   const cls = (name) => all((p) => p.className?.split(" ").includes(name));
   return {
-    client, requests, answers, cls, all,
+    ui, client, requests, answers, cls, all,
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {}, target: {} }); await new Promise((r) => setTimeout(r, 5)); }); },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return chooseIn(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value } }); });
+    },
     dialog: () => all((p) => p.role === "dialog")[0],
     saveButton: () => cls("action-bar")[0].findAll((n) => n.type === "button")[1],
     dirty: () => cls("action-bar")[0].props.className.includes("is-dirty"),
@@ -125,11 +130,11 @@ test("format 2: any slot, folders included, takes an action; keys 1–10 are nev
   await s.click(keys()[6]);
   await s.click(s.cls("folder-open")[0]);
   await s.click(keys()[1]);
-  const picker = s.cls("slot-action")[0].findByType("select");
+  const picker = s.cls("slot-action")[0].findAll(isSelect)[0];
   await s.change(picker, "volume_down");
   assert.match(text(keys()[1]), /volume_down/);
   // An empty-slot option, and no "key off" in a layout slot.
-  const options = picker.findAllByType("option").map((o) => o.props.value);
+  const options = choices(picker, s.ui.root).map((o) => o.value);
   assert.ok(options.includes(""));
   assert.equal(options.includes("none"), false);
   s.answers.push({ body: state(2) });
@@ -148,7 +153,7 @@ test("format 1: the move is offered, blocked while there are unsaved changes, pr
   assert.ok(banner());
   // Unsaved changes first: the preview cannot open.
   await s.click(s.cls("home-key")[2]);
-  await s.change(s.cls("home-inspector")[0].findAllByType("select")[0], "stocks");
+  await s.change(s.cls("home-inspector")[0].findAll(isSelect)[0], "stocks");
   assert.ok(s.dirty());
   assert.equal(banner().findByType("button").props.disabled, true);
   await s.click(s.cls("action-bar")[0].findAll((n) => n.type === "button")[0]);
@@ -164,7 +169,7 @@ test("format 1: the move is offered, blocked while there are unsaved changes, pr
   // D200: the dialog is about keys 1–10 only; no buttons or knobs anywhere.
   assert.equal(s.cls("phys").length + s.cls("knob").length, 0);
   assert.doesNotMatch(text(dialog), /B1|B2|knob|노브|버튼 1/);
-  const apply = dialog.findAll((n) => n.type === "button")[0];
+  const apply = dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0];
   assert.equal(apply.props.disabled, false);
   const after = state(2, { backup: "/cfg/config.json.backups/config-before.json" });
   s.answers.push({ body: after });
@@ -182,14 +187,14 @@ test("format 1: a value that cannot move blocks the apply and says how to fix it
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
-  assert.equal(dialog.findAll((n) => n.type === "button")[0].props.disabled, true);
+  assert.equal(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0].props.disabled, true);
   assert.ok(s.cls("is-held").length === 1);
 });
 
 test("a save from before the migration asks for a reload; a newer format is read-only", async (t) => {
   const s = await setup(t, state(null));
   await s.click(s.cls("home-key")[2]);
-  await s.change(s.cls("home-inspector")[0].findAllByType("select")[0], "stocks");
+  await s.change(s.cls("home-inspector")[0].findAll(isSelect)[0], "stocks");
   s.answers.push({ status: 409, body: { error: "format_changed" } });
   await act(async () => { await s.saveButton().props.onClick(); });
   assert.ok(s.dirty(), "the draft is kept");
@@ -198,7 +203,7 @@ test("a save from before the migration asks for a reload; a newer format is read
   const f = await setup(t, state(3));
   assert.equal(f.cls("migration-banner").length, 0);
   await f.click(f.cls("home-key")[2]);
-  await f.change(f.cls("home-inspector")[0].findAllByType("select")[0], "stocks");
+  await f.change(f.cls("home-inspector")[0].findAll(isSelect)[0], "stocks");
   assert.equal(f.saveButton().props.disabled, true);
 });
 
@@ -210,7 +215,7 @@ test("a trashed profile's dead reference is shown as removed and does not block 
   ] } });
   await s.click(s.cls("migration-banner")[0].findByType("button"));
   const dialog = s.dialog();
-  assert.equal(dialog.findAll((n) => n.type === "button")[0].props.disabled, false);
+  assert.equal(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0].props.disabled, false);
   assert.equal(s.cls("is-held").length, 0);
   const dropped = s.cls("is-dropped");
   assert.equal(dropped.length, 1);
@@ -241,8 +246,18 @@ test("format 2: keys an older version wrote back are offered to move again, with
   assert.match(label(checked), /^Keep Summary in this slot and move volume_down \(as the deck is now\)$/);
   assert.equal(radios.filter((r) => /as the deck is now/.test(label(r))).length, 1);
   assert.match(text(dialog), /The deck shows Summary now/);
+  // The target list is named by its visible text and, open in the dialog, Escape closes only it.
+  const target = () => s.dialog().findAll(isSelect)[0];
+  assert.equal(target().props["aria-labelledby"] !== undefined, true);
+  assert.equal(s.dialog().findAll((n) => n.type === "label" && n.findAll(isSelect).length).length, 0);
+  await act(async () => { target().props.onClick(); });
+  let stopped = false;
+  await act(async () => { target().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } }); });
+  assert.equal(stopped, true, "the dialog never sees this Escape");
+  assert.equal(target().props["aria-expanded"], false);
+  assert.ok(s.dialog());
   s.answers.push({ body: { ...state(2), backup: "/x/config.json.backups/c.json" } });
-  await s.click(dialog.findAll((n) => n.type === "button")[0]);
+  await s.click(dialog.findAll((n) => n.type === "button" && n.props.role !== "combobox")[0]);
   const post = s.requests.find((r) => r.method === "POST");
   assert.deepEqual(post.body, { basis: "b2", resolutions: { "items:A:0": { keep: "item", to: { page: 0, slot: 7 } } } });
 });

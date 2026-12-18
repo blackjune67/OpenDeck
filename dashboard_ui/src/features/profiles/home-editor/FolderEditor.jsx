@@ -1,5 +1,6 @@
 import { tapOf, withHold } from "../../../domain/pressActions.js";
 import TransferControls from "./TransferControls.jsx";
+import FolderInspector from "./FolderInspector.jsx";
 import FolderTrash from "./FolderTrash.jsx";
 import { deletionScope, trashFolder } from "../../../domain/folderTrash.js";
 import { newId } from "../../../shared/id/newId.js";
@@ -8,7 +9,9 @@ import AppPicker, { fallbackIcon, useMissingApps } from "../app-picker/AppPicker
 import React from "react";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 
+import PageActions from "./PageActions.jsx";
 import QuickSetup from "./QuickSetup.jsx";
 import { blankPage, newFolder, presets } from "../../../domain/quickSetup.js";
 
@@ -90,9 +93,10 @@ function Field({ label, htmlFor, children, hint }) {
 // selection other than keys 1–10) and `slotActions(i, set)` (the device action of a slot; `set`
 // writes a layout value into it). `actionLabel(item)` names a device action held by a layout
 // slot (format 2), and is null for anything else.
-export default function FolderEditor({ timing, pages, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
+export default function FolderEditor({ timing, pages, pageEdit, place, onPlace, onInspect, onBegin, onInteraction, assignments, extraInputs, assignmentLabel, onChange, quickPages, saved = [], trash = [], emptied = [], onTrash, bottom, below, panel, slotActions, actionLabel, tapPicker, holdPicker, holdLabel, wideHoldUp }) {
   const t = useT();
   const dragged = React.useRef(null);
+  const [dragging, setDragging] = React.useState(false);
   const ids = React.useId();
   const [inner, setInner] = React.useState({ path: [], page: 0, slot: 0 });
   const here = place ? { ...place, slot: place.slot === undefined ? 0 : place.slot } : inner;
@@ -101,6 +105,19 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
   const [name, setName] = React.useState("");
   const [error, setError] = React.useState("");
   const [over, setOver] = React.useState(null); // drop highlight
+  // "Move or duplicate" on a folder: open only for the place it was opened at, so another
+  // slot, page, folder or profile starts closed. A transfer that succeeds bumps `moved`,
+  // which closes it and forgets the destination even when a swap left a new folder here.
+  const [manageAt, setManageAt] = React.useState(null);
+  const [moved, setMoved] = React.useState(0);
+  const grid = React.useRef(null);
+  const focusAfterTransfer = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (focusAfterTransfer.current) grid.current?.querySelector('[aria-pressed="true"]')?.focus();
+    focusAfterTransfer.current = false;
+  }, [moved]);
+  const placeKey = JSON.stringify([path, page, slot]);
+  React.useEffect(() => setManageAt(null), [placeKey]);
   const locate = root => path.reduce((current, [p, i]) => current?.[p]?.[i]?.pages, root);
   const current = locate(pages);
   const navigate = (nextPath, nextPage, nextSlot = 0) => {
@@ -135,6 +152,10 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
     const result = transferTo(pages, from, to, duplicate, assignments);
     if (!result) return;
     if (result.error) return setError(t(result.error));
+    // A successful move can unmount the focused transfer button.
+    focusAfterTransfer.current = typeof document !== "undefined" &&
+      !!document.activeElement?.closest?.(".transfer-controls");
+    setMoved(n => n + 1);
     onChange(result.pages);
     select(focus);
   };
@@ -156,6 +177,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
       setOver(null);
       const from = dragged.current;
       dragged.current = null;
+      setDragging(false);
       if (!canDrop(from, i)) return;
       const target = i !== undefined && e.shiftKey ? { path, page, slot: i } : to;
       transfer(target, false, from, i ?? slot);
@@ -175,6 +197,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
   const writeKey = value => update(list => { list[page][slot] = value; });
   const replace = value => writeKey(withHold(value, hold));
   const editHold = holdPicker?.(slot, hold, value => writeKey(withHold(key, value)));
+  const manageKey = JSON.stringify([path, page, slot, moved]);
   const submit = e => {
     e.preventDefault();
     const label = name.trim();
@@ -223,18 +246,28 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                 onClick={() => navigate(path, p)}
                 onDragEnter={() => { if (dragged.current && p !== page) navigate(path, p); }}
                 {...dropTarget({ path, page: p }, undefined, "page" + p)}>{p + 1}</button>)}
-              <button type="button" className="transfer-page is-add" aria-label={t("home.addPage")} title={t("home.addPage")}
-                onClick={() => {
+              <PageActions {...{ pages, assignments, trash, quickPages, path, page, slot, dragging, onInteraction }}
+                row={keys} folderName={names.at(-1)}
+                edit={pageEdit ?? {
+                  apply: change => onTrash ? onTrash(change) : onChange(change.pages),
+                  undo: () => onTrash ? onTrash({ pages, trash, quickPages }) : onChange(pages),
+                }}
+                onAdd={() => {
                   update(list => list.push(blankPage()));
                   navigate(path, current.length);
-                }}><Icon name="plus" /></button>
+                }}
+                onNavigate={(at, index, selection) => {
+                  setMoved(n => n + 1);
+                  setManageAt(null);
+                  navigate(at, index, selection);
+                }} />
             </div>
           </div>
           {/* D200 has no hardware Up: tell how the unassigned wide key leaves a folder. D200X has buttons and knobs. */}
           {path.length > 0 && !extraInputs && (wideHoldUp ?? !assignments?.["btn:13"]) &&
             <p className="home-wide-hint"><Icon name="arrowUp" />{t("home.wideHoldUp")}</p>}
           <div className="home-screen">
-            <div className="folder-slots">
+            <div ref={grid} className="folder-slots">
               {keys.map((entry, i) => {
                 const item = tapOf(entry);
                 const held = holdLabel?.(entry?.long_press);
@@ -246,11 +279,12 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
                   draggable={!!entry && !locked}
                   onDragStart={e => {
                     onInteraction?.(true);
+                    setDragging(true);
                     dragged.current = { path, page, slot: i };
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(i));
                   }}
-                  onDragEnd={() => { dragged.current = null; setOver(null); onInteraction?.(false); }}
+                  onDragEnd={() => { setDragging(false); dragged.current = null; setOver(null); onInteraction?.(false); }}
                   {...dropTarget(slotTarget(item, i), i, "slot" + i)}
                   onClick={() => select(i)}
                   // A double click opens a folder, as its Open button does; a click only selects.
@@ -273,7 +307,7 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
           <p className="transfer-hint"><Icon name="move" />{t("home.dragHint")}</p>
         </div>
 
-        {panel != null ? panel : slot == null ? null : <aside className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
+        {panel != null ? panel : slot == null ? null : <aside key={moved} className="home-inspector" aria-label={t("home.slotTitle", { n: slot + 1 })}>
           <div className="inspector-head">
             <h3 className="inspector-title">{t("home.slotTitle", { n: slot + 1 })}</h3>
             <span className="inspector-scope">{where}</span>
@@ -289,77 +323,48 @@ export default function FolderEditor({ timing, pages, place, onPlace, onInspect,
             {slotActions?.(slot)}
             {editHold}
           </div> : <>
-            {holdPicker && folder(key) && <span className="field-label">{t("press.tap")}</span>}
+            {/* The installed-app button comes first; a picked app becomes the tap below. */}
+            {(!key || key.type === "app") && <div className="press-app">
+              {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
+              <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
+            </div>}
             {folder(key)
-              ? <button type="button" className="btn btn-primary folder-open" onClick={() => open(slot)}>
-                  <Icon name="folder" />{t("home.openFolder", { name: key.name })}<Icon name="chevronRight" />
-                </button>
+              ? <FolderInspector item={key} ids={ids} onBegin={onBegin} onOpen={() => open(slot)}
+                  name={name} onName={text => { onBegin?.(); setName(text); setError(""); }} onRename={submit}
+                  onColor={color => replace({ ...key, color })}
+                  onImage={async file => {
+                    try {
+                      const icon = await fallbackIcon(file);
+                      if (latest.current === key) replace({ ...key, icon });
+                    } catch { setError(t("apps.failed")); }
+                  }}
+                  onResetIcon={() => replace({ ...key, icon: undefined })}
+                  appIcon={<AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
+                    onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />}
+                  hold={editHold}
+                  transfer={<TransferControls key={manageKey} {...{ pages, assignments, path, page, slot, transfer, onBegin, onInteraction }} />}
+                  manage={manageAt === manageKey} onManage={isOpen => setManageAt(isOpen ? manageKey : null)}
+                  scope={deletionScope(key)}
+                  onTrash={() => { setManageAt(null); onTrash(trashFolder(pages, trash, path, page, slot, newId)); select(slot); }} />
               : <Field label={t(holdPicker ? "press.tap" : "home.function")} htmlFor={tapPicker ? undefined : ids + "fn"}
                        hint={key === "summary" || key === "limits" ? t("home.summaryHint") : undefined}>
                   {tapPicker ? tapPicker(slot, key, replace, homeOptions) : <span className="picker">
-                    <select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={e => replace(e.target.value)}>
-                      {key?.type === "app" && <option value="app">{key.name}</option>}
-                      {actionLabel?.(key) && <option value={key}>{actionLabel(key)}</option>}
-                      <option value="">{t("home.emptyOption")}</option>
-                      {homeOptions.map(id => <option key={id} value={id}>{t("home." + id)}</option>)}
-                    </select>
+                    <Select id={ids + "fn"} value={key?.type === "app" ? "app" : key} onChange={replace} options={[
+                      ...(key?.type === "app" ? [{ value: "app", label: key.name }] : []),
+                      ...(actionLabel?.(key) ? [{ value: key, label: actionLabel(key) }] : []),
+                      { value: "", label: t("home.emptyOption") },
+                      ...homeOptions.map(id => ({ value: id, label: t("home." + id) })),
+                    ]} />
                   </span>}
-                  {(!key || key.type === "app") && <div className="field-row">
-                    {missing.includes(key?.path) && <span className="error-text">{t("apps.missing")}</span>}
-                    <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} app={key} pages={pages} onPick={replace} />
-                  </div>}
                 </Field>}
             {(!key || actionLabel?.(key)) && slotActions?.(slot, replace)}
-            {editHold}
+            {!folder(key) && editHold}
 
-            {folder(key) && <form className="home-field" onSubmit={submit}>
-              <label className="field-label" htmlFor={ids + "name"}>{t("home.folderName")}</label>
-              <div className="field-row">
-                <input id={ids + "name"} className="control" placeholder={key.name}
-                       value={name} onChange={e => { onBegin?.(); setName(e.target.value); setError(""); }} />
-                <button type="submit" className="btn" disabled={!name.trim()}>{t("profiles.rename")}</button>
-              </div>
-            </form>}
-
-            {folder(key) && <Field label={t("home.look")}>
-              <div className="field-row">
-                <label className="color-swatch" title={t("home.color")}>
-                  <input type="color" onClick={() => onBegin?.()} aria-label={t("home.color")} value={key.color || "#7aa2f7"}
-                         onChange={e => replace({ ...key, color: e.target.value })} />
-                  <span>{t("home.color")}</span>
-                </label>
-                <label className="btn btn-sm file-btn">
-                  <Icon name="image" />{t("home.icon")}
-                  <input type="file" onClick={() => onBegin?.()} className="visually-hidden" accept="image/png,image/jpeg,image/webp"
-                    onChange={async e => {
-                      const file = e.target.files[0];
-                      if (!file) return;
-                      try {
-                        const icon = await fallbackIcon(file);
-                        if (latest.current === key) replace({ ...key, icon });
-                      } catch { setError(t("apps.failed")); }
-                    }} />
-                </label>
-                {key.icon && <button type="button" className="btn btn-sm btn-quiet" onClick={() => replace({ ...key, icon: undefined })}>{t("home.resetIcon")}</button>}
-              </div>
-              <div className="field-row">
-                <AppPicker onInteraction={onInteraction} key={JSON.stringify([path, page, slot])} pages={pages} label={t("home.iconFromApp")}
-                  onPick={app => app.icon ? replace({ ...key, icon: app.icon }) : setError(t("apps.failed"))} />
-              </div>
+            {keys[slot] && !folder(key) && <Field label={t("home.moveTitle")}>
+              <TransferControls key={placeKey}
+                {...{ pages, assignments, path, page, slot, transfer, onBegin, onInteraction }} />
             </Field>}
 
-            {keys[slot] && <Field label={t("home.moveTitle")}>
-              <TransferControls key={JSON.stringify([path, page, slot])}
-                {...{ pages, assignments, path, page, slot, transfer, onBegin }} />
-            </Field>}
-
-            {folder(key) && <div className="home-field danger-zone">
-              <p className="field-hint">{t("bin.scope", deletionScope(key))}</p>
-              <button type="button" className="btn btn-sm btn-quiet btn-danger" onClick={() => {
-                onTrash(trashFolder(pages, trash, path, page, slot, newId));
-                select(slot);
-              }}><Icon name="trash" />{t("bin.delete")}</button>
-            </div>}
           </>}
         </aside>}
       </div>

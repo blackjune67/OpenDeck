@@ -2,6 +2,7 @@ import React from "react";
 import { IDENTITY, WIDE_KEY } from "../../../domain/deckSlots.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 import AppPicker, { useMissingApps } from "../app-picker/AppPicker.jsx";
 import { actionName, screenLabel, slotName } from "../../../shared/deck/slotLabels.js";
 import HoldPicker from "./HoldPicker.jsx";
@@ -42,6 +43,7 @@ const HOLD_DEFAULTS = { "btn:11": "press.brightnessDefault", "btn:13": "press.wi
 
 export default function Inspector({ selected, view, deck, cover, onChange, onHold, onChangeMany, onSelect, screen, onInteraction, onSwap, canDrop, clockStyle, onClockChange, profileId }) {
   const t = useT();
+  const swapId = React.useId();
   const [kind, idx] = selected.split(":");
   const shared = kind === "phys" || kind === "knob";
   const slots = kind === "knob" ? [`knob:${idx}:rotate`, `knob:${idx}:press`] : [selected];
@@ -56,15 +58,16 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
         <h2 className="inspector-title">{title}</h2>
         <span className="inspector-scope">{t(shared ? "profiles.scopeProfile" : Number(idx) >= 10 ? "profiles.scopeShared" : "profiles.scopeHome")}</span>
       </div>
+      {/* The installed-app button comes first; a picked app becomes the tap below. */}
+      {kind === "btn" && Number(idx) < WIDE_KEY && <div className="press-app">
+        {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
+        <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
+      </div>}
       {/* A key's tap is a section like its hold below: same rule, width and spacing. */}
       {!shared && (
         <div className="home-field press-tap">
           <span className="field-label">{t("press.tap")}</span>
           <ActionPicker slot={selected} value={valueOf(selected)} deck={deck} onChange={(v) => onChange(selected, v)} />
-          {kind === "btn" && Number(idx) < WIDE_KEY && <div>
-            {missing.includes(app?.path) && <span className="error-text">{t("apps.missing")}</span>}
-            <AppPicker key={selected} onInteraction={onInteraction} app={app} pages={view.assignments} onPick={v => onChange(selected, v)} />
-          </div>}
           {kind === "btn" && Number(idx) !== WIDE_KEY && !actionName(valueOf(selected), deck, t) && (
             <div className="page-default">
               <p>
@@ -101,17 +104,16 @@ export default function Inspector({ selected, view, deck, cover, onChange, onHol
                      profileId={profileId} gifState={deck.wide_gif} />
       )}
       {kind === "btn" && IDENTITY.some((j) => canDrop(Number(idx), j)) && (
-        <label className="swap">
-          <span>{t("profiles.swapWith")}</span>
+        <div className="swap">
+          <span id={swapId}>{t("profiles.swapWith")}</span>
           <span className="picker">
-            <select value="" onChange={(e) => e.target.value !== "" && onSwap(Number(idx), Number(e.target.value))}>
-              <option value="">—</option>
-              {IDENTITY.filter((j) => canDrop(Number(idx), j)).map((j) => (
-                <option key={j} value={j}>{slotName(`btn:${j}`, t)}</option>
-              ))}
-            </select>
+            {/* Only keys it can trade with; choosing one swaps once, the empty row does nothing. */}
+            <Select labelledBy={swapId} value="" options={[
+              { value: "", label: "—" },
+              ...IDENTITY.filter((j) => canDrop(Number(idx), j)).map((j) => ({ value: j, label: slotName(`btn:${j}`, t) })),
+            ]} onChange={(v) => v !== "" && onSwap(Number(idx), Number(v))} />
           </span>
-        </label>
+        </div>
       )}
     </aside>
   );

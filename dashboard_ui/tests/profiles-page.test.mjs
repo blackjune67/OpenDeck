@@ -2,6 +2,7 @@
 // unchanged parts; failures keep the draft; refetches do not reset it.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { choices, choose, isSelect, appMenu } from "./select.mjs";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ globalThis.sessionStorage = { store: {}, getItem(k) { return this.store[k] ?? nu
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, getElementById() { return null; } };
 
-async function setup(t) {
+async function setup(t, { toasts = false } = {}) {
   live = null;
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
   t.after(() => vite.close());
@@ -57,7 +58,12 @@ async function setup(t) {
     return { ok: status < 300, status, json: async () => body };
   };
   let ui;
-  await act(async () => { ui = create(h(QueryClientProvider, { client }, h(Page))); });
+  const { ToastProvider } = await vite.ssrLoadModule("/src/shared/ui/Toast.jsx");
+  if (toasts) {
+    window.setTimeout = (...args) => setTimeout(...args).unref();
+    window.clearTimeout = clearTimeout;
+  }
+  await act(async () => { ui = create(h(QueryClientProvider, { client }, toasts ? h(ToastProvider, null, h(Page)) : h(Page))); });
   t.after(() => act(() => ui.unmount()));
   const all = (pred) => ui.root.findAll((n) => typeof n.type === "string" && pred(n.props));
   const cls = (name) => all((p) => p.className?.split(" ").includes(name));
@@ -81,7 +87,11 @@ async function setup(t) {
     one: (name) => cls(name)[0],
     select: (label) => all((p) => p["aria-label"] === label)[0],
     async click(node) { await act(async () => { await node.props.onClick?.({ preventDefault() {}, target: {} }); }); },
-    async change(node, value) { await act(async () => { node.props.onChange({ target: { value } }); }); },
+    // A Select is opened and a choice clicked; other fields get their change event.
+    async change(node, value) {
+      if (isSelect(node)) return choose(node, value, ui.root);
+      await act(async () => { node.props.onChange({ target: { value } }); });
+    },
     dirty: () => cls("action-bar")[0].props.className.includes("is-dirty"),
     homeKeys: () => cls("home-key"),
     // Keys 11–14 (shared by the profile's home and folders), under the 1–10 grid.
@@ -100,7 +110,7 @@ async function setup(t) {
 }
 
 const D200 = { model: "D200", source: "manual", extra_inputs: false };
-const fnSelect = (s) => s.cls("home-inspector")[0].findAll((n) => n.type === "select")[0];
+const fnSelect = (s) => s.cls("home-inspector")[0].findAll((n) => isSelect(n))[0];
 const drag = { preventDefault() {}, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } };
 
 test("one editor, no tabs: the grid, the shared keys and the D200X inputs are on one screen", async (t) => {
@@ -359,7 +369,7 @@ test("one draft: a first-home action, a home slot and a shared key go out in one
   await s.click(s.homeKeys()[2]);
   const fn = fnSelect(s);
   assert.equal(fn.props.value, "agents");
-  assert.ok(fn.findAll((n) => n.type === "option" && n.props.value === "agents").some((o) => [o.props.children].flat().join("") === "Agents (retired)"));
+  assert.ok(choices(fn, s.ui.root).some((o) => o.value === "agents" && o.label === "Agents (retired)"));
   await s.change(fn, "home");
   await s.click(s.shared()[0]);
   await s.change(s.select("btn:10"), "volume_up");
@@ -439,6 +449,74 @@ test("double-clicking a folder key opens it like its Open button; a click only s
   assert.equal(selected(), 0);
   assert.match(text(s.one("home-path")), /\/ Work/);
   assert.equal(s.dirty(), true, "the pending edit is kept");
+});
+
+test("a folder's panel opens it first, then its settings, a fixed short press and one long press; saves and discards like any edit", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate({ ...deckState(), layout_format: 2 });
+  await s.click(s.homeKeys()[6]);
+  const panel = () => s.one("home-inspector");
+  const order = () => panel().findAll((n) => typeof n.type === "string" && ["folder-open", "folder-section", "folder-manage", "danger-zone"]
+    .some((c) => n.props.className?.split(" ").includes(c))).map((n) => n.props.className.split(" ").find((c) => c.startsWith("folder-") || c === "danger-zone"));
+  assert.deepEqual(order(), ["folder-open", "folder-section", "folder-section", "folder-manage", "danger-zone"]);
+  assert.equal(s.cls("folder-open").length, 1, "one open button");
+  assert.deepEqual(s.cls("folder-section-title").map(text), ["Folder settings", "Button actions"]);
+  // The short press is read-only text with a described lock; only the long press is a picker.
+  const fixed = s.one("folder-fixed");
+  assert.match(text(fixed), /Short press.*Open folder/);
+  assert.equal(fixed.findAll((n) => ["select", "button", "input"].includes(n.type)).length, 0);
+  assert.equal(fixed.findAll((n) => n.props["aria-label"] === "Fixed action").length, 1);
+  assert.equal(s.cls("press-hold").length, 1, "one long-press picker");
+  assert.ok(s.one("folder-actions").findAll((n) => n.props.className?.includes("press-hold")).length > 0);
+  assert.equal(s.one("folder-manage").props.open, false);
+
+  // Rename, recolor and a long press, then save: all three go out and the folder keeps its keys.
+  const nameInput = panel().findAll((n) => n.type === "input" && n.props.placeholder === "Work")[0];
+  await s.change(nameInput, "Dev");
+  await act(async () => { panel().findByType("form").props.onSubmit({ preventDefault() {} }); });
+  assert.match(text(s.one("folder-open")), /Open Dev/);
+  const color = panel().findAll((n) => n.type === "input" && n.props.type === "color")[0];
+  await s.change(color, "#123456");
+  await s.change(s.one("press-hold").findAll(isSelect)[0], "home");
+  assert.equal(s.dirty(), true);
+  const savedFolder = { ...folder, name: "Dev", color: "#123456", long_press: "home" };
+  s.answers.push({ body: { ...deckState([profile("A", { home_pages: [row("summary", "limits", "agents", "machines", "stocks", "up", savedFolder)] }), profile("B")]), layout_format: 2 } });
+  await s.save();
+  const sent = s.requests.find((r) => r.method === "PUT").body.home_pages[0][6];
+  assert.equal(sent.name, "Dev");
+  assert.equal(sent.color, "#123456");
+  assert.equal(sent.long_press, "home");
+  assert.equal(sent.pages[0][0], "summary");
+
+  // A folder that already has a long press keeps it while it is decorated.
+  await s.click(s.homeKeys()[6]);
+  await s.change(panel().findAll((n) => n.type === "input" && n.props.type === "color")[0], "#abcdef");
+  await act(async () => {
+    await panel().findAll((n) => n.type === "input" && n.props.type === "file")[0]
+      .props.onChange({ target: { files: [{ type: "image/png" }], value: "x" } });
+    await new Promise((r) => setTimeout(r, 5));
+  });
+  const decorated = () => s.client.getQueryData(["deck"]);
+  assert.equal(s.dirty(), true);
+  assert.equal(s.one("press-hold").findAll(isSelect)[0].props.value, "home");
+  // A live deck update with the section open leaves it open and the draft as it was.
+  await act(async () => { s.one("folder-manage").props.onToggle({ currentTarget: { open: true } }); });
+  await s.screen(0);
+  assert.equal(s.one("folder-manage").props.open, true);
+  assert.equal(s.dirty(), true);
+  assert.equal(decorated().profiles.items[0].home_pages[0][6].name, "Dev", "the saved folder is untouched");
+  await s.click(s.discardButton());
+
+  // Discard puts everything back.
+  await s.click(s.homeKeys()[6]);
+  await s.change(s.one("press-hold").findAll(isSelect)[0], "up");
+  await s.click(s.discardButton());
+  await s.click(s.homeKeys()[6]);
+  assert.equal(s.one("press-hold").findAll(isSelect)[0].props.value, "home", "back to the saved long press");
+  // Other keys keep their own panel.
+  await s.click(s.homeKeys()[0]);
+  assert.equal(s.cls("folder-section").length + s.cls("folder-manage").length + s.cls("folder-open").length, 0);
+  assert.ok(s.cls("transfer-destination").length === 1);
 });
 
 test("unchanged parts are omitted: a hardware-only edit sends only the changed global", async (t) => {
@@ -619,8 +697,8 @@ test("stage 3 done: without a tab, a Dev app, a Media key, a shared key, the clo
   await s.click(s.homeKeys()[0]);
   await s.click(s.one("folder-open"));
   await s.click(s.homeKeys()[1]);
-  await act(async () => { s.ui.root.findByProps({ "aria-haspopup": "listbox" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
-  await act(async () => { s.ui.root.findByProps({ role: "option" }).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { appMenu(s.ui.root).props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
+  await act(async () => { s.ui.root.findAll((n) => n.type === "li" && n.props.className?.includes("app-menu-item"))[0].props.onClick(); await new Promise((r) => setTimeout(r, 10)); });
   assert.match(text(s.homeKeys()[1]), /IDEA/);
   // Media: the play key 2.
   await s.click(s.one("transfer-up"));
@@ -649,26 +727,26 @@ test("stage 3 done: without a tab, a Dev app, a Media key, a shared key, the clo
 
 test("quick setup follows while browsing, holds unfinished input and releases on cancel", async (t) => {
   const s = await setup(t);
-  const button = (label) => s.one("quick-setup").findAll((n) => n.type === "button" && text(n) === label)[0];
+  const button = (label) => s.one("quick-setup").findAll((n) => n.type === "button" && (n.props["aria-label"] ?? text(n)) === label)[0];
   const work = place(0, [[0, 6]], 0, "work");
   await s.screen(0);
   await s.click(button("New folder"));
   await s.screen(0, work);
   assert.equal(s.cls("transfer-up").length, 1);
-  await s.change(s.one("setup-name").findByType("input"), "Dev");
+  await s.change(s.one("setup-field").findByType("input"), "Dev");
   const source = s.homeKeys()[0];
   await act(async () => source.props.onDragStart(drag));
   await s.screen(0);
   await act(async () => source.props.onDragEnd());
   assert.equal(s.cls("transfer-up").length, 1, "typing keeps the folder open");
-  assert.equal(s.one("setup-name").findByType("input").props.value, "Dev");
+  assert.equal(s.one("setup-field").findByType("input").props.value, "Dev");
   await s.click(button("Cancel"));
   assert.equal(s.cls("transfer-up").length, 0);
   assert.equal(s.dirty(), false);
 
   await s.click(button("New folder"));
-  await s.change(s.one("setup-name").findByType("input"), "Dev");
-  await s.click(button("+ New folder"));
+  await s.change(s.one("setup-field").findByType("input"), "Dev");
+  await s.click(button("Add New folder"));
   await s.screen(0, work);
   assert.match(text(s.one("home-path")), /Dev/, "adding and navigating in one click keeps the draft");
   assert.equal(s.dirty(), true);
@@ -682,7 +760,7 @@ test("a picker opened while browsing resumes the deck when cancelled after a mov
   await s.click(s.homeKeys()[6]);
   await s.click(s.one("folder-open"));
   await s.click(s.homeKeys()[3]);
-  const menu = () => s.ui.root.findByProps({ "aria-haspopup": "listbox" });
+  const menu = () => appMenu(s.ui.root);
   await s.click(menu());
   await s.screen(6);
   assert.equal(s.cls("app-menu").length, 1);
@@ -703,7 +781,7 @@ test("after a save ends the session, the first edit from an open quick setup is 
   await s.save();
   assert.equal(s.dirty(), false);
   // No focus event (as in Safari): the add itself must start the session and keep the folder.
-  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ New folder")[0];
+  const add = s.ui.root.findAll((n) => n.type === "button" && n.props["aria-label"] === "Add New folder")[0];
   await s.click(add);
   assert.equal(s.dirty(), true, "the new folder is in the draft");
   assert.ok(s.ui.root.findAll((n) => n.type === "span" && text(n) === " / New folder").length > 0, "its folder opened");
@@ -720,7 +798,7 @@ test("after going back to the deck's screen, the first add is kept", async (t) =
   const chip = s.ui.root.findAll((n) => n.type === "button" && text(n) === "New folder")[0];
   await s.click(chip);
   await s.click(toDeck);
-  const add = s.ui.root.findAll((n) => n.type === "button" && text(n) === "+ New folder")[0];
+  const add = s.ui.root.findAll((n) => n.type === "button" && n.props["aria-label"] === "Add New folder")[0];
   await s.click(add);
   assert.equal(s.dirty(), true, "the new folder is in the draft");
 });
@@ -821,7 +899,7 @@ test("leaving the page with save and go: an edit made during that save stays, an
 test("an app picker holds its target through device moves, resumes on cancel and keeps a real change", async (t) => {
   const s = await setup(t);
   const work = place(0, [[0, 6]], 0, "work");
-  const menu = () => s.ui.root.findByProps({ "aria-haspopup": "listbox" });
+  const menu = () => appMenu(s.ui.root);
   const open = async () => {
     await s.click(s.homeKeys()[7]);
     await s.click(menu());
@@ -837,7 +915,7 @@ test("an app picker holds its target through device moves, resumes on cancel and
   await s.screen(0);
   await open();
   await s.screen(0, work);
-  await s.click(s.ui.root.findByProps({ role: "option" }));
+  await s.click(s.ui.root.findAll((n) => n.type === "li" && n.props.className?.includes("app-menu-item"))[0]);
   assert.equal(s.cls("app-menu").length, 0);
   assert.match(text(s.homeKeys()[7]), /IDEA/);
   assert.equal(s.dirty(), true);
@@ -893,11 +971,11 @@ test("tap and hold edit independently on all display keys and never on hardware 
   const p = profile("A", { assignments: {}, home_pages: [row("summary", "machines", "stocks", folder)] });
   const state = { ...deckState([p]), layout_format: 2 };
   await s.serverUpdate(state);
-  const picker = () => s.one("press-hold")?.findByType("select");
+  const picker = () => s.one("press-hold")?.findAll(isSelect)[0];
   for (let i = 0; i < 14; i++) {
     await s.click(i < 10 ? s.homeKeys()[i] : s.shared()[i - 10]);
     assert.ok(picker(), `key ${i + 1}`);
-    const values = picker().findAllByType("option").map(o => o.props.value);
+    const values = choices(picker(), s.ui.root).map(o => o.value);
     assert.ok(values.includes("volume_up") && values.includes(""));
     assert.ok(!values.includes("app") && !values.includes("none") && !values.includes("profile:"));
   }
@@ -935,4 +1013,106 @@ test("feature screens and details never offer a hold picker", async t => {
     assert.equal(s.cls("preview-key").length, 14);
     assert.equal(s.cls("press-hold").length, 0);
   }
+});
+
+test("empty page removal is local, suppresses double clicks and undo restores the earlier draft", async t => {
+  const s = await setup(t, { toasts: true });
+  assert.equal(s.one("is-remove").props.disabled, true);
+  await s.click(s.select("Add page"));
+  await s.click(s.select("Add page"));
+  await s.click(s.one("is-remove"));
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.cls("transfer-page").length, 4);
+  assert.equal(s.cls("transfer-page")[1].props["aria-current"], "page");
+  await s.click(s.one("is-remove")); // rapid repeat
+  assert.equal(s.cls("transfer-page").length, 4);
+  await s.click(s.one("toast-action"));
+  assert.equal(s.cls("transfer-page")[2].props["aria-current"], "page");
+  assert.ok(s.dirty());
+  assert.equal(s.requests.length, 0);
+  await s.click(s.discardButton());
+  assert.equal(s.one("is-remove").props.disabled, true);
+  assert.equal(s.one("toast-action"), undefined);
+});
+
+test("deleting an occupied middle page confirms the exact target, selects its successor and saves only the layout", async t => {
+  const s = await setup(t, { toasts: true });
+  const a = profile("A", { assignments: { "btn:12": "page:3" }, home_pages: [row("summary"), row(folder), row("stocks")] });
+  await s.serverUpdate(deckState([a]));
+  await s.click(s.cls("transfer-page")[1]);
+  await s.click(s.one("is-remove"));
+  assert.match(s.dialog().props["aria-label"], /Home page 2/);
+  let focused;
+  const buttons = [0, 1].map(i => ({ focus: () => { focused = i; } }));
+  for (const shiftKey of [true, false]) {
+    s.dialog().props.onKeyDown({ key: "Tab", shiftKey, target: buttons[shiftKey ? 0 : 1],
+      currentTarget: { querySelectorAll: () => buttons }, preventDefault() {} });
+    assert.equal(focused, shiftKey ? 1 : 0);
+  }
+  assert.match(text(s.dialog()), /Folders.*× 1.*buttons × 2/);
+  await act(async () => s.dialog().props.onKeyDown({ key: "Escape" }));
+  assert.equal(s.dirty(), false);
+  await s.click(s.one("is-remove"));
+  await s.click(s.dialog().findAllByType("button")[0]);
+  assert.ok(s.one("toast-action"));
+  assert.match(text(s.homeKeys()[0]), /Stocks/);
+  assert.equal(s.cls("transfer-page")[1].props["aria-current"], "page");
+  assert.equal(s.requests.length, 0);
+  s.answers.push({ status: 422, body: { error: "failed" } });
+  await s.save();
+  assert.equal(s.one("toast-action"), undefined);
+  assert.ok(s.dirty());
+  assert.deepEqual(s.requests[0].body, {
+    profile_id: "A", home_pages: [row("summary"), row("stocks")], global_assignments: {},
+  });
+});
+
+test("a changed base invalidates the page dialog, and editing after removal expires undo", async t => {
+  const s = await setup(t, { toasts: true });
+  const a = profile("A", { assignments: {}, home_pages: [row("summary"), row("stocks")] });
+  await s.serverUpdate(deckState([a]));
+  await s.click(s.one("is-remove"));
+  assert.ok(s.dialog());
+  await s.serverUpdate(deckState([{ ...a, home_pages: [row("machines"), row("stocks")] }]));
+  assert.equal(s.dialog(), undefined);
+  assert.equal(s.dirty(), false);
+  await s.click(s.select("Add page"));
+  await s.click(s.one("is-remove"));
+  assert.ok(s.one("toast-action"));
+  await s.click(s.select("Add page"));
+  assert.equal(s.one("toast-action"), undefined);
+});
+
+test("the swap list trades a shared key once for a real choice; its empty row and closing change nothing", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate(deckState([profile("A", { assignments: { "btn:10": "volume_up" } }), profile("B")]));
+  await s.click(s.shared()[0]);
+  const swap = () => s.ui.root.findByProps({ className: "swap" }).findAll(isSelect)[0];
+  assert.ok(swap().props["aria-labelledby"], "named by its visible text, not a wrapping label");
+  assert.deepEqual(choices(swap(), s.ui.root).map((c) => String(c.value)), ["", "11", "12", "13"]);
+  await choose(swap(), "", s.ui.root);
+  await act(async () => { swap().props.onClick(); });
+  await act(async () => { swap().props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} }); });
+  await choose(swap(), "11", s.ui.root);
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const put = s.requests.find((r) => r.method === "PUT");
+  assert.deepEqual(put.body.assignments, { "btn:11": "volume_up" });
+});
+
+test("a knob's custom turn pair is shown as the current choice and kept until another turn is picked", async (t) => {
+  const s = await setup(t);
+  await s.serverUpdate(deckState([profile("A", { physical: { "phys:0": "volume_up", "knob:1:left": "volume_up", "knob:1:right": "volume_up" } }), profile("B")]));
+  await s.click(s.cls("knob-dial")[1]);
+  const turn = () => s.select("knob:1:rotate") ?? s.ui.root.findAll((n) => isSelect(n) && /knob 2|Knob 2/i.test(n.props["aria-label"] ?? ""))[0];
+  const list = choices(turn(), s.ui.root);
+  const custom = list.find((c) => c.value === "custom");
+  assert.ok(custom, list.map((c) => c.value).join());
+  assert.equal(turn().props.value, "custom");
+  await choose(turn(), "custom", s.ui.root);
+  await choose(turn(), "none", s.ui.root);
+  s.answers.push({ body: deckState() });
+  await s.save();
+  const put = s.requests.find((r) => r.method === "PUT");
+  assert.deepEqual(put.body.global_assignments, { "knob:1:left": "none", "knob:1:right": "none" });
 });

@@ -2,8 +2,9 @@ import React from "react";
 import { isFolder, reservedSlot } from "../../../domain/folderTransfer.js";
 import { useT } from "../../../shared/i18n/i18n.jsx";
 import { Icon } from "../../../shared/ui/Icon.jsx";
+import { Select } from "../../../shared/ui/Select.jsx";
 
-export default function TransferControls({ pages, assignments, path, page, slot, transfer, onBegin }) {
+export default function TransferControls({ pages, assignments, path, page, slot, transfer, onBegin, onInteraction }) {
   const t = useT();
   const [choice, setChoice] = React.useState("");
   const source = path.reduce((rows, [p, i]) => rows[p][i].pages, pages)[page][slot];
@@ -24,18 +25,16 @@ export default function TransferControls({ pages, assignments, path, page, slot,
     ?? (groups.find(group => group.isParent) ?? groups[0]).options[0];
 
   return <div className="transfer-controls">
-    <label className="transfer-destination"><span className="visually-hidden">{t("home.destination")}</span>
-      <span className="picker"><select aria-label={t("home.destination")} value={JSON.stringify(selected)} onChange={e => { onBegin?.(); setChoice(e.target.value); }}>
-        {groups.map(({ label, options }) => <optgroup key={JSON.stringify(options[0])} label={label}>
-          {options.map(option => {
-            const value = JSON.stringify(option);
-            return <option key={value} value={value}>
-              {label} · {option.page === undefined ? t("home.firstFree") : t("profiles.page") + " " + (option.page + 1)}
-            </option>;
-          })}
-        </optgroup>)}
-      </select></span>
-    </label>
+    {/* Choosing a destination only picks it; Move or Duplicate acts. */}
+    <span className="transfer-destination">
+      <span className="picker"><Select onInteraction={onInteraction} label={t("home.destination")} value={JSON.stringify(selected)}
+        onChange={value => { onBegin?.(); setChoice(value); }}
+        options={groups.flatMap(({ label, options }) => options.map(option => ({
+          value: JSON.stringify(option),
+          group: label,
+          label: `${label} · ${option.page === undefined ? t("home.firstFree") : t("profiles.page") + " " + (option.page + 1)}`,
+        })))} /></span>
+    </span>
     <div className="field-row">
       <button type="button" className="btn btn-sm transfer-move" onClick={() => transfer(selected)}><Icon name="arrowRight" />{t("home.move")}</button>
       <button type="button" className="btn btn-sm transfer-copy" onClick={() => transfer(selected, true)}><Icon name="copy" />{t("home.copy")}</button>

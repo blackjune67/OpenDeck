@@ -55,6 +55,53 @@ fn folder_opens_on_down_and_does_not_trigger_the_same_slot_inside() {
 }
 
 #[test]
+fn deleting_the_visible_page_keeps_the_nearest_page_and_refreshes_the_live_view() {
+    for extra in [false, true] {
+        for inside in [false, true] {
+            for index in 0..3 {
+                let mut app = folder_app();
+                app.set_extra_inputs(extra);
+                let path = if inside {
+                    app.press(0, Duration::ZERO);
+                    "/profiles/items/0/home_pages/0/0/pages"
+                } else {
+                    "/profiles/items/0/home_pages"
+                };
+                let rows: Vec<_> = ["summary", "machines", "stocks"]
+                    .into_iter()
+                    .map(|id| {
+                        let mut row = vec![""; 10];
+                        row[0] = id;
+                        row
+                    })
+                    .collect();
+                *app.cfg.pointer_mut(path).unwrap() = json!(rows);
+                app.nav.layout_page = index;
+                app.sync_view(true, 1);
+                let old = app.cfg.clone();
+                let before = app.view().unwrap().to_json();
+                app.cfg
+                    .pointer_mut(path)
+                    .unwrap()
+                    .as_array_mut()
+                    .unwrap()
+                    .remove(index);
+                app.reconcile_view(&old);
+                app.sync_view(true, 2);
+                let view = app.view().unwrap();
+                assert_eq!(view.layout_page, index.min(1));
+                assert_eq!(view.folder_path.len(), usize::from(inside));
+                assert_ne!(view.to_json()["view_id"], before["view_id"]);
+                assert_eq!(
+                    app.shortcut_page()[0],
+                    rows[if index == 1 { 2 } else { 1 }][0]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn duplicate_releases_never_launch_a_folder_app_and_up_restores_page_two() {
     for extra_inputs in [false, true] {
         for format in [1, 2] {
