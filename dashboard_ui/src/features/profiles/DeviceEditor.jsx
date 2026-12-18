@@ -52,7 +52,7 @@ function Extras({ view, deck, selected, onSelect }) {
 // display: { mode: "home" | "location" | "preview" | "syncing", screen } (ProfilesPage).
 export default function DeviceEditor({
   deck, profile, draft, view, display, place, selected, extraInputs, deckAway, syncFailed,
-  onRetry, onEditHome, onPlace, onSelect, onBegin, onDraft,
+  onRetry, onEditHome, onPlace, onSelect, onBegin, onInteraction, onDraft,
 }) {
   const t = useT();
   const [drag, setDrag] = React.useState(null); // { from, over } among keys 11–14
@@ -82,12 +82,12 @@ export default function DeviceEditor({
     return trap && !blockedFolder(pages, uncovered, view.global, extra) ? t("cover.wideExit", trap) : null;
   };
   const inspector = (
-    <div className="inspector-focus" onFocusCapture={() => onBegin()}>
+    <div className="inspector-focus">
       <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
                  cover={wideCover()}
                  clockStyle={view.clockStyle ?? profile.clock_style}
                  onClockChange={(clockStyle) => onDraft({ ...base(), clockStyle })}
-                 onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen}
+                 onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen} onInteraction={onInteraction}
                  onSwap={swap} canDrop={(a, b) => sharedSwap(view.assignments, a, b)} />
     </div>
   );
@@ -98,12 +98,16 @@ export default function DeviceEditor({
     const value = view.assignments[slot];
     const off = value === NONE;
     const assigned = off ? t("action.keyOff") : actionName(value, deck, t);
-    const label = assigned || screenLabel(screen, slot) || t("profiles.pageDefault");
     // The deck's own picture, only while it still shows what is saved for this key.
     const k = screen?.keys?.find((x) => x.slot === slot);
     const unchanged = JSON.stringify(value) === JSON.stringify(profile.assignments[slot]);
+    const liveIcon = unchanged && !assigned && k?.icon ? `api/deck/screen/icon/${i}.png?rev=${k.rev}` : null;
+    const style = view.clockStyle ?? profile.clock_style ?? deck.clock_styles?.[0];
+    const preview = i === WIDE_KEY && !value && deck.clock_styles?.includes(style)
+      && (!liveIcon || broken[liveIcon] || (view.clockStyle && view.clockStyle !== (profile.clock_style ?? "classic")));
+    const label = preview ? t("clock.preview") : assigned || screenLabel(screen, slot) || t("profiles.pageDefault");
     const src = value?.icon ? "data:image/png;base64," + value.icon
-      : unchanged && !assigned && k?.icon ? `api/deck/screen/icon/${i}.png?rev=${k.rev}` : null;
+      : preview ? `api/clocks/${t.lang}/${style}.png` : liveIcon;
     const icon = src && !broken[src];
     const canMove = SHARED.some((j) => sharedSwap(view.assignments, i, j));
     const ok = drag && sharedSwap(view.assignments, drag.from, i);
@@ -112,7 +116,7 @@ export default function DeviceEditor({
               className={`key is-shared${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}${canMove ? " is-movable" : ""}${drag?.from === i ? " is-dragging" : ""}${drag && drag.over === i && ok ? " is-drop-target" : ""}${drag && !ok && drag.from !== i ? " is-drop-blocked" : ""}`}
               aria-label={`${slotName(slot, t)} · ${label}`} aria-pressed={sel === slot} onClick={() => onSelect(slot)}
               draggable={canMove}
-              onDragStart={(e) => { onBegin(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-opendeck-shared", String(i)); setDrag({ from: i, over: null }); }}
+              onDragStart={(e) => { onInteraction(true); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-opendeck-shared", String(i)); setDrag({ from: i, over: null }); }}
               onDragEnter={(e) => { if (ok) { e.preventDefault(); setDrag((d) => d && { ...d, over: i }); } }}
               onDragOver={(e) => {
                 if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; return; }
@@ -121,9 +125,9 @@ export default function DeviceEditor({
               }}
               onDragLeave={() => { setRefused(false); setDrag((d) => (d && d.over === i ? { ...d, over: null } : d)); }}
               onDrop={(e) => { e.preventDefault(); setRefused(false); if (drag && !crossScope(drag.from, i)) swap(drag.from, i); setDrag(null); }}
-              onDragEnd={() => setDrag(null)}>
+              onDragEnd={() => { setDrag(null); onInteraction(false); }}>
         {icon && <img className="key-icon" src={src} alt="" draggable={false} onError={() => setBroken((b) => ({ ...b, [src]: true }))} />}
-        <span className="key-num">{i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
+        <span className="key-num">{preview ? `${i + 1} · ${label}` : i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
         {assigned
           ? off ? <span className="keycap" title={assigned}>{assigned}</span> : <Cap value={value} deck={deck} />
           : !icon && <span className="key-default" title={label}>{label}</span>}
@@ -169,7 +173,7 @@ export default function DeviceEditor({
     return (
       <FolderEditor pages={pages} assignments={view.assignments} extraInputs={extra}
                     place={{ path: place.path, page: place.page, slot: homeSlot }}
-                    onPlace={onPlace} onBegin={onBegin}
+                    onPlace={onPlace} onBegin={onBegin} onInteraction={onInteraction} onInspect={onSelect}
                     assignmentLabel={(i) => actionName(view.assignments[`btn:${i}`], deck, t)}
                     saved={profile.folder_trash || []} trash={view.trash ?? profile.folder_trash ?? []}
                     emptied={view.emptied || []} onTrash={(change) => onDraft({ ...view, ...change })}

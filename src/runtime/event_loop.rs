@@ -154,7 +154,9 @@ impl Runtime {
                     break;
                 }
             }
-            self.dashboard.publish(app, product, true);
+            // Preserve each location change, but publish only once after draw
+            // has handed the latest screen to the device output scheduler.
+            self.dashboard.sync_view(app, true);
             *dirty = true;
         }
         device_error

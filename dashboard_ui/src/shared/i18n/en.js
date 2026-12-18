@@ -153,6 +153,7 @@ export const MESSAGES = {
   "action.keyOff": "Key off",
   "profiles.pageDefault": "Page default",
   "clock.design": "Clock face",
+  "clock.preview": "Clock preview",
   "clock.classic": "Classic",
   "clock.dial": "Analog",
   "clock.flip": "Flip",

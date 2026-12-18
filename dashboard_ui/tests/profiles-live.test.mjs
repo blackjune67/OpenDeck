@@ -176,11 +176,11 @@ test("T04: editing the Dev folder while the deck moves to Media saves Dev only, 
   assert.equal(s.cls("transfer-up").length, 1);
   assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
   await s.click(s.cls("home-key")[3]);
-  // The deck moves to Media while the user picks a function for Dev key 4.
+  await s.change(functionSelect(s), "summary");
+  // The deck moves to Media after the change to Dev key 4.
   await s.move(at("m1", [[0, 1]]));
   assert.match(s.text(s.cls("home-key")[0]), /IDEA/, "still the Dev folder");
   assert.ok(s.cls("home-key")[3].props.className.includes("is-selected"));
-  await s.change(functionSelect(s), "summary");
   const saved = withHome(s.server.deck, (() => { const h = devAndMedia(); h[0][0].pages[0][3] = "summary"; return h; })(), "t2");
   s.server.answers.push({ body: saved });
   s.server.deck = saved;
@@ -368,4 +368,35 @@ test("a save into a profile created again under the same id keeps the draft, say
   await s.click(dialogButtons(s)[1]);
   await s.click(s.cls("profile-tab")[1]);
   assert.equal(s.cls("draft-missing").length, 0);
+});
+
+test("inspecting Media on home follows the device into Dev, including its apps and clock", async (t) => {
+  const s = await setup(t, { extra: true });
+  const [dev, media] = devAndMedia()[0];
+  const pages = [row("summary", "stocks", "machines", media, dev)];
+  const home = at("root");
+  s.server.deck = withHome(deckState(home, true), pages);
+  const show = async (view) => {
+    s.server.deck = { ...s.server.deck, live: liveAt(view) };
+    s.server.screen = screenAt(view);
+    s.server.screen.keys[13].icon = true;
+    await s.state(view);
+    await s.settle();
+  };
+  await show(home);
+  await s.click(s.cls("home-key")[3]);
+  assert.ok(s.cls("home-key")[3].props["aria-pressed"]);
+  assert.equal(s.cls("edit-where")[0].findAllByType("button").length, 0);
+  await show(at("dev", [[0, 4]]));
+  assert.match(s.text(s.cls("home-path")[0]), /Dev/);
+  assert.match(s.text(s.cls("home-key")[0]), /IDEA/);
+  assert.equal(s.cls("home-key")[3].props["aria-pressed"], false);
+  assert.match(s.cls("is-wide")[0].findByType("img").props.src, /screen\/icon\/13\.png/);
+  for (const selector of ["is-wide", "phys", "knob-dial"]) {
+    await s.click(s.cls(selector)[0]);
+    assert.equal(s.cls("edit-where")[0].findAllByType("button").length, 0);
+  }
+  await show(at("media", [[0, 3]]));
+  assert.match(s.text(s.cls("home-path")[0]), /Media/);
+  assert.equal(s.server.puts.length, 0);
 });

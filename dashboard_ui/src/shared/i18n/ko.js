@@ -153,6 +153,7 @@ export const MESSAGES = {
   "action.keyOff": "키 끄기",
   "profiles.pageDefault": "페이지 기본 동작",
   "clock.design": "시계 디자인",
+  "clock.preview": "시계 미리보기",
   "clock.classic": "기본",
   "clock.dial": "아날로그",
   "clock.flip": "플립",
