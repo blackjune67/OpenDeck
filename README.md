@@ -57,15 +57,13 @@ Ulanzi Studio와 실행 중인 OpenDeck을 종료한 뒤 두 방법 중 하나�
 
 ### Homebrew
 
-첫 공개 릴리스 후 사용할 수 있어요. [전용 tap](https://github.com/blackjune67/homebrew-tap)을 등록하고 내용을 확인한 뒤 OpenDeck Cask만 신뢰하세요.
+첫 공개 릴리스 후 아래 명령어 한 줄로 설치할 수 있어요. Homebrew가 [전용 tap](https://github.com/blackjune67/homebrew-tap)을 자동으로 등록하고 OpenDeck Cask만 신뢰해요.
+
+이미 DMG로 설치했다면 먼저 OpenDeck을 종료하고 기존 앱을 응용 프로그램 폴더 밖으로 옮기세요. 설정 폴더는 그대로 두세요.
 
 ```sh
-brew tap blackjune67/tap
-brew trust --cask blackjune67/tap/opendeck
-brew install --cask opendeck
+brew install --cask blackjune67/tap/opendeck
 ```
-
-이미 DMG로 설치했다면 앱을 종료하고 기존 앱을 응용 프로그램 폴더 밖으로 옮긴 뒤 진행하세요. 설정 폴더는 그대로 두세요.
 
 ## 처음 실행하기
 

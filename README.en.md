@@ -57,15 +57,13 @@ Quit Ulanzi Studio and any running copy of OpenDeck, then choose one method. Bot
 
 ### Homebrew
 
-Available after the first public release. Add the [project tap](https://github.com/blackjune67/homebrew-tap), review the Cask and trust just OpenDeck.
-
-```sh
-brew tap blackjune67/tap
-brew trust --cask blackjune67/tap/opendeck
-brew install --cask opendeck
-```
+After the first public release, you can install OpenDeck with one command. Homebrew automatically adds the [project tap](https://github.com/blackjune67/homebrew-tap) and trusts only the OpenDeck cask.
 
 If switching from a DMG, quit OpenDeck and move the existing app out of Applications first. Leave the settings directory in place.
+
+```sh
+brew install --cask blackjune67/tap/opendeck
+```
 
 ## First launch
 
