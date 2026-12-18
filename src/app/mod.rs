@@ -1,6 +1,7 @@
 //! 상태 전이와 사용자 의도. 입력을 받아 상태를 바꾸고 [`Intent`]를 만든다.
 //! 외부 명령 실행과 기기 쓰기는 런타임이 맡는다.
 
+mod home_press;
 mod input;
 mod intent;
 pub mod navigation;

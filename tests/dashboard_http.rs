@@ -2500,3 +2500,58 @@ fn control_permission_check_is_read_only_and_actions_are_explicit() {
     request(port, "POST", path, None, 404);
     assert_eq!(deck.disk(), before);
 }
+
+#[test]
+fn long_press_assignments_are_validated_copied_and_cleared_without_changing_taps() {
+    let port = available_port();
+    let mut deck = Deck::with_home(port);
+    deck.ready();
+    let path = "/api/deck/assignments";
+    let before = deck.disk();
+    let mut row = json!(vec![""; 10]);
+    row[1] = json!({"type":"press","tap":"machines","long_press":"volume_up"});
+    row[2] = json!({"name":"Folder","long_press":"media_mute","pages":[row]});
+    for bad in [
+        json!({"long_press":{"phys:0":"up"}}),
+        json!({"long_press":{"knob:1:press":"up"}}),
+        json!({"long_press":{"btn:4":"up"}}),
+        json!({"long_press":{"btn:13":{"type":"app","path":"/Applications/Example.app"}}}),
+        json!({"long_press":{"btn:10":"profile:B"}}),
+        json!({"long_press":{"btn:10":"page:3"}}),
+        json!({"long_press":{"btn:10":"page"}}),
+        json!({"long_press":{"btn:10":"none"}}),
+    ] {
+        api(port, "PUT", path, bad, 422);
+        assert_eq!(before, deck.disk());
+    }
+    let mut bad = row.clone();
+    bad[2]["pages"][0][1]["long_press"] = json!("unknown");
+    api(port, "PUT", path, json!({"home_pages":[bad]}), 422);
+    assert_eq!(before, deck.disk());
+    let holds = json!({"btn:11":"refresh","btn:13":"page:4"});
+    let saved = api(
+        port,
+        "PUT",
+        path,
+        json!({"home_pages":[row],"long_press":holds}),
+        200,
+    );
+    let p = &saved["profiles"]["items"][0];
+    assert_eq!(p["long_press"], holds);
+    assert_eq!(p["home_pages"][0], row);
+    let copy = api(port, "POST", "/api/profiles", json!({"source":"A"}), 201);
+    assert_eq!(copy["profile"]["long_press"], holds);
+    assert_eq!(copy["profile"]["home_pages"][0], row);
+    api(
+        port,
+        "PUT",
+        path,
+        json!({"profile_id":"A","long_press":{}}),
+        200,
+    );
+    let disk = deck.disk();
+    let profiles = &disk["profiles"]["items"];
+    assert!(profiles[0].get("long_press").is_none());
+    assert_eq!(profiles[0]["home_pages"][0], row);
+    assert_eq!(profiles[1]["long_press"], holds);
+}

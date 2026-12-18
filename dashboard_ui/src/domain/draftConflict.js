@@ -11,6 +11,7 @@ const CLASSIC = "classic";
 export const asDraft = (profile) => ({
   assignments: profile.assignments || {},
   global: profile.physical || {},
+  holds: profile.long_press || {},
   clockStyle: profile.clock_style ?? CLASSIC,
   pages: profile.home_pages,
   trash: profile.folder_trash || [],
@@ -22,6 +23,7 @@ const filled = (draft, origin) => {
   return {
     assignments: draft.assignments ?? base.assignments,
     global: draft.global ?? base.global,
+    holds: draft.holds ?? base.holds,
     clockStyle: draft.clockStyle ?? base.clockStyle,
     pages: draft.pages ?? base.pages,
     trash: draft.trash ?? base.trash,
@@ -33,6 +35,7 @@ const value = (units, id) => {
   const slot = rest.join(":");
   if (kind === "key") return units.assignments[slot];
   if (kind === "input") return units.global[slot];
+  if (kind === "hold") return units.holds[slot];
   if (kind === "clock") return units.clockStyle;
   if (kind === "home") return units.pages;
   return units.trash;
@@ -43,6 +46,7 @@ function unitsBetween(a, b) {
   const keys = (x, y) => [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => !sameJson(x[k], y[k]));
   return [
     ...keys(a.assignments, b.assignments).map((slot) => `key:${slot}`),
+    ...keys(a.holds, b.holds).map((slot) => `hold:${slot}`),
     ...keys(a.global, b.global).map((slot) => `input:${slot}`),
     ...(a.clockStyle !== b.clockStyle ? ["clock"] : []),
     ...(!sameJson(a.pages, b.pages) ? ["home"] : []),
@@ -111,11 +115,12 @@ export function reapply(origin, latest, draft, picked) {
   const linked = movesFolders(start, edit) || movesFolders(start, asDraft(latest)) ? LINKED : [];
   const chosen = withLinked(picked, linked);
   const next = { assignments: { ...(latest.assignments || {}) }, global: { ...(latest.physical || {}) } };
+  if (latest.long_press) next.holds = { ...latest.long_press };
   for (const id of chosen) {
     const [kind, ...rest] = id.split(":");
     const slot = rest.join(":");
-    if (kind === "key" || kind === "input") {
-      const target = kind === "key" ? next.assignments : next.global;
+    if (kind === "key" || kind === "input" || kind === "hold") {
+      const target = kind === "hold" ? (next.holds ??= {}) : kind === "key" ? next.assignments : next.global;
       const v = value(edit, id);
       if (v === undefined) delete target[slot];
       else target[slot] = v;

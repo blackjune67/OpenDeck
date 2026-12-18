@@ -73,7 +73,7 @@ impl App {
         let page = self.shortcut_page();
         std::array::from_fn(|i| {
             if page.is_array() {
-                page[i].clone()
+                dashboard::tap_key(&page[i]).clone()
             } else {
                 json!(HOME_DEFAULT[i])
             }

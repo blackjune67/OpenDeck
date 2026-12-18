@@ -33,26 +33,28 @@ export function slotScope(selected, { path = [], page = 0, feature = null } = {}
 
 // Keys 11–14 trade places only among themselves. The wide key cannot hold an app, and two
 // keys that both use the page default have nothing to trade.
-export function sharedSwap(assignments, a, b) {
+export function sharedSwap(assignments, a, b, holds) {
   if (a === b || a < 10 || b < 10 || a > WIDE_KEY || b > WIDE_KEY) return false;
   const A = assignments[`btn:${a}`], B = assignments[`btn:${b}`];
   if ((a === WIDE_KEY && B?.type === "app") || (b === WIDE_KEY && A?.type === "app")) return false;
-  return isSet(A) || isSet(B);
+  return isSet(A) || isSet(B) || !!holds?.[`btn:${a}`] || !!holds?.[`btn:${b}`];
 }
 
 // 1–10 and 11–14 apply to different places, so a drag between them is refused.
 export const crossScope = (a, b) => (a < 10) !== (b < 10);
 
 export function swapShared(base, a, b) {
-  if (!sharedSwap(base.assignments, a, b)) return null;
-  const assignments = { ...base.assignments };
+  if (!sharedSwap(base.assignments, a, b, base.holds)) return null;
   const A = `btn:${a}`, B = `btn:${b}`;
-  const va = assignments[A], vb = assignments[B];
-  delete assignments[A];
-  delete assignments[B];
-  if (vb !== undefined) assignments[A] = vb;
-  if (va !== undefined) assignments[B] = va;
-  return { ...base, assignments };
+  const swap = (map) => {
+    const next = { ...map };
+    delete next[A];
+    delete next[B];
+    if (map[B] !== undefined) next[A] = map[B];
+    if (map[A] !== undefined) next[B] = map[A];
+    return next;
+  };
+  return { ...base, assignments: swap(base.assignments), ...(base.holds && { holds: swap(base.holds) }) };
 }
 
 // In format 2 any slot of any page may hold an action, unless it holds a folder or an app.

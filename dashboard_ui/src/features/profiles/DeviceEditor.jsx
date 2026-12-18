@@ -1,13 +1,15 @@
 import React from "react";
 import { useDisplayTiming } from "../../shared/deck/useDisplayTiming.js";
 import { NONE, WIDE_KEY } from "../../domain/deckSlots.js";
-import { LAYOUT_FORMAT, crossScope, isLayoutAction, layoutFormat, offersActions, offersLayoutActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
+import { LAYOUT_FORMAT, crossScope, isLayoutAction, layoutFormat, offersActions, sharedSwap, slotScope, swapShared } from "../../domain/deviceEditor.js";
 import { coveredSlots, draftBase, setSlot, setSlots } from "../../domain/profileDraft.js";
 import { blockedFolder } from "../../domain/navigation.js";
 import { useT } from "../../shared/i18n/i18n.jsx";
 import { Icon } from "../../shared/ui/Icon.jsx";
 import { actionName, screenLabel, slotName } from "../../shared/deck/slotLabels.js";
 import ScreenPreview from "../../shared/deck/ScreenPreview.jsx";
+import { setHold, wideHoldUp } from "../../domain/pressActions.js";
+import HoldPicker from "./deck-inputs/HoldPicker.jsx";
 import { ActionPicker } from "./deck-inputs/ActionPicker.jsx";
 import { Cap } from "./deck-inputs/Cap.jsx";
 import Inspector from "./deck-inputs/Inspector.jsx";
@@ -86,20 +88,20 @@ export default function DeviceEditor({
   };
   // The wide key's long press leaves a folder while it has no profile key; warn when covering it traps a page.
   const wideCover = () => {
-    if (sel !== `btn:${WIDE_KEY}` || !view.assignments[sel]) return null;
+    if (sel !== `btn:${WIDE_KEY}` || wideHoldUp(view.assignments, view.holds)) return null;
     const { [sel]: _, ...uncovered } = view.assignments;
-    const trap = blockedFolder(pages, view.assignments, view.global, extra);
+    const trap = blockedFolder(pages, view.assignments, view.global, extra, view.holds);
     return trap && !blockedFolder(pages, uncovered, view.global, extra) ? t("cover.wideExit", trap) : null;
   };
   const inspector = (
     <div className="inspector-focus">
       <Inspector selected={sel} view={view} deck={deck} onChange={(slot, v) => onDraft(setSlot(base(), slot, v))}
-                 cover={wideCover()}
+                 onHold={(action) => onDraft(setHold(base(), sel, action))} cover={wideCover()}
                  clockStyle={view.clockStyle ?? profile.clock_style}
                  profileId={profile.id}
                  onClockChange={(clockStyle) => onDraft({ ...base(), clockStyle })}
                  onChangeMany={(updates) => onDraft(setSlots(base(), updates))} onSelect={onSelect} screen={screen} onInteraction={onInteraction}
-                 onSwap={swap} canDrop={(a, b) => sharedSwap(view.assignments, a, b)} />
+                 onSwap={swap} canDrop={(a, b) => sharedSwap(view.assignments, a, b, view.holds)} />
     </div>
   );
 
@@ -107,6 +109,7 @@ export default function DeviceEditor({
   const sharedKey = (i) => {
     const slot = `btn:${i}`;
     const value = view.assignments[slot];
+    const hold = actionName(view.holds?.[slot], deck, t);
     const off = value === NONE;
     const assigned = off ? t("action.keyOff") : actionName(value, deck, t);
     // The deck's own picture, only while it still shows what is saved for this key.
@@ -122,8 +125,8 @@ export default function DeviceEditor({
     const src = value?.icon ? "data:image/png;base64," + value.icon
       : preview ? facePicture : liveIcon;
     const icon = src && !broken[src];
-    const canMove = SHARED.some((j) => sharedSwap(view.assignments, i, j));
-    const ok = drag && sharedSwap(view.assignments, drag.from, i);
+    const canMove = SHARED.some((j) => sharedSwap(view.assignments, i, j, view.holds));
+    const ok = drag && sharedSwap(view.assignments, drag.from, i, view.holds);
     return (
       <button key={slot} type="button"
               className={`key is-shared${i === WIDE_KEY ? " is-wide" : ""}${sel === slot ? " is-selected" : ""}${icon ? " has-icon" : ""}${canMove ? " is-movable" : ""}${drag?.from === i ? " is-dragging" : ""}${drag && drag.over === i && ok ? " is-drop-target" : ""}${drag && !ok && drag.from !== i ? " is-drop-blocked" : ""}`}
@@ -141,6 +144,7 @@ export default function DeviceEditor({
               onDragEnd={() => { setDrag(null); onInteraction(false); }}>
         {icon && <img className="key-icon" src={src} alt="" draggable={false} onError={() => setBroken((b) => ({ ...b, [src]: true }))} />}
         <span className="key-num">{preview ? `${i + 1} · ${label}` : i === WIDE_KEY && !icon ? t("profiles.wideShort", { n: i + 1 }) : i + 1}</span>
+        {hold && <span className="hold-badge" title={t("press.hold") + " · " + hold}>0.8s · {hold}</span>}
         {assigned
           ? off ? <span className="keycap" title={assigned}>{assigned}</span> : <Cap value={value} deck={deck} />
           : !icon && <span className="key-default" title={label}>{label}</span>}
@@ -151,20 +155,13 @@ export default function DeviceEditor({
     ? <Extras view={view} deck={deck} selected={sel} onSelect={onSelect} />
     : <p className="deck-note">{t("profiles.d200xOnly")}</p>;
 
-  // Format 2: the slot's own action, on any page and in folders.
-  const layoutActions = (i, set) => {
-    let row = pages;
-    for (const [p, j] of place.path) row = row?.[p]?.[j]?.pages;
-    const item = row?.[place.page]?.[i];
-    if (!offersLayoutActions(item)) return null;
-    return (
-      <div className="home-field slot-action">
-        <span className="field-label">{t("home.deviceAction")}</span>
-        <ActionPicker slot={`btn:${i}`} layout label={t("home.deviceAction")} value={item || ""} deck={deck} onChange={(v) => set(v)} />
-        <p className="field-hint">{t("home.layoutActionHint")}</p>
-      </div>
-    );
-  };
+  // A layout slot has one tap, whether it opens a feature or runs a device action.
+  const layoutTap = (i, value, change, homeOptions) => (
+    <span className="slot-action">
+      <ActionPicker slot={`btn:${i}`} layout label={t("press.tap")} value={value} deck={deck}
+                    homeOptions={homeOptions} onChange={change} />
+    </span>
+  );
 
   // The old fixed-key format: a device action on a first-home slot (the migration moves it into the layout).
   const slotActions = (i) => {
@@ -203,7 +200,10 @@ export default function DeviceEditor({
                       </p>}
                     </>}
                     panel={homeSlot == null ? inspector : null}
-                    slotActions={inLayout ? layoutActions : slotActions}
+                    wideHoldUp={wideHoldUp(view.assignments, view.holds)}
+                    holdLabel={(id) => actionName(id, deck, t)}
+                    holdPicker={(i, value, change) => <HoldPicker slot={`btn:${i}`} value={value} deck={deck} onChange={change} />}
+                    tapPicker={inLayout ? layoutTap : undefined} slotActions={inLayout ? undefined : slotActions}
                     actionLabel={inLayout ? (item) => (isLayoutAction(item) ? actionName(item, deck, t) ?? item : null) : undefined} />
     );
   }

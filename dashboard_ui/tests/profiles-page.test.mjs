@@ -887,3 +887,52 @@ test("a pinned editor shows its own static clock, respects a draft or off key an
   await s.screen(0);
   assert.match(src(), /screen\/icon\/13\.png/);
 });
+
+test("tap and hold edit independently on all display keys and never on hardware or feature previews", async t => {
+  const s = await setup(t);
+  const p = profile("A", { assignments: {}, home_pages: [row("summary", "machines", "stocks", folder)] });
+  const state = { ...deckState([p]), layout_format: 2 };
+  await s.serverUpdate(state);
+  const picker = () => s.one("press-hold")?.findByType("select");
+  for (let i = 0; i < 14; i++) {
+    await s.click(i < 10 ? s.homeKeys()[i] : s.shared()[i - 10]);
+    assert.ok(picker(), `key ${i + 1}`);
+    const values = picker().findAllByType("option").map(o => o.props.value);
+    assert.ok(values.includes("volume_up") && values.includes(""));
+    assert.ok(!values.includes("app") && !values.includes("none") && !values.includes("profile:"));
+  }
+  await s.change(picker(), "volume_down");
+  await s.click(s.homeKeys()[0]);
+  await s.change(picker(), "volume_up");
+  assert.equal(fnSelect(s).props.value, "summary");
+  assert.equal(s.cls("hold-badge").length, 2);
+  await s.click(s.homeKeys()[3]);
+  await s.change(picker(), "up");
+  await s.click(s.one("folder-open"));
+  assert.equal(picker().props.value, "");
+  await s.change(picker(), "home");
+  await s.click(s.cls("phys")[0]);
+  assert.equal(picker(), undefined);
+  await s.click(s.cls("knob-dial")[0]);
+  assert.equal(picker(), undefined);
+  s.answers.push({ status: 422, body: { errors: { _: "test" } } });
+  await s.click(s.saveButton());
+  assert.equal(s.dialog(), undefined, "adding holds never overwrites a tap");
+  const sent = s.requests.at(-1).body;
+  assert.equal(sent.assignments, undefined);
+  assert.deepEqual(sent.global_assignments, {});
+  assert.deepEqual(sent.long_press, { "btn:13": "volume_down" });
+  assert.deepEqual(sent.home_pages[0][0], { type: "press", tap: "summary", long_press: "volume_up" });
+  assert.equal(sent.home_pages[0][3].long_press, "up");
+  assert.equal(sent.home_pages[0][3].pages[0][0].long_press, "home");
+  assert.equal(sent.home_pages[0][3].pages[0][0].tap, "summary");
+});
+
+test("feature screens and details never offer a hold picker", async t => {
+  const s = await setup(t);
+  for (const page of [1, 2, 4, 6, 17]) {
+    await s.screen(page);
+    assert.equal(s.cls("preview-key").length, 14);
+    assert.equal(s.cls("press-hold").length, 0);
+  }
+});

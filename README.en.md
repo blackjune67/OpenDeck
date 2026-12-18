@@ -74,6 +74,8 @@ Open **OpenDeck** from Applications. Choose **Request access** to see the macOS 
 
 **Quit Ulanzi Studio** and connect your deck over USB. Select your model under **Choose device** at the top right and check the connection in **Status**. Press key 4 on Home to launch the app you just assigned.
 
+In **Profiles & inputs**, select a display key (1–14) on Home or in a folder to set **Short press** and **Long press** separately. For example, tap to play or pause, or hold for at least 0.8 seconds and release to mute. Keys 1–10 belong to the current page. Keys 11–14 apply across Home and all folders in the profile. Feature screens and their details keep their own controls.
+
 | Screen | Controls |
 | --- | --- |
 | Home | Keys 1–10 open apps, folders and feature screens. In **Profiles & inputs**, create up to five profiles and choose from six clock faces for key 14. |

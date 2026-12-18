@@ -8,6 +8,7 @@ import { withLinked } from "../../domain/draftConflict.js";
 export function unitName(id, t) {
   const [kind, ...rest] = id.split(":");
   if (kind === "key" || kind === "input") return slotName(rest.join(":"), t);
+  if (kind === "hold") return slotName(rest.join(":"), t) + " · " + t("press.hold");
   if (kind === "clock") return t("clock.design");
   return t(`conflict.${kind}`);
 }

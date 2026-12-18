@@ -1,24 +1,28 @@
 // The profile screen's unsaved draft, shared by the home tab and the keys tab.
 // A draft is null until the first edit; then it holds the combined state of both tabs:
-// { assignments, global, clockStyle?, pages?, trash?, emptied?, quickPages?, iconMap? }.
+// { assignments, global, holds?, clockStyle?, pages?, trash?, emptied?, quickPages?, iconMap? }.
 // iconMap, quickPages and emptied are preview/UI state and never reach the PUT body.
+import { tapOf } from "./pressActions.js";
 import { IDENTITY, WIDE_KEY, isSet } from "./deckSlots.js";
 
 export const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // What the screen shows: the draft, or the server's profile as it is.
-export const viewOf = (draft, profile) => draft || { assignments: profile.assignments, global: profile.physical };
+export const viewOf = (draft, profile) => draft || { assignments: profile.assignments, global: profile.physical, ...(profile.long_press && { holds: profile.long_press }) };
 
 // The draft to edit: the draft, or a fresh copy of the server's profile.
 export const draftBase = (draft, profile) =>
-  draft || { assignments: { ...profile.assignments }, global: { ...profile.physical } };
+  draft || { assignments: { ...profile.assignments }, global: { ...profile.physical }, ...(profile.long_press && { holds: { ...profile.long_press } }) };
+
+const changedHolds = (draft, profile) => draft.holds && !sameJson(draft.holds, profile.long_press || {});
 
 const changedClock = (draft, profile) =>
   draft.clockStyle !== undefined && draft.clockStyle !== (profile.clock_style ?? "classic");
 
 export const isDirty = (draft, profile) =>
   !!draft && !!profile &&
-  (changedClock(draft, profile) || !sameJson(draft.assignments, profile.assignments) || !sameJson(draft.global, profile.physical) ||
+  (changedClock(draft, profile) || changedHolds(draft, profile) ||
+    !sameJson(draft.assignments, profile.assignments) || !sameJson(draft.global, profile.physical) ||
     (draft.trash && !sameJson(draft.trash, profile.folder_trash || [])) ||
     (!!draft.pages && !sameJson(draft.pages, profile.home_pages)));
 
@@ -40,7 +44,7 @@ export const setSlots = (base, updates) => ({ ...base, global: { ...base.global,
 export function coveredSlots(assignments, home) {
   return (home || []).slice(0, 10).flatMap((item, i) => {
     const value = assignments?.[`btn:${i}`];
-    return item && value ? [{ i, item, value }] : [];
+    return tapOf(item) && value ? [{ i, item: tapOf(item), value }] : [];
   });
 }
 
@@ -98,6 +102,7 @@ export const saveBody = ({ view, profile, profileId, extra, newId, baseToken }) 
   profile_id: profileId,
   base_token: baseToken ?? undefined,
   clock_style: changedClock(view, profile) ? view.clockStyle : undefined,
+  ...(changedHolds(view, profile) && { long_press: view.holds }),
   assignments: sameJson(view.assignments, profile.assignments) ? undefined : view.assignments,
   home_pages: view.pages && identifyFolders(view.pages, newId),
   folder_trash: view.trash,
