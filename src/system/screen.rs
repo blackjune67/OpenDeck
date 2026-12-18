@@ -1,5 +1,6 @@
 //! Native screen capture and image preparation.
 
+mod clock;
 mod pacing;
 mod trace;
 use trace::Trace;
@@ -41,26 +42,9 @@ pub struct Frame {
 }
 
 impl Frame {
-    // Leave the writer free for Up while browsing launcher folders. A feature
-    // opened from a folder retains its path but has its own wide-key behavior.
-    fn in_folder(app: &App) -> bool {
-        app.nav().page == Page::Home && !app.nav().folder_path.is_empty()
-    }
-
     fn new(app: &App, now: chrono::DateTime<chrono::Utc>) -> Self {
         let presentation::Composed { tiles, mut wide } = presentation::compose(app, now);
-        let clock_preview = app.clock_visible().then(|| {
-            // A settled clock at the start of the minute.
-            let minute =
-                chrono::DateTime::from_timestamp(now.timestamp().div_euclid(60) * 60, 999_999_999)
-                    .unwrap_or(now);
-            let mut still = presentation::clock::face(app, minute);
-            crate::locale::render(&mut Tiles::new(), &mut still, app.en());
-            if Self::in_folder(app) {
-                wide = still.clone();
-            }
-            Arc::new(still)
-        });
+        let clock_preview = clock::preview(app, now, &mut wide);
         Self {
             page: app.nav().page,
             view: app.view().cloned(),
@@ -304,24 +288,6 @@ impl Output {
                 wait,
             }
         });
-    }
-
-    pub fn animate_clock(&mut self, app: &App, wall: chrono::DateTime<chrono::Utc>) {
-        if self.pacing.rate == Rate::Paused || Frame::in_folder(app) {
-            return;
-        }
-        let Some(frame) = &mut self.wanted else {
-            return;
-        };
-        if frame.page != app.nav().page || frame.view.as_ref() != app.view() || !app.clock_visible()
-        {
-            return;
-        }
-        let mut wide = presentation::clock::face(app, wall);
-        crate::locale::render(&mut Tiles::new(), &mut wide, frame.en);
-        if wide != frame.wide {
-            Arc::make_mut(frame).wide = wide;
-        }
     }
 
     fn dispatch(&mut self, cmd: Command) -> Result<()> {
@@ -573,7 +539,7 @@ mod tests {
                     false,
                 );
             }
-            assert!(Frame::in_folder(&app) && app.clock_visible());
+            assert!(clock::in_folder(&app) && app.clock_visible());
             out.update(&app, wall);
             let initial = out.wanted.clone().unwrap();
             assert!(initial.clock_preview.as_deref() == Some(initial.wide()));
@@ -618,7 +584,7 @@ mod tests {
             },
             false,
         );
-        assert!(Frame::in_folder(&app));
+        assert!(clock::in_folder(&app));
         cache.render(&renderer, &Frame::new(&app, wall)).unwrap();
         app.reset_home();
         let parent = Frame::new(&app, wall + chrono::Duration::minutes(1));
