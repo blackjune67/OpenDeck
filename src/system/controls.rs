@@ -256,6 +256,24 @@ pub fn media_label(id: &str, en: bool) -> Option<&'static str> {
     Some(if en { action_spec(id)?.1 } else { ko })
 }
 
+/// A media key: its name small at the top and its symbol below, the same on a home or folder
+/// slot and on an assigned key or button.
+pub fn media_tile(id: &str, en: bool) -> Option<Tile> {
+    use crate::deck::Symbol;
+    let symbol = match id {
+        "media_previous" => Symbol::Previous,
+        "media_play_pause" => Symbol::PlayPause,
+        "media_next" => Symbol::Next,
+        "media_mute" => Symbol::Mute,
+        _ => return None,
+    };
+    let mut t = tile(media_label(id, en)?, "", "", "#7aa2f7");
+    t.symbol = Some(symbol);
+    // The name is already in the deck's language.
+    t.raw_header = true;
+    Some(t)
+}
+
 /// The deck's Korean name for an action, matching the dashboard's wording.
 /// Media keys use the same short names as the home media shortcuts.
 fn korean_action(id: &str) -> Option<&'static str> {
@@ -283,6 +301,9 @@ fn korean_action(id: &str) -> Option<&'static str> {
 /// A profile key's tile, named in the deck's language. The header is set here (raw),
 /// so the English pass in `locale::render` leaves it alone.
 pub fn action_tile(cfg: &Value, a: &str, en: bool) -> Tile {
+    if let Some(t) = media_tile(a, en) {
+        return t;
+    }
     let (base, arg) = a.split_once(':').unwrap_or((a, ""));
     let (english, korean) = [
         ("device_brightness", ("DECK", "기기")),
@@ -290,8 +311,6 @@ pub fn action_tile(cfg: &Value, a: &str, en: bool) -> Tile {
         ("volume", ("VOLUME", "음량")),
         ("profile", ("PROFILE", "프로필")),
         ("refresh", ("REFRESH", "새로고침")),
-        // Media keys read as their name alone, like the home media shortcuts.
-        ("media", ("", "")),
         ("page", ("PAGE", "페이지")),
     ]
     .into_iter()
@@ -875,13 +894,16 @@ mod tests {
         assert_eq!(media_label("media_mute", false), Some("소리 끄기"));
         assert_eq!(media_label("media_mute", true), Some("Mute"));
         let tile = action_tile(&json!({}), "media_mute", true);
-        assert_eq!((tile.header.as_str(), tile.title.as_str()), ("", "Mute"));
+        assert_eq!((tile.header.as_str(), tile.title.as_str()), ("Mute", ""));
+        assert_eq!(tile.symbol, Some(crate::deck::Symbol::Mute));
+        // An assigned media key looks the same as the media key on a home slot.
+        assert_eq!(Some(tile), media_tile("media_mute", true));
         // Profile keys follow the deck language: Korean names and headers on a Korean deck.
         let cfg = json!({"profiles":{"active":"A","items":[{"id":"A","name":"Work"}]}});
         for (id, ko, en) in [
             ("volume_up", ("음량", "음량 올리기"), ("VOLUME", "Volume up")),
-            ("media_mute", ("", "소리 끄기"), ("", "Mute")),
-            ("media_next", ("", "다음 곡"), ("", "Next track")),
+            ("media_mute", ("소리 끄기", ""), ("Mute", "")),
+            ("media_next", ("다음 곡", ""), ("Next track", "")),
             ("brightness_down", ("밝기", "화면 밝기 내리기"), ("BRIGHT", "Screen brightness down")),
             ("device_brightness_up", ("기기", "기기 밝기 올리기"), ("DECK", "Device brightness up")),
             ("refresh", ("새로고침", "지금 새로고침"), ("REFRESH", "Refresh now")),

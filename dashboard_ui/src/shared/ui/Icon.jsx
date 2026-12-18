@@ -43,6 +43,11 @@ const PATHS = {
   home: (<><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>),
   sparkles: (<><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /></>),
   move: (<><path d="M12 2v20" /><path d="m15 19-3 3-3-3" /><path d="m19 9 3 3-3 3" /><path d="M2 12h20" /><path d="m5 9-3 3 3 3" /><path d="m9 5 3-3 3 3" /></>),
+  // Media keys, shaped like the deck's drawn symbols (⏮ ⏯ ⏭ 🔇).
+  mediaPrevious: (<><path d="M4 6v12" /><path d="M13 6 6 12l7 6z" /><path d="M21 6l-7 6 7 6z" /></>),
+  mediaPlayPause: (<><path d="M3 6l9 6-9 6z" /><path d="M16 7v10" /><path d="M20 7v10" /></>),
+  mediaNext: (<><path d="M3 6l7 6-7 6z" /><path d="M11 6l7 6-7 6z" /><path d="M20 6v12" /></>),
+  mediaMute: (<><path d="M11 5 6 9H2v6h4l5 4z" /><path d="m22 9-6 6" /><path d="m16 9 6 6" /></>),
   hash: (<><line x1="4" x2="20" y1="9" y2="9" /><line x1="4" x2="20" y1="15" y2="15" /><line x1="10" x2="8" y1="3" y2="21" /><line x1="16" x2="14" y1="3" y2="21" /></>),
 };
 
