@@ -26,24 +26,15 @@ Launch apps and check AI usage, Mac performance and Korean stocks from your deck
 
 OpenDeck requires an **Apple Silicon Mac running macOS 26 or 27**. It supports the Ulanzi D200 and D200X.
 
-Install with Homebrew or download the [latest DMG](https://github.com/blackjune67/OpenDeck/releases/latest). If you already use OpenDeck, [back up your settings](docs/public/migration.en.md) before launching a new version.
+<a name="dmg"></a>
+
+Install with Homebrew or download the [latest .dmg file](https://github.com/blackjune67/OpenDeck/releases/latest). If you already use OpenDeck, [back up your settings](docs/public/migration.en.md) before launching a new version.
 
 ### Homebrew
 
 ```sh
 brew install --cask blackjune67/tap/opendeck
 ```
-
-### DMG
-
-1. Download the DMG and `SHA256SUMS` from the same [GitHub release](https://github.com/blackjune67/OpenDeck/releases).
-2. Run this command in the download folder and check that the result says `OK`.
-
-   ```sh
-   grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -
-   ```
-
-3. Open the DMG, drag **OpenDeck** to **Applications** and eject the disk image.
 
 ## First launch
 
@@ -114,7 +105,7 @@ In **Settings → General → App updates**, enable **Automatically check for up
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for running from source, building the dashboard, tests and building a DMG. Open pull requests against `develop`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for running from source, building the dashboard, tests and building a .dmg file. Open pull requests against `develop`.
 
 - [Architecture rules (Korean)](docs/public/architecture.md)
 - [Versioning and release policy (Korean)](docs/public/versioning.md)
