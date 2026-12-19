@@ -24,7 +24,11 @@ OpenDeck은 [@jakeparkcolde](https://github.com/jakeparkcolde)님의 [AgentDeck]
 
 ## 설치
 
-Apple Silicon Mac에서 macOS 26 또는 27이 필요합니다. 지원 기기는 Ulanzi D200과 D200X입니다. Homebrew와 DMG 중 한 가지 방법을 선택하세요.
+Apple Silicon Mac에서 macOS 26 또는 27이 필요합니다. 지원 기기는 Ulanzi D200과 D200X입니다.
+
+<a name="dmg"></a>
+
+Homebrew로 설치하거나 [최신 .dmg 파일](https://github.com/blackjune67/OpenDeck/releases/latest)을 다운로드하세요.
 
 > [!IMPORTANT]
 > 두 설치 방식 모두 Apple 공증을 받지 않은 커뮤니티 빌드입니다. macOS가 개발자를 확인할 수 없다고 안내하면 출처를 신뢰하는 경우에만 **시스템 설정 → 개인정보 보호 및 보안 → 보안 → 그래도 열기**를 선택하세요. 악성 소프트웨어나 파일 손상 경고가 표시되면 설치를 중단하세요. [Apple 안내](https://support.apple.com/ko-kr/102445)
@@ -35,20 +39,9 @@ Apple Silicon Mac에서 macOS 26 또는 27이 필요합니다. 지원 기기는 
 brew install --cask blackjune67/tap/opendeck
 ```
 
-### DMG
-
-1. [최신 릴리스](https://github.com/blackjune67/OpenDeck/releases/latest)의 **Assets**에서 `OpenDeck-…-arm64.dmg`와 `SHA256SUMS`를 같은 폴더에 받으세요.
-2. 터미널에서 해당 폴더로 이동해 아래 명령을 실행하세요. DMG 파일명 옆에 `OK`가 표시되는지 확인하세요.
-
-   ```sh
-   grep 'arm64[.]dmg$' SHA256SUMS | shasum -a 256 -c -
-   ```
-
-3. DMG를 열고 **OpenDeck**을 **응용 프로그램** 폴더로 드래그한 뒤 디스크 이미지를 꺼내세요.
-
 ## 업데이트
 
-DMG와 Homebrew로 설치한 앱 모두 메뉴 막대에서 **OpenDeck → 업데이트 확인…**을 선택하세요. 최신 버전에서 달라진 점은 [릴리스 노트](https://github.com/blackjune67/OpenDeck/releases/latest)에서 확인할 수 있습니다.
+메뉴 막대에서 **OpenDeck → 업데이트 확인…**을 선택하세요. 최신 버전에서 달라진 점은 [릴리스 노트](https://github.com/blackjune67/OpenDeck/releases/latest)에서 확인할 수 있습니다.
 
 **설정 → 일반 → 앱 업데이트**에서 **업데이트 자동 확인**을 켜면 하루에 한 번 새 버전을 확인합니다. **자동 다운로드 및 설치**까지 켜면 앱을 종료할 때 업데이트를 적용합니다.
 
@@ -159,7 +152,7 @@ Ulanzi Studio를 종료하고 덱을 USB로 연결하세요. 대시보드 오른
 
 ## 개발에 참여하기
 
-소스 실행, 대시보드 빌드, 테스트, DMG 제작 방법은 [기여 가이드](CONTRIBUTING.md)를 참고하세요. PR은 `develop` 브랜치로 보내 주세요.
+소스 실행, 대시보드 빌드, 테스트, .dmg 파일 제작 방법은 [기여 가이드](CONTRIBUTING.md)를 참고하세요. PR은 `develop` 브랜치로 보내 주세요.
 
 [아키텍처 규칙](docs/public/architecture.md) · [버전 및 배포 규칙](docs/public/versioning.md)
 
